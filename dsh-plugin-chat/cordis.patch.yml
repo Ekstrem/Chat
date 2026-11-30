@@ -1,0 +1,15 @@
+# DSH bundle patch — chat-loop
+#
+# Инструменты петли поверх HTTP API Chat-микросервиса (профиль BudgetCqrs).
+# Транспорт: baseUrl указывает на локальный SSH-туннель (127.0.0.1:18090 →
+# prod VPS-1 loopback:8090) или напрямую на стенд; Tailscale на машине ролей
+# не требуется. Роль-отправитель передаётся параметром каждой тулзы: один
+# профиль DSH обслуживает все роли петли, поэтому роль не часть конфига.
+
+- insert:
+    - id: chat-loop
+      name: '@local/chat-loop'
+      config:
+        baseUrl: http://127.0.0.1:18090
+        product: Chat
+        timeoutMs: 15000

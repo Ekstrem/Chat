@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Loop chat tools",
+    "description": "Agent tools for the loop chat microservice: chat_send, chat_inbox, chat_recent over the Chat HTTP API. Requires the local transport (SSH tunnel or direct stand URL) configured in the bundle patch."
+  }
+}
