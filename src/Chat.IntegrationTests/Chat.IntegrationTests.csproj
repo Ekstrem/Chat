@@ -6,7 +6,6 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <RootNamespace>Chat.IntegrationTests</RootNamespace>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\src\.artifacts\Chat.IntegrationTests\bin\</BaseOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
