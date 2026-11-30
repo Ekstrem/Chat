@@ -17,6 +17,7 @@
 Источник `LocalLibraries` в `src/nuget.config` оставлен для возможных будущих неопубликованных
 версий, но текущее решение восстанавливает все пакеты DTF.Libs из nuget.org.
 
-Неиспользуемый источник `github-ekstrem` удалён из `src/nuget.config`: для restore больше не
-требуется `GITHUB_TOKEN`, а строгая сборка не превращает предупреждение авторизации GitHub
-Packages в ошибку.
+Источники пакетов в `src/nuget.config` (`nuget.org`, `github-ekstrem`, `LocalLibraries`) не
+менялись: конфигурация источников — зона @DO. Пока источник `github-ekstrem` отвечает отказом
+авторизации, `dotnet build -warnaserror` останавливается на этом предупреждении NuGet; сборка
+без `-warnaserror` проходит.
