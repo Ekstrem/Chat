@@ -62,7 +62,7 @@ function buildTools(config) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            sent: { type: 'boolean', required: true },
+            sent: { type: 'boolean' },
             messageId: { type: 'string' },
             detail: { type: 'string' },
           },
@@ -94,7 +94,7 @@ function buildTools(config) {
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { detail: { type: 'string', required: true } },
+          properties: { detail: { type: 'string' } },
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
@@ -115,7 +115,7 @@ function buildTools(config) {
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { detail: { type: 'string', required: true } },
+          properties: { detail: { type: 'string' } },
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
