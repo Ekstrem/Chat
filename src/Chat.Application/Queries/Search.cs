@@ -7,9 +7,13 @@ using MediatR;
 
 namespace Chat.Application.Queries;
 
-/// <summary>Запрос Search: поиск реплики по тексту, адресату или автору.</summary>
-public sealed record SearchQuery(string? Text = null, string? To = null, string? From = null, int Limit = 100)
-    : IRequest<IReadOnlyList<MessageView>>;
+/// <summary>Запрос Search: поиск реплики по тексту, адресату, автору или проекту.</summary>
+public sealed record SearchQuery(
+    string? Text = null,
+    string? To = null,
+    string? From = null,
+    string? Product = null,
+    int Limit = 100) : IRequest<IReadOnlyList<MessageView>>;
 
 /// <summary>Обработчик Search: читает только Read Store (MV messages).</summary>
 public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, IReadOnlyList<MessageView>>
@@ -35,6 +39,11 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
         if (!string.IsNullOrWhiteSpace(request.From))
         {
             query = query.Where(row => row.Role == request.From);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Product))
+        {
+            query = query.Where(row => row.Product == request.Product);
         }
 
         var rows = query

@@ -66,13 +66,17 @@ public sealed class MessagesController : ControllerBase
 
     /// <summary>Messages.ReadInbox — только адресованное роли и новое (MCP read_inbox).</summary>
     [HttpGet("inbox")]
-    public async Task<ActionResult<InboxView>> Inbox([FromQuery] string role, CancellationToken cancellationToken)
-        => Ok(await _mediator.Send(new ReadInboxQuery(role), cancellationToken).ConfigureAwait(false));
+    public async Task<ActionResult<InboxView>> Inbox([FromQuery] string role, [FromQuery] string? product = null, CancellationToken cancellationToken = default)
+        => Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
 
     /// <summary>Messages.Recent — сводка «что нового» после метки.</summary>
     [HttpGet("recent")]
-    public async Task<ActionResult<SummaryView>> Recent([FromQuery] long since = 0, [FromQuery] int limit = 200, CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new RecentQuery(since, limit), cancellationToken).ConfigureAwait(false));
+    public async Task<ActionResult<SummaryView>> Recent(
+        [FromQuery] long since = 0,
+        [FromQuery] int limit = 200,
+        [FromQuery] string? product = null,
+        CancellationToken cancellationToken = default)
+        => Ok(await _mediator.Send(new RecentQuery(since, limit, product), cancellationToken).ConfigureAwait(false));
 
     /// <summary>Messages.Search — поиск по истории.</summary>
     [HttpGet("search")]
@@ -80,9 +84,10 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] string? text = null,
         [FromQuery] string? to = null,
         [FromQuery] string? from = null,
+        [FromQuery] string? product = null,
         [FromQuery] int limit = 100,
         CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new SearchQuery(text, to, from, limit), cancellationToken).ConfigureAwait(false));
+        => Ok(await _mediator.Send(new SearchQuery(text, to, from, product, limit), cancellationToken).ConfigureAwait(false));
 
     /// <summary>Messages.LastTimestamp — последняя метка чата.</summary>
     [HttpGet("last-timestamp")]

@@ -139,6 +139,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
                 {
                     Id = id,
                     Role = addressee,
+                    Product = row.Product,
                     MessageId = row.Id,
                     From = row.Role,
                     Text = row.Text,
@@ -148,6 +149,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             }
             else
             {
+                existing.Product = row.Product;
                 existing.From = row.Role;
                 existing.Text = row.Text;
                 existing.Timestamp = row.Timestamp;

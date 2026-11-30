@@ -6,6 +6,9 @@ public sealed class InboxItemView
     /// <summary>Идентификатор сообщения.</summary>
     public Guid MessageId { get; set; }
 
+    /// <summary>Проект отправителя.</summary>
+    public string Product { get; set; } = string.Empty;
+
     /// <summary>Автор.</summary>
     public string From { get; set; } = string.Empty;
 
@@ -22,6 +25,9 @@ public sealed class InboxView
     /// <summary>Роль, для которой построен inbox.</summary>
     public string Role { get; set; } = string.Empty;
 
+    /// <summary>Проект, если задан фильтр.</summary>
+    public string? Product { get; set; }
+
     /// <summary>Курсор, с которого читали.</summary>
     public long? Since { get; set; }
 
@@ -34,6 +40,9 @@ public sealed class SummaryItemView
 {
     /// <summary>Идентификатор сообщения.</summary>
     public Guid MessageId { get; set; }
+
+    /// <summary>Проект отправителя.</summary>
+    public string Product { get; set; } = string.Empty;
 
     /// <summary>Автор.</summary>
     public string From { get; set; } = string.Empty;
@@ -51,6 +60,9 @@ public sealed class SummaryItemView
 /// <summary>Ответ <c>Messages.Recent</c>.</summary>
 public sealed class SummaryView
 {
+    /// <summary>Проект, если задан фильтр.</summary>
+    public string? Product { get; set; }
+
     /// <summary>Метка, после которой собрана сводка.</summary>
     public long Since { get; set; }
 

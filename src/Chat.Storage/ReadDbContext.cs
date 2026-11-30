@@ -66,10 +66,11 @@ public sealed class ReadDbContext : DbContext
             entity.ToTable("inbox");
             entity.HasKey(model => model.Id);
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
+            entity.Property(model => model.Product).HasMaxLength(64);
             entity.Property(model => model.From).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Text).IsRequired();
             entity.HasIndex(model => new { model.Role, model.Timestamp });
-            entity.HasIndex(model => model.MessageId);
+            entity.HasIndex(model => model.Product);
         });
 
         modelBuilder.Entity<LastReadReadModel>(entity =>

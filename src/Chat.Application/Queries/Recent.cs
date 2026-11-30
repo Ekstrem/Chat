@@ -8,7 +8,7 @@ using MediatR;
 namespace Chat.Application.Queries;
 
 /// <summary>Запрос Recent: сводка «что нового» после указанной метки.</summary>
-public sealed record RecentQuery(long Since, int Limit = 200) : IRequest<SummaryView>;
+public sealed record RecentQuery(long Since, int Limit = 200, string? Product = null) : IRequest<SummaryView>;
 
 /// <summary>Обработчик Recent: читает только Read Store (MV messages).</summary>
 public sealed class RecentHandler : IQueryHandler, IRequestHandler<RecentQuery, SummaryView>
@@ -19,8 +19,15 @@ public sealed class RecentHandler : IQueryHandler, IRequestHandler<RecentQuery, 
 
     public Task<SummaryView> Handle(RecentQuery request, CancellationToken cancellationToken)
     {
-        var rows = _messages.GetQueryable()
-            .Where(row => row.Timestamp > request.Since)
+        var query = _messages.GetQueryable()
+            .Where(row => row.Timestamp > request.Since);
+
+        if (!string.IsNullOrWhiteSpace(request.Product))
+        {
+            query = query.Where(row => row.Product == request.Product);
+        }
+
+        var rows = query
             .OrderBy(row => row.Timestamp)
             .Take(request.Limit <= 0 ? 200 : request.Limit)
             .ToList();
@@ -28,9 +35,11 @@ public sealed class RecentHandler : IQueryHandler, IRequestHandler<RecentQuery, 
         var view = new SummaryView
         {
             Since = request.Since,
+            Product = request.Product,
             Messages = rows.Select(row => new SummaryItemView
             {
                 MessageId = row.Id,
+                Product = row.Product,
                 From = row.Role,
                 To = row.To,
                 Timestamp = row.Timestamp,
