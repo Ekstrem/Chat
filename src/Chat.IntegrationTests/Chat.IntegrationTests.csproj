@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <RootNamespace>Chat.IntegrationTests</RootNamespace>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\src\.artifacts\Chat.IntegrationTests\bin\</BaseOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +17,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="DigiTFactory.Libraries.Testing" Version="0.3.0" />
   </ItemGroup>
 
   <ItemGroup>

@@ -58,6 +58,10 @@ builder.Services.AddReadStorePostgres<IChat, LastReadReadModel, ReadDbContext>(r
 builder.Services.AddSingleton<MessageEventStoreHandler>();
 builder.Services.AddSingleton<MessageEventHandler>();
 
+// Rebuild (QG-307): полное перестроение Read Store из Event Store.
+builder.Services.AddScoped<IEventProjector, MessageEventProjector>();
+builder.Services.AddEventStoreRebuild<IChat>();
+
 builder.Services.AddMediatR(configuration =>
     configuration.RegisterServicesFromAssemblyContaining<SendMessageCommand>());
 

@@ -8,7 +8,7 @@ namespace Chat.Domain.Tests;
 public sealed class SendMessageTests
 {
     [Fact]
-    public void Send_creates_message_and_returns_success_event()
+    public void SendMessage_When_ValidInput_Should_CreateMessage()
     {
         var aggregate = MessageFixture.EmptyAggregate();
 
@@ -28,7 +28,7 @@ public sealed class SendMessageTests
     }
 
     [Fact]
-    public void Send_rejects_empty_text()
+    public void SendMessage_When_EmptyText_Should_Reject()
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(
             MessageFixture.Command("SendMessage"),
@@ -48,7 +48,7 @@ public sealed class SendMessageTests
     [InlineData("@DO")]
     [InlineData("@DO + @BE")]
     [InlineData("ALL")]
-    public void Send_accepts_valid_addressees(string to)
+    public void SendMessage_When_ValidAddressees_Should_Accept(string to)
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(
             MessageFixture.Command("SendMessage"),
@@ -67,7 +67,7 @@ public sealed class SendMessageTests
     [InlineData("DO")]
     [InlineData("@")]
     [InlineData("")]
-    public void Send_rejects_invalid_addressee(string to)
+    public void SendMessage_When_InvalidAddressee_Should_Reject(string to)
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(
             MessageFixture.Command("SendMessage"),
@@ -83,7 +83,7 @@ public sealed class SendMessageTests
     }
 
     [Fact]
-    public void Send_rejects_text_with_bom()
+    public void SendMessage_When_BomPresent_Should_Reject()
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(
             MessageFixture.Command("SendMessage"),
@@ -99,7 +99,7 @@ public sealed class SendMessageTests
     }
 
     [Fact]
-    public void Send_rejects_text_with_replacement_characters()
+    public void SendMessage_When_ReplacementCharacters_Should_Reject()
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(
             MessageFixture.Command("SendMessage"),
@@ -115,7 +115,7 @@ public sealed class SendMessageTests
     }
 
     [Fact]
-    public void Send_uses_command_version_as_timestamp()
+    public void SendMessage_When_CommandVersionSet_Should_UseAsTimestamp()
     {
         var version = 1_700_000_000_123L;
 

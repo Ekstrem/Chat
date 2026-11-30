@@ -8,7 +8,7 @@ namespace Chat.Domain.Tests;
 public sealed class MessageLifecycleTests
 {
     [Fact]
-    public void AddAttachment_adds_attachment_to_existing_message()
+    public void AddAttachment_When_ExistingMessage_Should_AddAttachment()
     {
         var aggregate = MessageFixture.ExistingMessage();
         var attachmentId = Guid.NewGuid();
@@ -21,7 +21,7 @@ public sealed class MessageLifecycleTests
     }
 
     [Fact]
-    public void AddAttachment_does_not_duplicate_same_attachment()
+    public void AddAttachment_When_Duplicate_Should_NotDuplicate()
     {
         var aggregate = MessageFixture.ExistingMessage();
         var attachmentId = Guid.NewGuid();
@@ -34,7 +34,7 @@ public sealed class MessageLifecycleTests
     }
 
     [Fact]
-    public void AddAttachment_rejects_unknown_message()
+    public void AddAttachment_When_EmptyAggregate_Should_Reject()
     {
         var result = MessageFixture.EmptyAggregate()
             .AddAttachment(MessageFixture.Command("AddAttachment"), Guid.NewGuid());
@@ -44,7 +44,7 @@ public sealed class MessageLifecycleTests
     }
 
     [Fact]
-    public void ReadMessage_adds_receipt_for_addressee()
+    public void ReadMessage_When_ValidAddressee_Should_AddReceipt()
     {
         var result = MessageFixture.ExistingMessage()
             .ReadMessage(MessageFixture.Command("ReadMessage", 5), "@DO");
@@ -57,7 +57,7 @@ public sealed class MessageLifecycleTests
     }
 
     [Fact]
-    public void ReadMessage_replaces_receipt_of_same_addressee()
+    public void ReadMessage_When_SameAddressee_Should_ReplaceReceipt()
     {
         var aggregate = MessageFixture.ExistingMessage();
         aggregate.ReadMessage(MessageFixture.Command("ReadMessage", 5), "@DO");
@@ -70,7 +70,7 @@ public sealed class MessageLifecycleTests
     }
 
     [Fact]
-    public void ReadMessage_rejects_empty_addressee()
+    public void ReadMessage_When_EmptyAddressee_Should_Reject()
     {
         var result = MessageFixture.ExistingMessage()
             .ReadMessage(MessageFixture.Command("ReadMessage", 5), "  ");

@@ -1,4 +1,4 @@
-﻿using Chat.Domain;
+using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.InternalContracts;
 using Chat.Storage;
@@ -18,7 +18,7 @@ namespace Chat.IntegrationTests;
 public sealed class ProjectionHarness : IDisposable
 {
     private static readonly InMemoryDatabaseRoot DatabaseRoot = new();
-    private static readonly string DatabaseName = $"chat-{Guid.NewGuid():N}";
+    private readonly string _databaseName = $"chat-{Guid.NewGuid():N}";
 
     private readonly ServiceProvider _provider;
 
@@ -30,7 +30,7 @@ public sealed class ProjectionHarness : IDisposable
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddProvider(new ConsoleLoggerProvider());
         });
-        services.AddDbContext<ReadDbContext>(options => options.UseInMemoryDatabase(DatabaseName, DatabaseRoot));
+        services.AddDbContext<ReadDbContext>(options => options.UseInMemoryDatabase(_databaseName, DatabaseRoot));
 
         services.AddScoped<IReadModelStore<IChat, MessageReadModel>>(provider =>
             new PostgresReadModelStore<IChat, MessageReadModel>(provider.GetRequiredService<ReadDbContext>()));
