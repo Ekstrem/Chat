@@ -3,6 +3,7 @@ using Chat.Domain.Abstraction;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Result;
+using DigiTFactory.Libraries.SeedWorks.Serialization;
 
 namespace Chat.DomainServices;
 
@@ -10,11 +11,15 @@ namespace Chat.DomainServices;
 public static class DomainEventEntryFactory
 {
     /// <summary>Создать запись Event Store из результата агрегата.</summary>
-    public static DomainEventEntry Create(AggregateResult<IChat, IChatAnemicModel> value)
-        => Create(value.Event);
+    public static DomainEventEntry Create(
+        AggregateResult<IChat, IChatAnemicModel> value,
+        IValueObjectSerializer serializer)
+        => Create(value.Event, serializer);
 
     /// <summary>Создать запись Event Store из опубликованного доменного события.</summary>
-    public static DomainEventEntry Create(IDomainEvent<IChat> domainEvent)
+    public static DomainEventEntry Create(
+        IDomainEvent<IChat> domainEvent,
+        IValueObjectSerializer serializer)
         => new()
         {
             Id = domainEvent.Id,
@@ -23,7 +28,9 @@ public static class DomainEventEntryFactory
             BoundedContext = domainEvent.ContextName,
             CommandName = domainEvent.Command.CommandName,
             SubjectName = domainEvent.Command.SubjectName,
-            ChangedValueObjectsJson = ValueObjectJson.Serialize(domainEvent.ChangedValueObjects),
+            ChangedValueObjectsJson = serializer.Serialize(
+                new Dictionary<string, DigiTFactory.Libraries.SeedWorks.TacticalPatterns.IValueObject>(
+                    domainEvent.ChangedValueObjects)),
             Result = domainEvent.Result.ToString(),
             CreatedAt = DateTime.UtcNow
         };

@@ -13,6 +13,7 @@ using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.EventBus.InMemory.Extensions;
 using DigiTFactory.Libraries.ReadRepository.Postgres.Extensions;
 using DigiTFactory.Libraries.SeedWorks.Events;
+using DigiTFactory.Libraries.SeedWorks.Serialization;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,6 +28,11 @@ var readDb = builder.Configuration.GetConnectionString("ReadDb")
 
 var eventStoreSchema = builder.Configuration["EventStore:SchemaName"] ?? "Commands";
 var readStoreSchema = builder.Configuration["ReadStore:SchemaName"] ?? "ReadModel";
+
+// Типизированная сериализация VO (QG-311): единый порт для Event Store, replay и тестов.
+var voRegistry = ChatValueObjectRegistry.Build();
+builder.Services.AddSingleton(voRegistry);
+builder.Services.AddSingleton(ChatValueObjectRegistry.CreateSerializer());
 
 // Event Store: полный replay выполняет библиотека через доменный IEventStreamRehydrator.
 builder.Services.AddDbContext<EventStoreDbContext>(options =>

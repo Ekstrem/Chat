@@ -5,6 +5,7 @@ using Chat.Storage;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Result;
+using DigiTFactory.Libraries.SeedWorks.Serialization;
 using Xunit;
 
 namespace Chat.IntegrationTests;
@@ -12,9 +13,12 @@ namespace Chat.IntegrationTests;
 /// <summary>
 /// Level 2: состояние агрегата восстанавливается из журнала событий
 /// через доменный IEventStreamRehydrator библиотечного Full Event Sourcing.
+/// Сериализация — через библиотечный IValueObjectSerializer (QG-311).
 /// </summary>
 public sealed class EventStoreRehydrationTests
 {
+    private static readonly IValueObjectSerializer Serializer = ChatValueObjectRegistry.CreateSerializer();
+
     [Fact]
     public void SendMessage_event_restores_full_state()
     {
@@ -31,8 +35,8 @@ public sealed class EventStoreRehydrationTests
             null,
             new Dictionary<string, string> { ["priority"] = "high" });
 
-        var entry = DomainEventEntryFactory.Create(result);
-        var restored = Assert.Single(new MessageEventStreamRehydrator().Rehydrate(new[] { entry }));
+        var entry = DomainEventEntryFactory.Create(result, Serializer);
+        var restored = Assert.Single(new MessageEventStreamRehydrator(Serializer).Rehydrate(new[] { entry }));
 
         Assert.Equal(aggregateId, restored.Id);
         Assert.Equal("Chat", restored.Root.Product);
@@ -71,12 +75,12 @@ public sealed class EventStoreRehydrationTests
 
         var entries = new[]
         {
-            DomainEventEntryFactory.Create(send),
-            DomainEventEntryFactory.Create(addAttachment),
-            DomainEventEntryFactory.Create(read)
+            DomainEventEntryFactory.Create(send, Serializer),
+            DomainEventEntryFactory.Create(addAttachment, Serializer),
+            DomainEventEntryFactory.Create(read, Serializer)
         };
 
-        var restored = Assert.Single(new MessageEventStreamRehydrator().Rehydrate(entries));
+        var restored = Assert.Single(new MessageEventStreamRehydrator(Serializer).Rehydrate(entries));
 
         Assert.Equal("исходное", restored.Text.Value);
         Assert.Equal(new[] { attachmentId }, restored.Attachments.Items);

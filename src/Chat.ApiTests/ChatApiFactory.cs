@@ -1,10 +1,12 @@
 using Chat.Domain;
 using Chat.Domain.Abstraction;
+using Chat.DomainServices;
 using Chat.InternalContracts;
 using Chat.Storage;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.ReadRepository.Postgres;
+using DigiTFactory.Libraries.SeedWorks.Serialization;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
 using Microsoft.AspNetCore.Hosting;
@@ -70,6 +72,10 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
                 new PostgresReadRepository<IChat, LastReadReadModel>(provider.GetRequiredService<ReadDbContext>()));
 
             services.AddScoped<IAnemicModelRepository<IChat, IChatAnemicModel>, NullAnemicModelRepository>();
+
+            // Типизированная сериализация VO (QG-311).
+            services.AddSingleton(ChatValueObjectRegistry.Build());
+            services.AddSingleton(ChatValueObjectRegistry.CreateSerializer());
         });
     }
 }

@@ -1,19 +1,22 @@
-using System.Text.Json;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.Domain.Implementation;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
+using DigiTFactory.Libraries.SeedWorks.Serialization;
 
 namespace Chat.Storage;
 
 /// <summary>
 /// Восстановление состояния агрегата Message из журнала доменных событий.
 /// Каждое событие несёт изменённые Value Object-ы; состояние складывается по версиям.
+/// Сериализация — через библиотечный <see cref="IValueObjectSerializer"/> (JsonEnvelope).
 /// </summary>
 public static class MessageEventSerializer
 {
     /// <summary>Восстановить анемичную модель по упорядоченным по версии событиям агрегата.</summary>
-    public static IChatAnemicModel Rehydrate(IReadOnlyList<DomainEventEntry> events)
+    public static IChatAnemicModel Rehydrate(
+        IReadOnlyList<DomainEventEntry> events,
+        IValueObjectSerializer serializer)
     {
         if (events.Count == 0)
         {
@@ -32,62 +35,45 @@ public static class MessageEventSerializer
 
         foreach (var entry in events.OrderBy(item => item.Version))
         {
-            using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(entry.ChangedValueObjectsJson)
-                ? "{}"
-                : entry.ChangedValueObjectsJson);
+            var changed = string.IsNullOrWhiteSpace(entry.ChangedValueObjectsJson)
+                ? new Dictionary<string, DigiTFactory.Libraries.SeedWorks.TacticalPatterns.IValueObject>()
+                : serializer.Deserialize(entry.ChangedValueObjectsJson);
 
-            var root = document.RootElement;
-
-            if (root.TryGetProperty("Root", out var rootValue))
+            if (changed.TryGetValue("Root", out var rootValue) && rootValue is IMessageRoot root)
             {
-                product = ReadString(rootValue, "Product") ?? product;
-                role = ReadString(rootValue, "Role") ?? role;
-                timestamp = ReadLong(rootValue, "Timestamp") ?? timestamp;
+                product = root.Product;
+                role = root.Role;
+                timestamp = root.Timestamp;
             }
 
-            if (root.TryGetProperty("Text", out var textValue) && ReadString(textValue, "Value") is { } newText)
+            if (changed.TryGetValue("Text", out var textValue) && textValue is IMessageText messageText)
             {
-                text = newText;
+                text = messageText.Value;
             }
 
-            if (root.TryGetProperty("To", out var toValue) && toValue.TryGetProperty("To", out var toArray))
+            if (changed.TryGetValue("To", out var toValue) && toValue is IAddressee addressee)
             {
-                to = toArray.EnumerateArray().Select(item => item.GetString() ?? string.Empty).ToList();
+                to = addressee.To.ToList();
             }
 
-            if (root.TryGetProperty("Attachments", out var attachmentsValue)
-                && attachmentsValue.TryGetProperty("Items", out var attachmentsArray))
+            if (changed.TryGetValue("Attachments", out var attValue) && attValue is IAttachmentList attachmentList)
             {
-                attachments = attachmentsArray.EnumerateArray()
-                    .Select(item => item.TryGetGuid(out var id) ? id : Guid.Empty)
-                    .Where(id => id != Guid.Empty)
-                    .ToList();
+                attachments = attachmentList.Items.ToList();
             }
 
-            if (root.TryGetProperty("Reply", out var replyValue)
-                && replyValue.TryGetProperty("To", out var replyToValue))
+            if (changed.TryGetValue("Reply", out var replyValue) && replyValue is MessageReply reply)
             {
-                replyTo = replyToValue.ValueKind == JsonValueKind.String && replyToValue.TryGetGuid(out var id) ? id : null;
+                replyTo = reply.To;
             }
 
-            if (root.TryGetProperty("ExtendedFields", out var extendedValue)
-                && extendedValue.TryGetProperty("Items", out var extendedItems))
+            if (changed.TryGetValue("ExtendedFields", out var extValue) && extValue is IExtendedFields extended)
             {
-                extendedFields = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var property in extendedItems.EnumerateObject())
-                {
-                    extendedFields[property.Name] = property.Value.GetString() ?? string.Empty;
-                }
+                extendedFields = new Dictionary<string, string>(extended.Items, StringComparer.Ordinal);
             }
 
-            if (root.TryGetProperty("ReadReceipts", out var receiptsValue)
-                && receiptsValue.TryGetProperty("Items", out var receiptsArray))
+            if (changed.TryGetValue("ReadReceipts", out var recValue) && recValue is IReadReceipts receiptList)
             {
-                receipts = receiptsArray.EnumerateArray()
-                    .Select(item => (IReadReceipt)MessageReadReceipt.CreateInstance(
-                        ReadString(item, "Addressee") ?? string.Empty,
-                        ReadLong(item, "Moment") ?? 0))
-                    .ToList();
+                receipts = receiptList.Items.ToList();
             }
         }
 
@@ -109,12 +95,4 @@ public static class MessageEventSerializer
             ReadReceipts = receipts
         };
     }
-
-    private static string? ReadString(JsonElement element, string property)
-        => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static long? ReadLong(JsonElement element, string property)
-        => element.TryGetProperty(property, out var value) && value.TryGetInt64(out var number) ? number : null;
 }
