@@ -110,8 +110,8 @@ $P podman run -d --name "$CONTAINER" \
   --read-only --tmpfs /tmp \
   -p "127.0.0.1:${HOST_PORT}:8080" \
   --env ASPNETCORE_ENVIRONMENT=BudgetCqrs \
-  --env "ConnectionStrings__ChatDb=Host=xdiary-pg;Port=5432;Database=chat;Username=chat;Password=${CHAT_DB_PASSWORD}" \
-  --env "ConnectionStrings__ChatReadDb=Host=xdiary-pg;Port=5432;Database=chat;Username=chat;Password=${CHAT_DB_PASSWORD}" \
+  --env "ConnectionStrings__CommandDb=Host=xdiary-pg;Port=5432;Database=chat;Username=chat;Password=${CHAT_DB_PASSWORD}" \
+  --env "ConnectionStrings__ReadDb=Host=xdiary-pg;Port=5432;Database=chat;Username=chat;Password=${CHAT_DB_PASSWORD}" \
   "$IMG" >/dev/null || die "podman run упал"
 
 # --- 4) пост-проверка: running + /hc=200 (деплой — транзиент: ждём до 30 с) ---
