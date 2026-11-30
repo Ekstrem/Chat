@@ -37,7 +37,7 @@ function parseMessages(raw, maxItems = 20) {
   const shown = messages.slice(0, maxItems)
   const lines = shown.map((m) => {
     const to = Array.isArray(m.to) && m.to.length > 0 ? ` → ${m.to.join(', ')}` : ''
-    return `[${new Date(Number(m.timestamp)).toISOString()}] ${m.from}${to}: ${truncate(m.text, 200)} (${m.messageId})`
+    return `[${new Date(Number(m.timestamp)).toISOString()}] ${m.from}${to}: ${truncate(m.text, 2000)} (${m.messageId})`
   })
   if (messages.length > shown.length) lines.push(`… ещё ${messages.length - shown.length} сообщений`)
   if (lines.length === 0) lines.push('сообщений нет')
@@ -100,7 +100,7 @@ function buildTools(config) {
       },
       async execute(args) {
         const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}`, { method: 'GET' })
-        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 3000) }
+        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 6000) }
       },
     },
     {
