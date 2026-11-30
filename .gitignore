@@ -349,3 +349,7 @@ MigrationBackup/
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
 src/.idea/
+
+# DevOps: секреты и состояние деплоя Chat (7-deploy) — норма §6
+7-deploy/secrets/*.env
+7-deploy/deploy-chat.state

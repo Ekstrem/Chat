@@ -1,0 +1,6 @@
+# Нормальные концы строк: скрипты/SQL — только LF (исполняются на VPS в Linux)
+* text=auto
+*.sh text eol=lf
+*.sql text eol=lf
+*.lock text eol=lf
+*.md text eol=lf

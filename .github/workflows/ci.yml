@@ -3,12 +3,24 @@ name: Build and publish Chat microservice
 on:
   push:
     branches: [ dev*, main ]
+    # Правило XDairy (guard-paths): любой on.push обязан иметь paths-фильтр,
+    # иначе чат-коммиты (доки/задачи) триггерят сборку и паблиш образов.
+    paths:
+      - src/**
+      - Dockerfile
+      - .github/workflows/ci.yml
   pull_request:
     branches: [ main ]
     paths:
       - src/**
       - Dockerfile
-      - .github/workflows/**
+      - .github/workflows/ci.yml
+
+# Норма XDairy DO-023: тяжёлые прогоны не отменяются вовсе
+# (cancel-in-progress запрещён; отменённый run не считается доказательством).
+concurrency:
+  group: ci-chat-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -44,8 +56,11 @@ jobs:
     - name: Build
       run: dotnet build src/Chat.sln --no-restore --configuration Release
 
-    - name: Test
-      run: dotnet test src/Chat.Domain.Tests/Chat.Domain.Tests.csproj --no-build --configuration Release --verbosity normal
+    # Норма XDairy §5: «прогон без шагов — не прогон»; сдаём локальными уровнями
+    # unit/integration/functional — здесь это все три тестовых проекта решения
+    # (Domain, Integration, Api — InMemory/Mvc.Testing, внешняя инфраструктура не нужна).
+    - name: Test (all test projects)
+      run: dotnet test src/Chat.sln --no-build --configuration Release --verbosity normal
 
   docker:
     needs: build-and-test
