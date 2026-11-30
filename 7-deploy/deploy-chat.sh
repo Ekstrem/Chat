@@ -70,6 +70,12 @@ set -a; . "$ENV_FILE"; set +a
 $P podman network ls --format '{{.Name}}' | grep -qx 'xdiary' || die "нет сети xdiary (см. README 7-deploy XDairy)"
 $P podman exec xdiary-pg pg_isready -h 127.0.0.1 -p 5432 >/dev/null || die "xdiary-pg не отвечает (pg_isready)"
 
+# флаг лимита памяти: podman 4.x — --memory, 3.x — --mem-limit
+PMEM="--mem-limit"
+PODMAN_MAJOR="$($P podman version --format '{{.Client.Version}}' | cut -d. -f1)"
+case "$PODMAN_MAJOR" in ''|*[!0-9]*) PODMAN_MAJOR=3 ;; esac
+[ "$PODMAN_MAJOR" -ge 4 ] && PMEM="--memory"
+
 say "init-chat-db.sql (идемпотентно: роль chat + БД chat)"
 $P podman exec -i xdiary-pg psql -U postgres -v ON_ERROR_STOP=1 \
   -v chat_db_password="$CHAT_DB_PASSWORD" < "$HERE/init-chat-db.sql" > /dev/null \
@@ -105,7 +111,7 @@ $P podman rm -f "$CONTAINER" >/dev/null 2>&1 || true
 $P podman run -d --name "$CONTAINER" \
   --network xdiary \
   --restart unless-stopped \
-  --mem-limit 256m \
+  $PMEM 256m \
   --pids-limit 512 \
   --read-only --tmpfs /tmp \
   -p "127.0.0.1:${HOST_PORT}:8080" \
