@@ -1,10 +1,13 @@
 {
   "name": "@local/chat-loop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Loop chat tools for DeepSeek Harness: send_message / read_inbox / recent over the Chat microservice HTTP API",
+  "description": "Loop chat for DeepSeek Harness: chat_send / chat_inbox / chat_recent tools plus a push bridge that wakes the addressee's session when a message arrives",
   "type": "module",
   "exports": { ".": "./index.js" },
-  "files": ["index.js", "cordis.patch.yml", "locale/en.json", "locale/ru.json", "icon.svg", "README.md"],
+  "files": ["index.js", "lib", "cordis.patch.yml", "locale/en.json", "locale/ru.json", "icon.svg", "README.md"],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }

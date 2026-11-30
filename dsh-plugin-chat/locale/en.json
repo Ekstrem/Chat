@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Loop chat tools",
-    "description": "Agent tools for the loop chat microservice: chat_send, chat_inbox, chat_recent over the Chat HTTP API. Requires the local transport (SSH tunnel or direct stand URL) configured in the bundle patch."
+    "title": "Loop chat",
+    "description": "Loop chat over the Chat microservice: chat_send, chat_inbox and chat_recent tools, plus a push bridge that wakes the addressee's session when a message arrives (dsh-loopmaker model). Requires the transport (SSH tunnel or direct stand URL) configured in the bundle patch."
   }
 }

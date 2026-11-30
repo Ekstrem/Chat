@@ -1,12 +1,40 @@
-// @local/chat-loop — инструменты петли поверх HTTP API Chat-микросервиса.
+// @local/chat-loop — чат петли поверх HTTP API Chat-микросервиса.
+//
+// Две части:
+//   1. Инструменты (chat_send / chat_inbox / chat_recent) — pull: роль сама
+//      читает и пишет, когда ей нужно.
+//   2. Push-мост — модель dsh-loopmaker: плагин сам следит за лентой Chat MS
+//      и будит сессию адресата (`agent.followup`), если тред открыт. Роли не
+//      нужно вручную опрашивать инбокс, чтобы узнать о новом сообщении.
+//
 // Профиль: BudgetCqrs (Command+Query в одном процессе). Транспорт: HTTP,
 // по умолчанию локальный SSH-туннель 127.0.0.1:18090 → prod loopback:8090.
 // Роль отправителя/читателя — обязательный параметр тулз: один профиль DSH
-// обслуживает все роли петли, роль агент передаёт сам (инструктируется в
-// своём пресете). Сервис отдаёт только адресованное и новое для инбокса
-// (курсор на стороне сервиса), поэтому отдельного «прочитано» в v1 нет.
+// обслуживает все роли петли, роль агент передаёт сам.
+
+import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+
+import { ChatPush } from './lib/push.js';
+import { chooseTarget, collectSessions } from './lib/sessions.js';
+import { PushState } from './lib/state.js';
 
 const MAX_TEXT = 400
+
+/** Роли петли Chat по умолчанию: тег → имя в заголовке сессии (`Chat | BackEnd`). */
+const DEFAULT_ROLES = {
+  PO: 'PO',
+  AR: 'Architect',
+  BE: 'BackEnd',
+  FE: 'FrontEnd',
+  DO: 'DevOps',
+  TE: 'TestEngineer',
+  TL: 'TechLead',
+  DR: 'DTFReviewer',
+  LM: 'LoopMaster',
+}
 
 function truncate(text, max = MAX_TEXT) {
   const s = String(text ?? '')
@@ -49,7 +77,7 @@ function buildTools(config) {
     {
       name: 'chat_send',
       description:
-        'Отправить сообщение в чат петли (продукт Chat). Сообщение адресовано одной роли или списку через " + ". '
+        'Отправить сообщение в чат петли (продукт Chat). Сообщение адресовано одной роли или списком через " + ". '
         + 'Инварианты проверяет сервис: при нарушении вернёт 400 со списком причин, запись не пройдёт. '
         + 'Возвращает messageId подтверждения.',
       parameters: {
@@ -100,7 +128,7 @@ function buildTools(config) {
       },
       async execute(args) {
         const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}`, { method: 'GET' })
-        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 6000) }
+        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 3000) }
       },
     },
     {
@@ -129,17 +157,262 @@ function buildTools(config) {
 }
 
 export const name = 'chat-loop'
-export const inject = ['tools']
+
+/**
+ * `agents` и `workspaceRegistry` нужны push-мосту (оживить сессию, знать архив).
+ * `sessionPersistence` и `sessionProjectionCache` резолвятся лениво: без них
+ * мост не падает на старте, а честно пишет в лог, что сессию не найти.
+ */
+export const inject = ['tools', 'agents', 'workspaceRegistry']
 
 /** @type {import('@deepseek-ai/schemastery').Schema} */
 export const Config = undefined
 
 export function apply(ctx, config) {
-  const merged = {
+  const transport = {
     baseUrl: config?.baseUrl ?? 'http://127.0.0.1:18090',
     product: config?.product ?? 'Chat',
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : 15000,
   }
-  const unregisters = buildTools(merged).map((tool) => ctx.tools.register(tool))
-  return () => { for (const unregister of unregisters) unregister() }
+  const unregisters = buildTools(transport).map((tool) => ctx.tools.register(tool))
+
+  let push
+  try {
+    push = createPush(ctx, config?.push ?? {}, transport)
+  } catch (error) {
+    // Мост вспомогательный: его ошибка не должна мешать ни инструментам, ни загрузке DSH.
+    console.error('[chat-push] мост не запустился:', error?.stack ?? error)
+  }
+
+  if (push) {
+    ctx.effect(async () => {
+      push.logger.info(
+        `[chat-push] лента: ${transport.baseUrl}; сессии по шаблону «${push.options.titleTemplate}»` +
+          `${push.options.dryRun ? ' (dry-run)' : ''}`,
+      )
+      // Доставляем только в открытые треды: агент закрытого пришлось бы поднимать с диска,
+      // а такой агент собирается из контекста плагина и теряет инструменты сессии.
+      await push.start()
+      return () => push.stop()
+    })
+  }
+
+  return () => {
+    for (const unregister of unregisters) unregister()
+    push?.stop()
+  }
+}
+
+/* ============================ push-мост ============================ */
+
+function normalizeOptions(raw = {}) {
+  const num = (value, fallback, min = 0) => (Number.isFinite(Number(value)) ? Math.max(min, Number(value)) : fallback)
+  const roles = {}
+  for (const [key, value] of Object.entries(raw.roles ?? DEFAULT_ROLES)) {
+    const tag = String(key).trim().replace(/^@/, '').toUpperCase()
+    if (!tag) continue
+    roles[tag] = typeof value === 'string' ? value : String(value?.title ?? tag)
+  }
+  return {
+    enabled: raw.enabled !== false,
+    dryRun: raw.dryRun === true,
+    project: String(raw.project ?? 'Chat'),
+    titleTemplate: String(raw.titleTemplate ?? '{project} | {role}'),
+    roles,
+    sessions: raw.sessions ?? {},
+    minTitleSimilarity: num(raw.minTitleSimilarity, 0.85),
+    matchTag: raw.matchTag !== false,
+    cwdPrefix: String(raw.cwdPrefix ?? ''),
+    history: raw.history === 'deliver' ? 'deliver' : 'skip',
+    pollMs: num(raw.pollMs, 5000, 500),
+    limit: Math.round(num(raw.limit, 100, 1)),
+    broadcast: raw.broadcast === true,
+    messageTemplate: String(
+      raw.messageTemplate ?? 'сообщение от {from} в чате петли (messageId {messageId}): «{text}»',
+    ),
+    batchHeader: String(raw.batchHeader ?? 'сообщения из чата петли ({count}, авторы: {from}):'),
+    batchWindowMs: num(raw.batchWindowMs, 8000),
+    maxHops: num(raw.maxHops, 4, 1),
+    hopWindowMs: num(raw.hopWindowMs, 1800000, 1),
+    maxPerHour: num(raw.maxPerHour, 40, 1),
+    escalateTo: String(raw.escalateTo ?? 'LM').replace(/^@/, '').toUpperCase(),
+    escalationTemplate: String(
+      raw.escalationTemplate ??
+        'Chat MS: переписка {from} ↔ {to} — превышен лимит ({reason}). Сообщений в очереди: {count}. ' +
+          'Разберись, пожалуйста: техническое реши сам, бизнесовое передай PO, архитектурное — AR.',
+    ),
+    freezeMs: num(raw.freezeMs, 3600000, 1),
+    pendingTtlMs: num(raw.pendingTtlMs, 7200000, 1),
+    maxAttempts: num(raw.maxAttempts, 20, 1),
+    stateFile: String(raw.stateFile ?? path.join(os.homedir(), '.dsh', 'chat-push-state.json')),
+    logFile: String(raw.logFile ?? ''),
+    systemRole: String(raw.systemRole ?? 'chat-loop'),
+  }
+}
+
+/**
+ * Собрать push-мост для контекста DSH (без запуска: `apply` стартует его в эффекте).
+ * `undefined` — мост выключен конфигом.
+ */
+export function createPush(ctx, raw, transport) {
+  const options = normalizeOptions(raw)
+  if (!options.enabled) return undefined
+  const logger = makeLogger(ctx, options.logFile)
+
+  // Контекст плагина, а не эффекта: агент привязывается к вызвавшему файберу,
+  // и агент из короткоживущего эффекта молча теряет сообщения.
+  const pluginCtx = ctx
+
+  let persistence
+  ctx.inject(['sessionPersistence'], (childCtx) => {
+    persistence = childCtx.sessionPersistence
+    return () => {
+      persistence = undefined
+    }
+  })
+
+  let projection
+  ctx.inject(['sessionProjectionCache'], (childCtx) => {
+    projection = childCtx.sessionProjectionCache
+    return () => {
+      projection = undefined
+    }
+  })
+
+  const state = new PushState({ file: options.stateFile, logger, fs })
+
+  const sessionCache = { at: 0, rows: [] }
+  const cacheTtlMs = Math.min(Math.max(options.pollMs, 500), 2000)
+
+  const liveSessions = async () => {
+    const now = Date.now()
+    if (now - sessionCache.at < cacheTtlMs && sessionCache.rows.length > 0) return sessionCache.rows
+    const rows = await collectSessions({
+      persistence,
+      cache: projection,
+      archivedIds: archivedSessionIds(ctx),
+      cwdPrefix: options.cwdPrefix,
+      logger,
+    })
+    sessionCache.at = now
+    sessionCache.rows = rows
+    return rows
+  }
+
+  /** Привязка «роль → id сессии»: переименование треда не сбивает адресацию. */
+  const bindings = new Map()
+
+  const resolveSession = async (tag) => {
+    const rows = await liveSessions()
+    const chosen = chooseTarget(tag, rows, bindings.get(tag), options)
+    if (!chosen) return undefined
+    if (chosen.moved) {
+      logger.info(`[chat-push] роль ${tag}: таргет переехал → ${chosen.id} (${chosen.title ?? 'без названия'})`)
+    }
+    bindings.set(tag, chosen.id)
+    return chosen.id
+  }
+
+  const send = async (sessionId, text) => {
+    const agent = pluginCtx.agents.get(sessionId)
+    if (!agent) {
+      // Штатно для live-only: тред закрыт, сообщение ждёт в очереди.
+      const error = new Error(`сессия ${sessionId} не открыта`)
+      error.code = 'NOT_LIVE'
+      throw error
+    }
+    agent.followup(await createUserMessage(text))
+  }
+
+  const push = new ChatPush({
+    options,
+    logger,
+    state,
+    resolveSession,
+    send,
+    fetchRecent: async (since, limit) => {
+      const raw = await chatFetch(transport, `/messages/recent?since=${since}&limit=${limit}`, { method: 'GET' })
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed?.messages) ? parsed.messages : []
+    },
+    fetchLastTimestamp: async () =>
+      Number(await chatFetch(transport, '/messages/last-timestamp', { method: 'GET' })) || 0,
+    escalate: async (text, coordinator) => {
+      await chatFetch(transport, '/messages/send', {
+        method: 'POST',
+        body: JSON.stringify({ product: transport.product, role: options.systemRole, to: `@${coordinator}`, text }),
+      })
+    },
+  })
+
+  return push
+}
+
+/**
+ * Сообщение пользователя с новым id. Фабрика берётся из dsh-llm; если пакет
+ * недоступен из каталога плагина (локальная link-установка), собирается здесь —
+ * форма та же: `{ id, role: 'user', content, source }`.
+ */
+let createUserMessageFactory
+async function createUserMessage(text) {
+  if (!createUserMessageFactory) {
+    try {
+      const loaded = await import('@deepseek-ai/dsh-llm')
+      if (typeof loaded.createUserMessage === 'function') createUserMessageFactory = loaded.createUserMessage
+    } catch {
+      createUserMessageFactory = undefined
+    }
+    if (!createUserMessageFactory) {
+      createUserMessageFactory = (input) => Object.freeze({ ...input, id: randomUUID(), role: 'user' })
+    }
+  }
+  return createUserMessageFactory({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+}
+
+function archivedSessionIds(ctx) {
+  try {
+    return ctx.get('workspaceRegistry')?.archivedSessionIds ?? []
+  } catch {
+    return []
+  }
+}
+
+/** Логгер Harness плюс необязательная запись в файл (у DSH нет своего лог-файла). */
+function makeLogger(ctx, logFile) {
+  let base
+  try {
+    base = typeof ctx.logger === 'function' ? ctx.logger('chat-loop') : ctx.logger
+  } catch {
+    base = undefined
+  }
+  const writeLine = (levelName, args) => {
+    if (!logFile) return
+    try {
+      fs.appendFile(logFile, `${new Date().toISOString()} ${levelName} ${args.join(' ')}\n`, 'utf8').catch(() => {})
+    } catch {
+      /* файл лога не критичен: мост должен работать и без него */
+    }
+  }
+  const level = (levelName, fallback) => {
+    const method = base?.[levelName]
+    return (...args) => {
+      writeLine(levelName, args.map((arg) => (typeof arg === 'string' ? arg : safeStringify(arg))))
+      if (typeof method === 'function') return method(...args)
+      return fallback('[chat-push]', ...args)
+    }
+  }
+  return {
+    debug: level('debug', console.debug ?? console.log),
+    info: level('info', console.log),
+    warn: level('warn', console.warn),
+    error: level('error', console.error),
+  }
+}
+
+function safeStringify(value) {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
 }

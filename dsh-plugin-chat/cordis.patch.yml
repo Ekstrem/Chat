@@ -1,10 +1,13 @@
 # DSH bundle patch — chat-loop
 #
-# Инструменты петли поверх HTTP API Chat-микросервиса (профиль BudgetCqrs).
+# Чат петли поверх HTTP API Chat-микросервиса (профиль BudgetCqrs):
+#   - инструменты chat_send / chat_inbox / chat_recent (pull);
+#   - push-мост: плагин следит за лентой и будит сессию адресата
+#     (модель dsh-loopmaker, источник — микросервис, а не файлы).
+#
 # Транспорт: baseUrl указывает на локальный SSH-туннель (127.0.0.1:18090 →
-# prod VPS-1 loopback:8090) или напрямую на стенд; Tailscale на машине ролей
-# не требуется. Роль-отправитель передаётся параметром каждой тулзы: один
-# профиль DSH обслуживает все роли петли, поэтому роль не часть конфига.
+# prod VPS-1 loopback:8090) или напрямую на стенд. Роль-отправитель передаётся
+# параметром каждой тулзы: один профиль DSH обслуживает все роли петли.
 
 - insert:
     - id: chat-loop
@@ -13,3 +16,57 @@
         baseUrl: http://127.0.0.1:18090
         product: Chat
         timeoutMs: 15000
+        push:
+          # Выключить мост, не убирая плагин из профиля.
+          enabled: true
+          # Только логировать доставку, не будя сессии.
+          dryRun: false
+          # Префикс заголовков сессий и шаблон: `Chat | BackEnd`.
+          project: Chat
+          titleTemplate: '{project} | {role}'
+          # Тег роли -> имя в заголовке сессии.
+          roles:
+            PO: PO
+            AR: Architect
+            BE: BackEnd
+            FE: FrontEnd
+            DO: DevOps
+            TE: TestEngineer
+            TL: TechLead
+            DR: DTFReviewer
+            LM: LoopMaster
+          # Явные заголовки, если шаблон не подходит: { BE: 'Мой тред бэкенда' }.
+          sessions: {}
+          # Узнавать роль и по тегу в заголовке (`Chat | @BE`).
+          matchTag: true
+          # Брать только сессии этого рабочего каталога (пусто — все проекты).
+          cwdPrefix: ''
+          # skip — не будить сессии историей на первом запуске; deliver — доставить всё.
+          history: skip
+          pollMs: 5000
+          limit: 100
+          # `ALL` рассылать всем ролям, кроме автора.
+          broadcast: false
+          # Текст, который получает адресат: {from} {to} {text} {messageId}.
+          messageTemplate: 'сообщение от {from} в чате петли (messageId {messageId}): «{text}»'
+          batchHeader: 'сообщения из чата петли ({count}, авторы: {from}):'
+
+          # ---------------- тормоза против пинг-понга ----------------
+          # Дебаунс: пачка для адресата ждёт «успокоения» столько мс (0 — сразу).
+          batchWindowMs: 8000
+          # Порог 1: сколько раз одна пара «A -> B» доставила за окно.
+          maxHops: 4
+          hopWindowMs: 1800000
+          # Порог 2: потолок входящих реплик на роль за час.
+          maxPerHour: 40
+          # После порога переписка уходит координатору, а пара заморожена на freezeMs;
+          # сообщения остаются в очереди и уходят адресату после разморозки.
+          escalateTo: LM
+          freezeMs: 3600000
+          # TTL очереди должен быть больше freezeMs.
+          pendingTtlMs: 7200000
+          maxAttempts: 20
+          # Файл состояния (курсор, очередь): по умолчанию ~/.dsh/chat-push-state.json.
+          # stateFile: 'C:\Users\About\.dsh\chat-push-state.json'
+          # Дублировать лог моста в файл.
+          # logFile: 'C:\Users\About\.dsh\chat-push.log'
