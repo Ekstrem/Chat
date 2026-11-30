@@ -34,11 +34,27 @@ die() { echo "[deploy-chat] ОШИБКА: $*" >&2; exit 1; }
 
 MODE="deploy"; [ "${1:-}" = "--dry-run" ] && MODE="dry"; [ "${1:-}" = "--rollback" ] && MODE="rollback"
 
-# --- режим podman (rootless/rootful) по живому xdiary-pg ---
-if podman ps --format '{{.Names}}' 2>/dev/null | grep -qx 'xdiary-pg'; then
-  P=""; say "podman-режим: rootless (без sudo)"
+# --- режим podman: rootless/rootful. Определяем по живому xdiary-pг в ОБОИХ сторах,
+# с ретраями (rootless podman ps моргает: кейс prod 2026-11-30 — dry-run увидел
+# rootless, повторный запуск сказал rootful и sudo-pull утянул образ в root-стор).
+# Явный override: PODMAN_MODE=force-rootless|force-sudo.
+PODMAN_MODE="${PODMAN_MODE:-auto}"
+P=""
+if [ "$PODMAN_MODE" = "force-sudo" ]; then
+  P="sudo -n"; say "podman-режим: force-sudo"
+elif [ "$PODMAN_MODE" = "force-rootless" ]; then
+  P=""; say "podman-режим: force-rootless"
 else
-  P="sudo -n"; say "podman-режим: rootful (sudo -n)"
+  found=""
+  tries=1
+  while [ "$tries" -le 3 ]; do
+    if podman ps --format '{{.Names}}' 2>/dev/null | grep -qx 'xdiary-pg'; then found="rootless"; break; fi
+    if sudo -n podman ps --format '{{.Names}}' 2>/dev/null | grep -qx 'xdiary-pg'; then found="sudo"; break; fi
+    say "детекция: попытка $tries/3 — xdiary-pg не найден ни в rootless, ни в sudo, пауза 2 с"
+    tries=$((tries + 1)); sleep 2
+  done
+  [ -n "$found" ] || die "xdiary-pg не найден ни в rootless, ни в sudo-сторе — не знаю, как деплоить"
+  if [ "$found" = "sudo" ]; then P="sudo -n"; say "podman-режим: rootful (sudo -n)"; else say "podman-режим: rootless (без sudo)"; fi
 fi
 
 [ -f "$LOCK_FILE" ] || die "нет $LOCK_FILE"
