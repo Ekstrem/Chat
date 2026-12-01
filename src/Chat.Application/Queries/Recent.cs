@@ -28,9 +28,12 @@ public sealed class RecentHandler : IQueryHandler, IRequestHandler<RecentQuery, 
         }
 
         var rows = query
-            .OrderBy(row => row.Timestamp)
+            .OrderByDescending(row => row.Timestamp)
             .Take(request.Limit <= 0 ? 200 : request.Limit)
             .ToList();
+        // Пагинация recent — последние N (свежие), а не первые N (хвост истории).
+        // Возвращаем в хронологическом порядке для удобства чтения.
+        rows.Reverse();
 
         var view = new SummaryView
         {
