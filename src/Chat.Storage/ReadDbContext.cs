@@ -42,10 +42,7 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.UpdatedAt).HasMaxLength(40);
             entity.HasIndex(model => model.Timestamp);
             entity.Property(model => model.To)
-                .HasColumnType("jsonb")
-                .HasConversion(
-                    value => JsonSerializer.Serialize(value, JsonOptions),
-                    value => JsonSerializer.Deserialize<List<string>>(value, JsonOptions) ?? new List<string>());
+                .HasColumnType("jsonb");
             entity.Property(model => model.Attachments)
                 .HasColumnType("jsonb")
                 .HasConversion(
