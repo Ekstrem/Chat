@@ -81,10 +81,15 @@ function buildTools(config) {
         + 'Инварианты проверяет сервис: при нарушении вернёт 400 со списком причин, запись не пройдёт. '
         + 'Возвращает messageId подтверждения.',
       parameters: {
-        role: { type: 'string', required: true, description: 'Твоя роль-отправитель в петле, например "@DO" или "@LM".' },
-        to: { type: 'string', required: true, description: 'Адресат: "@BE" или несколько через " + ": "@DO + @TE".' },
-        text: { type: 'string', required: true, description: 'Текст сообщения (UTF-8). Одна строка без переносов.' },
-        product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
+        type: 'object',
+        properties: {
+          role: { type: 'string', description: 'Твоя роль-отправитель в петле, например "@DO" или "@LM".' },
+          to: { type: 'string', description: 'Адресат: "@BE" или несколько через " + ": "@DO + @TE".' },
+          text: { type: 'string', description: 'Текст сообщения (UTF-8). Одна строка без переносов.' },
+          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
+        },
+        required: ['role', 'to', 'text'],
+        additionalProperties: false,
       },
       output: {
         schema: {
@@ -117,7 +122,12 @@ function buildTools(config) {
         'Прочитать свой инбокс в чате петли: только сообщения, адресованные указанной роли, новее её курсора '
         + '(курсор читаемости хранит сервис). Пустой ответ = новых сообщений нет.',
       parameters: {
-        role: { type: 'string', required: true, description: 'Твоя роль-получатель, например "@LM". Возвращается только адресованное этой роли.' },
+        type: 'object',
+        properties: {
+          role: { type: 'string', description: 'Твоя роль-получатель, например "@LM". Возвращается только адресованное этой роли.' },
+        },
+        required: ['role'],
+        additionalProperties: false,
       },
       output: {
         schema: {
@@ -138,7 +148,11 @@ function buildTools(config) {
         'Прочитать последние сообщения чата петли (общая лента, все роли) — контекст обсуждения. '
         + 'Инбокс с фильтром по адресату — tool chat_inbox.',
       parameters: {
-        limit: { type: 'number', description: 'Сколько последних сообщений вернуть (по умолчанию 10).' },
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: 'Сколько последних сообщений вернуть (по умолчанию 10).' },
+        },
+        additionalProperties: false,
       },
       output: {
         schema: {

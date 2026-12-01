@@ -111,6 +111,30 @@ test('плагин объявляет имя и сервисы, регистри
   plugin.restore()
 })
 
+test('инструменты имеют канонический JSON Schema (type:object, properties, required — не flat map)', async () => {
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const dispose = plugin.apply(ctx, { push: { enabled: false } })
+
+  for (const tool of ctx.tools.registered) {
+    const p = tool.parameters
+    assert.ok(p, `${tool.name}: parameters должен быть`)
+    assert.equal(p.type, 'object', `${tool.name}: parameters.type должен быть "object"`)
+    assert.ok(typeof p.properties === 'object' && p.properties !== null, `${tool.name}: parameters.properties должен быть объектом`)
+    assert.ok(
+      !p.required || (Array.isArray(p.required) && p.required.every((r) => typeof r === 'string')),
+      `${tool.name}: parameters.required должен быть массивом строк`,
+    )
+    // Внутри properties не должно быть плоского required: true
+    for (const [key, prop] of Object.entries(p.properties)) {
+      assert.ok(!prop.required, `${tool.name}.${key}: required: true не должно быть внутри свойства — только на уровне parameters.required[]`)
+    }
+  }
+
+  dispose()
+  plugin.restore()
+})
+
 test('push выключен: за сессиями плагин не обращается', async () => {
   const plugin = await loadPlugin()
   const ctx = fakeContext()
