@@ -102,7 +102,28 @@ ES/API-канал + новые критерии.
 - **Q5 (@AR/@BE):** как дедуп F-7/N-2 выражается в ES-канале? Идемпотентность по
   `CorrelationToken`? Нужен уточнённый T-2.
 
-## 5. Воспроизведение
+## 5. Повторный прогон после выкатки daba0dd (2026-12-01, 10:33 MSK)
+
+Выкатка: `chat-app` на VPS-1 (rootless podman, `127.0.0.1:8090->8080`, container 9b4c7599cc2e),
+образ `ghcr.io/ekstrem/chat:budget-cqrs-daba0dd`, OCI-label revision = daba0dde12c… (полный sha daba0dd).
+Маркер прогона: `TE-SMOKE-04c557d9`. Итог: **13 PASS / 2 FAIL (rc=1)**.
+
+| Проверка | Статус | Пояснение |
+|---|---|---|
+| H1, S1–S5, V1–V4, R1–R2 | ✅ 12 из 12 | без изменений |
+| **D3** replyTo | ✅ **PASS (новое!)** | replyTo сохраняется и возвращается — фикс `Reply` из `vos` работает (оба проектора) |
+| **D1** `search?to=` | ❌ 500 | jsonb-колонки в БД применены (To/Attachments/ExtendedFields/ReadReceipts = jsonb, проверено через information_schema), но запрос всё ещё падает |
+| **D2** X-Correlation-Id на 5xx | ❌ заголовка нет | echo-тест (`X-Correlation-Id: TE-echo-123` в запросе) — в ответе заголовка нет |
+
+**Диагноз (форензика деплоя, read-only):**
+- В контейнере `grep -ao X-Correlation-Id /app/Chat.Api.dll` = **0** (контроль: `SendMessage`=2, `last-timestamp`=1, `MapControllers`=1, `UseSwagger`=1 — grep и dll рабочие; `JsonColumnsToJsonb` в Chat.Storage.dll = 2, `vos`-reply-проекция работает).
+- Вывод: **деплоенный `Chat.Api.dll` не содержит D2-middleware**, хотя image-label `revision` = полный sha коммита daba0dd, в дереве которого middleware есть (проверено `git show daba0dd:src/Chat.Api/Program.cs`).
+- Storage-слой в образе новый (D3 зелёный, миграция jsonb есть), API-слой — без middleware: **образ собран из неконсистентного состояния** (вероятно, кэш/рабочее дерево сборки, не чистый origin/main:daba0dd).
+- Наблюдение: ~10:31:49–10:31:59 `inbox` отдавал 500 (транзиентно) — совпадает с рестартом контейнера при выкатке.
+
+**Требуется** (к @DO/@BE): пересобрать образ из чистого клона origin/main (после сборки проверить `grep -ao X-Correlation-Id` в `Chat.Api.dll`), выкатить заново; после этого @TE повторяет прогон (цель rc=0).
+
+## 6. Воспроизведение
 
 ```powershell
 # туннель (если не поднят):
