@@ -198,14 +198,3 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         await readDb.SaveChangesAsync().ConfigureAwait(false);
     }
 }
-
-/// <summary>Р”РµС‚РµСЂРјРёРЅРёСЂРѕРІР°РЅРЅС‹Рµ РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂС‹ СЃС‚СЂРѕРє РїСЂРѕРµРєС†РёР№.</summary>
-internal static class DeterministicId
-{
-    public static Guid For(params string[] parts)
-    {
-        var payload = Encoding.UTF8.GetBytes(string.Join("|", parts));
-        var hash = MD5.HashData(payload);
-        return new Guid(hash);
-    }
-}

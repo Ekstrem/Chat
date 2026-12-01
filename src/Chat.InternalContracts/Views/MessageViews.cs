@@ -19,6 +19,10 @@ public sealed class InboxView
     public string? Product { get; set; }
 
     public long? Since { get; set; }
+
+    /// <summary>Версия (timestamp), до которой inbox прочитан. Курсор для следующего вызова.</summary>
+    public long ReadUpTo { get; set; }
+
     public List<InboxItemView> Messages { get; set; } = new();
 }
 

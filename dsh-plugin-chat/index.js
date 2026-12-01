@@ -84,6 +84,7 @@ function buildTools(config) {
         role: { type: 'string', required: true, description: 'Твоя роль-отправитель в петле, например "@DO" или "@LM".' },
         to: { type: 'string', required: true, description: 'Адресат: "@BE" или несколько через " + ": "@DO + @TE".' },
         text: { type: 'string', required: true, description: 'Текст сообщения (UTF-8). Одна строка без переносов.' },
+        product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
       },
       output: {
         schema: {
@@ -100,7 +101,7 @@ function buildTools(config) {
       async execute(args) {
         const raw = await chatFetch(config, '/messages/send', {
           method: 'POST',
-          body: JSON.stringify({ product: config.product, role: args.role, to: args.to, text: args.text }),
+          body: JSON.stringify({ product: args.product || config.product, role: args.role, to: args.to, text: args.text }),
         })
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
@@ -230,6 +231,14 @@ function normalizeOptions(raw = {}) {
     messageTemplate: String(
       raw.messageTemplate ?? 'сообщение от {from} в чате петли (messageId {messageId}): «{text}»',
     ),
+    notifyStyle: raw.notifyStyle === 'pointer' ? 'pointer' : 'copy',
+    pointerTemplate: String(
+      raw.pointerTemplate ?? 'в чате есть сообщение от {from} ({ts}, messageId {messageId}) — прочитай в инбоксе',
+    ),
+    pointerBatchTemplate: String(
+      raw.pointerBatchTemplate ?? 'в чате {count} сообщений от {from} (последнее {ts}) — прочитай в инбоксе',
+    ),
+    deduplicateWithInbox: raw.deduplicateWithInbox !== false,
     batchHeader: String(raw.batchHeader ?? 'сообщения из чата петли ({count}, авторы: {from}):'),
     batchWindowMs: num(raw.batchWindowMs, 8000),
     maxHops: num(raw.maxHops, 4, 1),
@@ -343,6 +352,13 @@ export function createPush(ctx, raw, transport) {
         body: JSON.stringify({ product: transport.product, role: options.systemRole, to: `@${coordinator}`, text }),
       })
     },
+    fetchInbox: options.deduplicateWithInbox
+      ? async (role) => {
+          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}`, { method: 'GET' });
+          const parsed = JSON.parse(raw);
+          return parsed?.messages ?? [];
+        }
+      : undefined,
   })
 
   return push

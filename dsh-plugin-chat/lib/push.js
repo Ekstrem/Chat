@@ -51,6 +51,8 @@ export class ChatPush {
     this.resolveSession = deps.resolveSession;
     this.send = deps.send;
     this.escalate = deps.escalate;
+    /** Опционально: проверка серверного inbox (п.4 требований плагина). */
+    this.fetchInbox = deps.fetchInbox;
     this.now = deps.now ?? (() => Date.now());
     this.timer = undefined;
     this.stopped = true;
@@ -365,6 +367,16 @@ export class ChatPush {
 
     const text = this.buildText(target, items);
 
+    // Двойная модель: перед доставкой проверяем, не прочитала ли роль через MCP.
+    if (this.options.deduplicateWithInbox && typeof this.fetchInbox === 'function') {
+      const alreadyRead = await this.wasReadViaInbox(target, items);
+      if (alreadyRead) {
+        this.closeItems(items);
+        this.logger.info?.(`[chat-push] → ${target}: роль уже прочитала через MCP, доставка пропущена`);
+        return true;
+      }
+    }
+
     if (this.options.dryRun) {
       this.logger.info?.(`[chat-push][dry-run] → ${target} (${sessionId}): ${preview(text)}`);
       this.closeItems(items);
@@ -394,22 +406,35 @@ export class ChatPush {
     return true;
   }
 
-  /** Текст, который увидит адресат: текст сообщения целиком, без обрезки. */
+  /** Текст, который увидит адресат. В pointer-режиме — только факт, не текст. */
   buildText(target, items) {
     const code = String(target).toUpperCase();
+    const last = items[items.length - 1];
+    const ts = new Date(last.ts || 0).toISOString().replace('T', ' ').slice(0, 16);
+
+    if (this.options.notifyStyle === 'pointer') {
+      const fromLabel = [...new Set(items.map((item) => item.from).filter(Boolean))].join(', ');
+      const tpl = items.length === 1
+        ? this.options.pointerTemplate
+        : this.options.pointerBatchTemplate;
+      return render(tpl, {
+        from: fromLabel,
+        to: code,
+        count: items.length,
+        ts,
+        messageId: items.length === 1 ? last.key : '',
+      });
+    }
+
+    // copy (по умолчанию) — полный текст
     if (items.length === 1) {
       const [item] = items;
       return render(this.options.messageTemplate, {
-        from: item.from,
-        to: code,
-        text: item.text,
-        ts: new Date(item.ts || 0).toISOString(),
-        messageId: item.key,
+        from: item.from, to: code, text: item.text, ts, messageId: item.key,
       });
     }
     const authors = [...new Set(items.map((item) => item.from).filter(Boolean))];
-    const fromLabel =
-      authors.length <= 3 ? authors.join(', ') : `${authors.slice(0, 3).join(', ')} +ещё ${authors.length - 3}`;
+    const fromLabel = authors.length <= 3 ? authors.join(', ') : `${authors.slice(0, 3).join(', ')} +ещё ${authors.length - 3}`;
     const header = render(this.options.batchHeader, { count: items.length, from: fromLabel, to: code });
     const lines = items.map(
       (item) => `- [${new Date(item.ts || 0).toISOString()}] ${item.from}: ${item.text} (messageId ${item.key})`,
@@ -419,6 +444,22 @@ export class ChatPush {
 
   titleOf(tag) {
     return wantedLabel(tag, this.options);
+  }
+
+  /** Проверка: прочитала ли роль эти сообщения через MCP-инбокс. */
+  async wasReadViaInbox(role, items) {
+    try {
+      const inbox = await this.fetchInbox(role);
+      if (!inbox || !Array.isArray(inbox) || inbox.length === 0) {
+        return true; // инбокс пуст — роль всё прочитала
+      }
+      const pendingIds = new Set(items.map((item) => item.key));
+      const inInbox = inbox.some((msg) => pendingIds.has(String(msg.messageId)));
+      return !inInbox; // если наших сообщений нет в инбоксе — уже прочитаны
+    } catch {
+      // Ошибка проверки не должна блокировать доставку — пропускаем.
+      return false;
+    }
   }
 
   closeItems(items) {
