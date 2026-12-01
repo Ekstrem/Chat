@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using Chat.InternalContracts.Views;
 using Chat.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Xunit;
 
 namespace Chat.IntegrationTests;
@@ -37,5 +40,32 @@ public sealed class InboxLegacyNullTests
         var filtered = await client.GetFromJsonAsync<InboxView>(
             "/messages/inbox?role=%40BE&product=Chat");
         Assert.Empty(filtered!.Messages);
+    }
+
+    [Fact]
+    public async Task InboxProductMigration_When_LegacyRowExists_Should_BackfillChat()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var dataSource = new NpgsqlDataSourceBuilder(database.ConnectionString)
+            .EnableDynamicJson()
+            .Build();
+        var options = new DbContextOptionsBuilder<ReadDbContext>()
+            .UseNpgsql(dataSource, npgsql => npgsql.MigrationsAssembly("Chat.Storage"))
+            .Options;
+        await using var db = new ReadDbContext(options);
+        await db.GetService<IMigrator>().MigrateAsync("20261201000000_InboxProduct");
+        var messageId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($@"
+            INSERT INTO ""ReadModel"".""inbox""
+                (""Id"", ""Product"", ""Role"", ""MessageId"", ""From"", ""Text"", ""Timestamp"")
+            VALUES
+                ({Guid.NewGuid()}, NULL, {"@BE"}, {messageId}, {"@LM"}, {"legacy-null-product"}, {1L});");
+
+        await db.Database.MigrateAsync();
+
+        var product = await db.Inbox.Where(row => row.MessageId == messageId)
+            .Select(row => row.Product)
+            .SingleAsync();
+        Assert.Equal("Chat", product);
     }
 }
