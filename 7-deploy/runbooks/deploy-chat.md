@@ -48,6 +48,23 @@ bash 7-deploy/deploy-chat.sh --rollback   # предыдущий образ из
 2. `tailscale cert <имя>` + vhost в Caddyfile (`reverse_proxy 127.0.0.1:8090`).
 3. Публикация порта только на loopback (уже так: `-p 127.0.0.1:8090:8080`).
 
+## Транспорт ролей → Chat
+
+**Целевой способ — Tailscale (подготовлено 2026-12-01):** роли ходят напрямую
+`https://xdiary-vps1.taile0b6ee.ts.net:8443/chat` (tailnet-only, TLS-сертификат
+tailscale, проверено: 200). На машине ролей нужен Tailscale-клиент в том же
+tailnet, что и VPS. Готовность проверяет `7-deploy/switch-to-tailscale.ps1`;
+после зелёного результата @DO переустанавливает бандл chat-loop (baseUrl из
+`dsh-plugin-chat/cordis.patch.yml`) — и туннель не нужен.
+
+**Фолбэк (до переключения / если Tailscale недоступен) — SSH-туннель:**
+
+```
+ssh -p 8237 -i ~/.ssh/id_ed25519_xdiary -N -L 127.0.0.1:18090:127.0.0.1:8090 deploy@31.192.111.168
+```
+Watchdog `tunnel-watchdog.ps1` — DEPRECATED (задача ChatLoopTunnel удалена
+2026-12-01 по решению владельца); ре-регистрация — в шапке скрипта.
+
 ## Не делать
 
 - Не публиковать 5432/порты chat наружу — только loopback + Caddy/Tailscale.

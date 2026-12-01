@@ -17,7 +17,10 @@
       name: '@local/chat-loop-delivery'
       config:
         enabled: true
-        baseUrl: http://127.0.0.1:18090
+        # Tailscale-доступ (подготовка 2026-12-01): прод-стенд в tailnet.
+        # Требует Tailscale-клиент на машине ролей (7-deploy/switch-to-tailscale.ps1).
+        # Фолбэк (SSH-туннель): http://127.0.0.1:18090
+        baseUrl: https://xdiary-vps1.taile0b6ee.ts.net:8443/chat
         pollMs: 60000
         rolesFile: ''
         pendingTtlHours: 6

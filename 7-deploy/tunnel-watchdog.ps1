@@ -1,4 +1,10 @@
-# 7-deploy/tunnel-watchdog.ps1 - keeps the loop chat SSH tunnel alive (SPOF fix, TE 2026-12-01).
+# 7-deploy/tunnel-watchdog.ps1 - DEPRECATED (2026-12-01): superseded by the
+# Tailscale access (7-deploy/switch-to-tailscale.ps1). The ChatLoopTunnel
+# scheduled task was removed at the owner's request. Kept for the case where
+# Tailscale is unavailable and the SSH-tunnel fallback is needed again:
+# re-register per the instructions below.
+#
+# Keeps the loop chat SSH tunnel alive (SPOF fix, TE 2026-12-01).
 #
 # Checks http://127.0.0.1:18090/hc; if unreachable, starts a detached tunnel to
 # prod (VPS-1 loopback:8090). Idempotent: a live tunnel is left untouched.

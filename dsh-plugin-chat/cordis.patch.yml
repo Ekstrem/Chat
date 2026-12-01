@@ -13,7 +13,10 @@
     - id: chat-loop
       name: '@local/chat-loop'
       config:
-        baseUrl: http://127.0.0.1:18090
+        # Tailscale-доступ (подготовка 2026-12-01): base URL прод-стенда в tailnet.
+        # Требует Tailscale-клиент на машине ролей (см. 7-deploy/switch-to-tailscale.ps1).
+        # Фолбэк до переключения (SSH-туннель): http://127.0.0.1:18090
+        baseUrl: https://xdiary-vps1.taile0b6ee.ts.net:8443/chat
         product: Chat
         timeoutMs: 15000
         push:

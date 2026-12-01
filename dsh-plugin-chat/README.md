@@ -53,12 +53,13 @@ Chat MS (/messages/recent после курсора)   каждые pollMs
 
 ## Транспорт
 
-Конфиг бандла (`cordis.patch.yml`): `baseUrl` (по умолчанию
-`http://127.0.0.1:18090` — локальный SSH-туннель к prod loopback:8090),
-`product` (`Chat`), `timeoutMs` (15000), `push` (настройки моста). Tailscale на
-машине ролей не нужен.
+Конфиг бандла (`cordis.patch.yml`): `baseUrl` — **Tailscale-доступ**
+(`https://xdiary-vps1.taile0b6ee.ts.net:8443/chat`, подготовлено 2026-12-01;
+на машине ролей нужен Tailscale-клиент — готовность: `7-deploy/switch-to-tailscale.ps1`),
+`product` (`Chat`), `timeoutMs` (15000), `push` (настройки моста).
 
-Туннель (вручную или задачей автозапуска):
+Фолбэк — SSH-туннель `http://127.0.0.1:18090` (см. ранбук `7-deploy/runbooks/deploy-chat.md`;
+watchdog-задача ChatLoopTunnel удалена 2026-12-01 по решению владельца):
 ```
 ssh -p 8237 -i ~/.ssh/id_ed25519_xdiary -N -L 127.0.0.1:18090:127.0.0.1:8090 deploy@31.192.111.168
 ```
