@@ -20,6 +20,11 @@ public sealed class PostgresHarness : IDisposable
     private static readonly string ConnectionString =
         "Host=localhost;Database=chat_test_jsonb;Username=postgres;Password=postgres";
 
+    private static readonly Npgsql.NpgsqlDataSource DataSource =
+        new Npgsql.NpgsqlDataSourceBuilder(ConnectionString)
+            .EnableDynamicJson()
+            .Build();
+
     private readonly ServiceProvider _provider;
 
     public PostgresHarness()
@@ -32,7 +37,7 @@ public sealed class PostgresHarness : IDisposable
 
         // Реальный Npgsql, не InMemory.
         services.AddDbContext<ReadDbContext>(options =>
-            options.UseNpgsql(ConnectionString));
+            options.UseNpgsql(DataSource));
 
         services.AddScoped<IReadModelStore<IChat, MessageReadModel>>(provider =>
             new PostgresReadModelStore<IChat, MessageReadModel>(provider.GetRequiredService<ReadDbContext>()));
