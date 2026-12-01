@@ -68,12 +68,20 @@ if [ "$MODE" = "rollback" ]; then
   [ -f "$STATE_FILE" ] || die "нет $STATE_FILE — предыдущий образ не зафиксирован"
   PREV="$(awk '$1=="chat" {print $2; exit}' "$STATE_FILE")"
   [ -n "$PREV" ] || die "в $STATE_FILE нет прошлого образа chat"
-  say "откат chat на $PREV"
-  $P podman pull -q "$IMAGE_BASE:$PREV" >/dev/null || die "не скачался прошлый образ"
+  # PREV может быть и тегом, и image-Id (state пишет Id из image inspect).
+  # Id нельзя пуллить как тег (кейс 2026-12-01: manifest unknown) — берём локально.
+  if $P podman image exists "$IMAGE_BASE:$PREV" 2>/dev/null; then
+    IMG_PREV="$IMAGE_BASE:$PREV"
+  elif $P podman image exists "$PREV" 2>/dev/null; then
+    IMG_PREV="$PREV"
+  else
+    die "прошлый образ $PREV не найден локально и как тег"
+  fi
+  say "откат chat на $IMG_PREV"
   $P podman rm -f "$CONTAINER" >/dev/null 2>&1 || true
   $P podman run -d --name "$CONTAINER" --network xdiary --restart unless-stopped \
-    -p "127.0.0.1:${HOST_PORT}:8080" "$IMAGE_BASE:$PREV" >/dev/null || die "не поднялся на $PREV"
-  say "готово: откат на $PREV"
+    -p "127.0.0.1:${HOST_PORT}:8080" "$IMG_PREV" >/dev/null || die "не поднялся на $IMG_PREV"
+  say "готово: откат на $IMG_PREV"
   exit 0
 fi
 
