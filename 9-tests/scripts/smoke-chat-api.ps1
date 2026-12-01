@@ -128,6 +128,36 @@ function Test-No5xx {
     return ($Resp.Code -lt 500)
 }
 
+# --- S6/T-20: направление пагинации recent (чистые предикаты для проверок и selftest) ---
+function Test-NewestNAsc {
+    # Набор limit-выдачи == последние N ленты, по возрастанию timestamp (не первые N).
+    param([string]$LimitBody, [string]$AllBody, [int]$N)
+    try {
+        $lim = $LimitBody | ConvertFrom-Json
+        $all = $AllBody | ConvertFrom-Json
+        $lt = @($lim.messages | ForEach-Object { [long]$_.timestamp })
+        $at = @($all.messages | ForEach-Object { [long]$_.timestamp })
+        $expect = [Math]::Min($N, $at.Count)
+        if ($lt.Count -ne $expect) { return $false }
+        for ($i = 1; $i -lt $lt.Count; $i++) { if ($lt[$i] -le $lt[$i - 1]) { return $false } }
+        $tail = @($at | Select-Object -Last $lt.Count)
+        for ($i = 0; $i -lt $lt.Count; $i++) { if ($lt[$i] -ne $tail[$i]) { return $false } }
+        return $true
+    } catch { return $false }
+}
+
+function Test-SameJsonSet {
+    # Два ответа — один набор сообщений (по timestamp): стабильный снимок живой ленты.
+    param([string]$Body1, [string]$Body2)
+    try {
+        $a = @(($Body1 | ConvertFrom-Json).messages | ForEach-Object { [long]$_.timestamp })
+        $b = @(($Body2 | ConvertFrom-Json).messages | ForEach-Object { [long]$_.timestamp })
+        if ($a.Count -ne $b.Count) { return $false }
+        for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -ne $b[$i]) { return $false } }
+        return $true
+    } catch { return $false }
+}
+
 # ---------------------------------------------------------------------------
 # Самопроверка детекторов (--selftest): «хороший» фиктивный ответ обязан дать
 # PASS, «плохой» обязан дать FAIL. Если детектор не различает — сбой скрипта.
@@ -168,6 +198,16 @@ function Invoke-Selftest {
     $fake400ct = [pscustomobject]@{ Code = 400; Body = '{"success":false,"messageId":"00000000-0000-0000-0000-000000000000","reasons":["correlationToken: обязателен и не может быть пустым"]}'; CorrId = ''; Error = $null }
     if (-not (Test-Validation400 $fake400ct 'correlationToken')) { $selftestOk = $false; Add-Result 'H7' 'selftest: 400 с reasons[correlationToken:] не распознан' $false 'валидный 400-ответ не принят' 'selftest' }
     else { Add-Result 'H7' 'selftest: 400 с reasons[correlationToken:] распознан' $true '' 'selftest' }
+
+    # H8/H9: направление recent (T-20) — корректные последние N обязаны пройти,
+    #     инверсия (limit режет с начала) обязана быть распознана как нарушение.
+    $all4 = '{"messages":[{"timestamp":100},{"timestamp":101},{"timestamp":102},{"timestamp":103}]}'
+    $limCorrect = '{"messages":[{"timestamp":101},{"timestamp":102},{"timestamp":103}]}'
+    if (-not (Test-NewestNAsc $limCorrect $all4 3)) { $selftestOk = $false; Add-Result 'H8' 'selftest: корректные последние N (T-20) не распознаны' $false '' 'selftest' }
+    else { Add-Result 'H8' 'selftest: корректные последние N (T-20) распознаны' $true '' 'selftest' }
+    $limInverted = '{"messages":[{"timestamp":100},{"timestamp":101},{"timestamp":102}]}'
+    if (Test-NewestNAsc $limInverted $all4 3) { $selftestOk = $false; Add-Result 'H9' 'selftest: инверсия recent (первые N) не распознана' $false 'limit вернул старейшие N, проверка сочла корректной' 'selftest' }
+    else { Add-Result 'H9' 'selftest: инверсия recent (первые N) распознана' $true '' 'selftest' }
 
     return $selftestOk
 }
@@ -302,6 +342,25 @@ function Test-ReplyToPassthrough {
     Add-Result 'D3' 'replyTo: replyTo сохраняется и возвращается (03-command-api)' $stored ('child=' + $childId + ' parent=' + $ParentId)
 }
 
+function Test-RecentDirection {
+    # S6 (T-20): recent?limit=N возвращает последние N в хронологии, не первые.
+    $pass = $false
+    $detail = 'снимки нестабильны (лента живая)'
+    for ($attempt = 0; $attempt -lt 3 -and -not $pass; $attempt++) {
+        $lim1 = Invoke-Api 'GET' ('/messages/recent?limit=3')
+        $all  = Invoke-Api 'GET' ('/messages/recent?limit=500')
+        $lim2 = Invoke-Api 'GET' ('/messages/recent?limit=3')
+        if ($lim1.Code -ne 200 -or $all.Code -ne 200 -or $lim2.Code -ne 200) {
+            $detail = 'codes: lim1=' + $lim1.Code + ' all=' + $all.Code + ' lim2=' + $lim2.Code
+            break
+        }
+        if (-not (Test-SameJsonSet $lim1.Body $lim2.Body)) { continue }
+        $pass = Test-NewestNAsc $lim2.Body $all.Body 3
+        $detail = if ($pass) { 'limit=3 == последние 3 ленты, порядок возрастания' } else { 'limit=3 НЕ равен последним 3 (инверсия или расхождение)' }
+    }
+    Add-Result 'S6' 'recent: limit=3 = новейшие 3 в хронологии (T-20)' $pass $detail
+}
+
 # ---------------------------------------------------------------------------
 # Прогон
 # ---------------------------------------------------------------------------
@@ -330,6 +389,7 @@ if ($smokeId) {
 }
 Test-LastTimestamp
 Test-NegativeSend
+Test-RecentDirection
 Test-UnknownId4xx
 Test-SearchByTo
 if (-not $NoReplyTo -and $smokeId) { Test-ReplyToPassthrough $smokeId } else { Add-Result 'D3' 'replyTo: пропущен (NoReplyTo)' $true 'skip' }
