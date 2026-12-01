@@ -1,5 +1,8 @@
 version: "3.8"
 
+# SCAFFOLD — не запускать: распределённые deployments/Mongo/Postgres EventBus
+# в Chat.Api не реализованы; приложение падает fail-fast для профиля Cqrs.
+#
 # Профиль: CQRS
 # Два деплоймента (Command + Query).
 # Command DB: MongoDB (Event Store).

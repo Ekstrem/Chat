@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- edm-net: подмена версии из кэша должна ломать restore, а не проходить молча. -->
+    <WarningsAsErrors>$(WarningsAsErrors);NU1603</WarningsAsErrors>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,15 @@
+.git
+.gitignore
+.obsidian
+.vs
+.vscode
+**/bin
+**/obj
+artifacts
+src/.out
+src/.artifacts
+.test-results*
+TestResults
+tools
+*.user
+*.suo

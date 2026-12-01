@@ -1,9 +1,8 @@
 version: "3.8"
 
 # Профиль: Budget-CQRS
-# Два деплоймента (Command + Query), PostgreSQL для обоих хранилищ
-# в одной БД, Read-модели в схеме "ReadModel".
-# EventBus: InMemory.
+# Один процесс с Command/Query API и InMemory EventBus, PostgreSQL для обоих
+# хранилищ в одной БД, Read-модели в схеме "ReadModel".
 
 services:
   chat-app:
@@ -16,8 +15,8 @@ services:
       - "8080:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=BudgetCqrs
-      - ConnectionStrings__ChatDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
-      - ConnectionStrings__ChatReadDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
+      - ConnectionStrings__CommandDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
+      - ConnectionStrings__ReadDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
     depends_on:
       postgres:
         condition: service_healthy

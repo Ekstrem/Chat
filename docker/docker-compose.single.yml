@@ -1,7 +1,7 @@
 version: "3.8"
 
 # Профиль: Single
-# Один процесс, PostgreSQL для Command DB и Read Store (одна БД, одна схема).
+# Один процесс, PostgreSQL для Command DB и Read Store (одна БД, схемы Commands/ReadModel).
 # EventBus: InMemory. Подходит для dev/demo.
 
 services:
@@ -15,7 +15,8 @@ services:
       - "8080:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Single
-      - ConnectionStrings__ChatDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
+      - ConnectionStrings__CommandDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
+      - ConnectionStrings__ReadDb=Host=postgres;Port=5432;Database=chat;Username=postgres;Password=postgres
     depends_on:
       postgres:
         condition: service_healthy

@@ -8,7 +8,8 @@ WORKDIR /src
 # NuGet — use only nuget.org (all DigiTFactory packages published there)
 RUN echo '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>' > nuget.config
 
-# Copy csproj files and restore
+# Copy build gates and csproj files and restore
+COPY Directory.Build.props .
 COPY src/Chat.Api/Chat.Api.csproj Chat.Api/
 COPY src/Chat.Application/Chat.Application.csproj Chat.Application/
 COPY src/Chat.Domain/Chat.Domain.csproj Chat.Domain/

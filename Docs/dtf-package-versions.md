@@ -1,6 +1,6 @@
 # Версии DigiTFactory.Libraries
 
-Проверка Chat: 2026-11-25. Целевая платформа остаётся `.NET 8`.
+Проверка Chat: 2026-12-01. Целевая платформа — `.NET 8`.
 
 | Пакет | Версия | Источник |
 |---|---:|---|
@@ -8,16 +8,15 @@
 | `DigiTFactory.Libraries.CommandRepository.Postgres` | `0.4.0` | nuget.org |
 | `DigiTFactory.Libraries.EventBus.InMemory` | `0.2.0` | nuget.org |
 | `DigiTFactory.Libraries.ReadRepository.Postgres` | `0.2.2` | nuget.org |
+| `DigiTFactory.Libraries.Testing` | `0.3.0` | nuget.org |
+| `DigiTFactory.Libraries.Analyzers.Application` | `0.2.0` | nuget.org |
+| `DigiTFactory.Libraries.Analyzers.Storage` | `0.2.0` | nuget.org |
+| `DigiTFactory.Libraries.Analyzers.Testing` | `0.3.0` | nuget.org |
 
-Все используемые пакеты совпадают с последними версиями на nuget.org и в
-`DigiTFactory.Libraries/master` на момент проверки.
+Все версии сверены с nuget.org flatcontainer 2026-12-01 и совпадают с последними
+опубликованными. `LocalLibraries` остаётся только как fallback для будущих
+неопубликованных пакетов; текущее решение не использует локальные `.nupkg`.
 
-`ReadRepository.Postgres 0.2.2` опубликован на nuget.org, поэтому локальная pinned-сборка
-`0.2.0` из коммита `a87e884574d5ca7f1fc103414c6e999fb7aede3a` больше не используется.
-Источник `LocalLibraries` в `src/nuget.config` оставлен для возможных будущих неопубликованных
-версий, но текущее решение восстанавливает все пакеты DTF.Libs из nuget.org.
-
-Источники пакетов в `src/nuget.config` (`nuget.org`, `github-ekstrem`, `LocalLibraries`) не
-менялись: конфигурация источников — зона @DO. Пока источник `github-ekstrem` отвечает отказом
-авторизации, `dotnet build -warnaserror` останавливается на этом предупреждении NuGet; сборка
-без `-warnaserror` проходит.
+Источник `github-ekstrem` удалён: все зависимости доступны на nuget.org, restore не
+требует `GITHUB_TOKEN`. Корневой `Directory.Build.props` включает `NU1603` как ошибку,
+чтобы NuGet не подменял запрошенную версию ближайшей доступной из кэша.

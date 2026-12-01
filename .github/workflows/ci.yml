@@ -7,13 +7,21 @@ on:
     # иначе чат-коммиты (доки/задачи) триггерят сборку и паблиш образов.
     paths:
       - src/**
+      - dsh-plugin-chat/**
+      - Directory.Build.props
       - Dockerfile
+      - .dockerignore
+      - docker/**
       - .github/workflows/ci.yml
   pull_request:
     branches: [ main ]
     paths:
       - src/**
+      - dsh-plugin-chat/**
+      - Directory.Build.props
       - Dockerfile
+      - .dockerignore
+      - docker/**
       - .github/workflows/ci.yml
 
 # Норма XDairy DO-023: тяжёлые прогоны не отменяются вовсе
@@ -25,15 +33,14 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ekstrem/chat
+  CHAT_TEST_POSTGRES: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
-    # D-01 (мера 6): реальный PostgreSQL для jsonb-тестов (PostgresHarness,
-    # JsonbRegressionTests) — класс Npgsql/jsonb-дефектов InMemory не ловит.
-    # Хард-code креды совпадают с PostgresHarness: localhost:5432,
-    # postgres/postgres, БД chat_test_jsonb.
+    # D-01: реальный PostgreSQL для миграций, jsonb, полного CEQRS lifecycle и Rebuild.
+    # Тесты создают изолированные временные БД через CHAT_TEST_POSTGRES.
     services:
       postgres:
         image: postgres:16
@@ -70,16 +77,27 @@ jobs:
         NUGETEOF
 
     - name: Restore dependencies
-      run: dotnet restore src/Chat.sln
+      run: dotnet restore src/Chat.sln --force-evaluate --no-cache -warnaserror
 
-    - name: Build
-      run: dotnet build src/Chat.sln --no-restore --configuration Release
+    - name: Build (warnings as errors)
+      run: dotnet build src/Chat.sln --no-restore --configuration Release -warnaserror
 
-    # Норма XDairy §5: «прогон без шагов — не прогон»; сдаём локальными уровнями
-    # unit/integration/functional — здесь это все три тестовых проекта решения
-    # (Domain, Integration, Api — InMemory/Mvc.Testing, внешняя инфраструктура не нужна).
-    - name: Test (all test projects)
-      run: dotnet test src/Chat.sln --no-build --configuration Release --verbosity normal
+    - name: Unit tests (Domain)
+      run: dotnet test src/Chat.Domain.Tests/Chat.Domain.Tests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=domain.trx" --results-directory TestResults
+
+    - name: Integration tests (PostgreSQL + Rebuild)
+      run: dotnet test src/Chat.IntegrationTests/Chat.IntegrationTests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=integration.trx" --results-directory TestResults
+
+    - name: Functional tests (API)
+      run: dotnet test src/Chat.ApiTests/Chat.ApiTests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=api.trx" --results-directory TestResults
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    - name: Plugin tests (MCP + push)
+      run: node --test dsh-plugin-chat/test/*.test.mjs
 
   docker:
     needs: build-and-test
@@ -93,8 +111,6 @@ jobs:
         profile:
           - { name: Single, tag: single }
           - { name: BudgetCqrs, tag: budget-cqrs }
-          - { name: Cqrs, tag: cqrs }
-          - { name: Ceqrs, tag: ceqrs }
 
     steps:
     - uses: actions/checkout@v4
