@@ -30,6 +30,25 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
+    # D-01 (мера 6): реальный PostgreSQL для jsonb-тестов (PostgresHarness,
+    # JsonbRegressionTests) — класс Npgsql/jsonb-дефектов InMemory не ловит.
+    # Хард-code креды совпадают с PostgresHarness: localhost:5432,
+    # postgres/postgres, БД chat_test_jsonb.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chat_test_jsonb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
     - uses: actions/checkout@v4
 
