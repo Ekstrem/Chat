@@ -42,19 +42,23 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.UpdatedAt).HasMaxLength(40);
             entity.HasIndex(model => model.Timestamp);
             entity.Property(model => model.To)
+                .HasColumnType("jsonb")
                 .HasConversion(
                     value => JsonSerializer.Serialize(value, JsonOptions),
                     value => JsonSerializer.Deserialize<List<string>>(value, JsonOptions) ?? new List<string>());
             entity.Property(model => model.Attachments)
+                .HasColumnType("jsonb")
                 .HasConversion(
                     value => JsonSerializer.Serialize(value, JsonOptions),
                     value => JsonSerializer.Deserialize<List<Guid>>(value, JsonOptions) ?? new List<Guid>());
             entity.Property(model => model.ExtendedFields)
+                .HasColumnType("jsonb")
                 .HasConversion(
                     value => JsonSerializer.Serialize(value, JsonOptions),
                     value => JsonSerializer.Deserialize<Dictionary<string, string>>(value, JsonOptions)
                              ?? new Dictionary<string, string>());
             entity.Property(model => model.ReadReceipts)
+                .HasColumnType("jsonb")
                 .HasConversion(
                     value => JsonSerializer.Serialize(value, JsonOptions),
                     value => JsonSerializer.Deserialize<List<ReadReceiptView>>(value, JsonOptions)

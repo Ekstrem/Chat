@@ -73,6 +73,8 @@ public sealed class MessageEventProjector : IEventProjector
         var extended = extValue as IExtendedFields;
         vos.TryGetValue("ReadReceipts", out var recValue);
         var receipts = (recValue as IReadReceipts)?.Items;
+        vos.TryGetValue("Reply", out var replyValue);
+        var reply = replyValue as Chat.Domain.Implementation.MessageReply;
 
         var now = DateTimeOffset.UtcNow.ToString("o");
 
@@ -85,7 +87,7 @@ public sealed class MessageEventProjector : IEventProjector
             To = addressee?.To.ToList() ?? existing?.To ?? new List<string>(),
             Text = text?.Value ?? existing?.Text ?? string.Empty,
             Attachments = attachments?.Items.ToList() ?? existing?.Attachments ?? new List<Guid>(),
-            ReplyTo = existing?.ReplyTo,
+            ReplyTo = reply?.To ?? existing?.ReplyTo,
             ExtendedFields = extended is null
                 ? existing?.ExtendedFields ?? new Dictionary<string, string>()
                 : new Dictionary<string, string>(extended.Items),

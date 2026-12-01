@@ -84,7 +84,27 @@ var eventBus = app.Services.GetRequiredService<IEventBus>();
 eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventStoreHandler>());
 eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventHandler>());
 
-app.UseSwagger();
+// 5xx → X-Correlation-Id (trace_rule, 03-command-api шапка).
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception)
+    {
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = 500;
+            var correlationId = context.Request.Headers["X-Correlation-Id"].FirstOrDefault()
+                                ?? Guid.NewGuid().ToString("N");
+            context.Response.Headers["X-Correlation-Id"] = correlationId;
+        }
+
+        throw;
+    }
+});
 app.UseSwaggerUI(configuration => configuration.SwaggerEndpoint("/swagger/v1/swagger.json", "Chat API v1"));
 app.MapControllers();
 app.MapHealthChecks("/hc");

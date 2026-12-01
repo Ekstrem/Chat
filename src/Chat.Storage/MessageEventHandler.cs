@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
+using Chat.Domain.Implementation;
 using Chat.InternalContracts;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Result;
@@ -99,6 +100,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         var receipts = values.TryGetValue("ReadReceipts", out var receiptsValue)
             ? (receiptsValue as IReadReceipts)?.Items
             : null;
+        var reply = values.TryGetValue("Reply", out var replyValue) ? replyValue as MessageReply : null;
 
         var now = DateTimeOffset.UtcNow.ToString("o");
 
@@ -111,7 +113,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             To = addressee?.To.ToList() ?? existing?.To ?? new List<string>(),
             Text = text?.Value ?? existing?.Text ?? string.Empty,
             Attachments = attachments?.Items.ToList() ?? existing?.Attachments ?? new List<Guid>(),
-            ReplyTo = existing?.ReplyTo,
+            ReplyTo = reply?.To ?? existing?.ReplyTo,
             ExtendedFields = extended is null
                 ? existing?.ExtendedFields ?? new Dictionary<string, string>()
                 : new Dictionary<string, string>(extended.Items),
