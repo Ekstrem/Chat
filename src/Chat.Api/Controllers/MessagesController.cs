@@ -20,9 +20,15 @@ public sealed class MessagesController : ControllerBase
     [HttpPost("send")]
     public async Task<ActionResult<ChatOperationResult>> Send([FromBody] SendMessageRequest request, CancellationToken cancellationToken)
     {
+        if (request.CorrelationToken == Guid.Empty)
+        {
+            return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
+        }
+
+        HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
             .Send(new SendMessageCommand(
-                request.CorrelationToken ?? Guid.NewGuid(),
+                request.CorrelationToken,
                 request.Product,
                 request.Role,
                 request.To,
@@ -39,9 +45,15 @@ public sealed class MessagesController : ControllerBase
     [HttpPost("{id:guid}/attachments")]
     public async Task<ActionResult<ChatOperationResult>> AddAttachment(Guid id, [FromBody] AddAttachmentRequest request, CancellationToken cancellationToken)
     {
+        if (request.CorrelationToken == Guid.Empty)
+        {
+            return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
+        }
+
+        HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
             .Send(new AddAttachmentCommand(
-                request.CorrelationToken ?? Guid.NewGuid(),
+                request.CorrelationToken,
                 id,
                 request.AttachmentId,
                 request.Role), cancellationToken)
@@ -54,9 +66,15 @@ public sealed class MessagesController : ControllerBase
     [HttpPost("{id:guid}/read")]
     public async Task<ActionResult<ChatOperationResult>> Read(Guid id, [FromBody] ReadMessageRequest request, CancellationToken cancellationToken)
     {
+        if (request.CorrelationToken == Guid.Empty)
+        {
+            return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
+        }
+
+        HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
             .Send(new ReadMessageCommand(
-                request.CorrelationToken ?? Guid.NewGuid(),
+                request.CorrelationToken,
                 id,
                 request.Addressee), cancellationToken)
             .ConfigureAwait(false);
@@ -67,7 +85,14 @@ public sealed class MessagesController : ControllerBase
     /// <summary>Messages.ReadInbox — только адресованное роли и новое (MCP read_inbox).</summary>
     [HttpGet("inbox")]
     public async Task<ActionResult<InboxView>> Inbox([FromQuery] string role, [FromQuery] string? product = null, CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
+    {
+        if (string.IsNullOrWhiteSpace(role))
+        {
+            return BadRequest(new { reasons = new[] { "role: обязателен и не может быть пустым" } });
+        }
+
+        return Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
+    }
 
     /// <summary>Messages.Recent — сводка «что нового» после метки.</summary>
     [HttpGet("recent")]
@@ -86,8 +111,9 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] string? from = null,
         [FromQuery] string? product = null,
         [FromQuery] int limit = 100,
+        [FromQuery] long? timestamp = null,
         CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new SearchQuery(text, to, from, product, limit), cancellationToken).ConfigureAwait(false));
+        => Ok(await _mediator.Send(new SearchQuery(text, to, from, product, limit, timestamp), cancellationToken).ConfigureAwait(false));
 
     /// <summary>Messages.LastTimestamp — последняя метка чата.</summary>
     [HttpGet("last-timestamp")]
@@ -95,14 +121,21 @@ public sealed class MessagesController : ControllerBase
         => Ok(await _mediator.Send(new LastTimestampQuery(), cancellationToken).ConfigureAwait(false));
 
     private ActionResult<ChatOperationResult> ToActionResult(ChatOperationResult result)
-        => result.Success ? Ok(result) : BadRequest(result);
+    {
+        if (result.Success)
+        {
+            return Ok(result);
+        }
+
+        return result.IsNotFound ? NotFound(result) : BadRequest(result);
+    }
 }
 
 /// <summary>Тело запроса SendMessage.</summary>
 public sealed class SendMessageRequest
 {
     /// <summary>Маркер корреляции команды.</summary>
-    public Guid? CorrelationToken { get; set; }
+    public Guid CorrelationToken { get; set; }
 
     /// <summary>Проект.</summary>
     public string Product { get; set; } = string.Empty;
@@ -130,7 +163,7 @@ public sealed class SendMessageRequest
 public sealed class AddAttachmentRequest
 {
     /// <summary>Маркер корреляции команды.</summary>
-    public Guid? CorrelationToken { get; set; }
+    public Guid CorrelationToken { get; set; }
 
     /// <summary>Идентификатор вложения.</summary>
     public Guid AttachmentId { get; set; }
@@ -143,7 +176,7 @@ public sealed class AddAttachmentRequest
 public sealed class ReadMessageRequest
 {
     /// <summary>Маркер корреляции команды.</summary>
-    public Guid? CorrelationToken { get; set; }
+    public Guid CorrelationToken { get; set; }
 
     /// <summary>Адресат, прочитавший сообщение.</summary>
     public string Addressee { get; set; } = string.Empty;

@@ -13,7 +13,8 @@ public sealed record SearchQuery(
     string? To = null,
     string? From = null,
     string? Product = null,
-    int Limit = 100) : IRequest<IReadOnlyList<MessageView>>;
+    int Limit = 100,
+    long? Timestamp = null) : IRequest<IReadOnlyList<MessageView>>;
 
 /// <summary>Обработчик Search: читает только Read Store (MV messages).</summary>
 public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, IReadOnlyList<MessageView>>
@@ -44,6 +45,11 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
         if (!string.IsNullOrWhiteSpace(request.Product))
         {
             query = query.Where(row => row.Product == request.Product);
+        }
+
+        if (request.Timestamp.HasValue)
+        {
+            query = query.Where(row => row.Timestamp == request.Timestamp.Value);
         }
 
         var rows = query

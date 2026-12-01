@@ -17,11 +17,11 @@
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.9.5" />
     <PackageReference Include="DigiTFactory.Libraries.CommandRepository.Postgres" Version="0.4.0" />
     <PackageReference Include="DigiTFactory.Libraries.ReadRepository.Postgres" Version="0.2.2" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Storage" Version="0.2.0" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Chat.Domain\Chat.Domain.csproj" />
-    <ProjectReference Include="..\Chat.DomainServices\Chat.DomainServices.csproj" />
     <ProjectReference Include="..\Chat.InternalContracts\Chat.InternalContracts.csproj" />
   </ItemGroup>
 

@@ -5,17 +5,13 @@ using Chat.InternalContracts;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.SeedWorks.Serialization;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Chat.Storage;
 
-/// <summary>
-/// Проектор одного сохранённого события для Rebuild-сервиса (QG-307).
-/// Применяет <see cref="DomainEventEntry"/> к Read Store — те же MV,
-/// что строит <see cref="MessageEventHandler"/> инкрементально.
-/// </summary>
+/// <summary>Проектор сохранённого события для библиотечного Rebuild (QG-307).</summary>
 public sealed class MessageEventProjector : IEventProjector
 {
     private readonly IServiceScopeFactory _scopeFactory;
@@ -31,9 +27,8 @@ public sealed class MessageEventProjector : IEventProjector
     {
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
-        var messageStore = provider.GetRequiredService<IReadModelStore<IChat, MessageReadModel>>();
         var messageReader = provider.GetRequiredService<IReadRepository<IChat, MessageReadModel>>();
-        var readDb = provider.GetRequiredService<ReadDbContext>();
+        var writer = provider.GetRequiredService<MessageProjectionWriter>();
 
         var existing = await messageReader.GetByIdAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         if (existing is not null && existing.Version >= entry.Version)
@@ -43,22 +38,12 @@ public sealed class MessageEventProjector : IEventProjector
 
         var vos = _serializer.Deserialize(entry.ChangedValueObjectsJson);
         var row = BuildMessage(entry, vos, existing);
-        await messageStore.UpsertAsync(row, cancellationToken).ConfigureAwait(false);
-
-        if (string.Equals(entry.CommandName, "SendMessage", StringComparison.Ordinal))
-        {
-            await ProjectInboxAsync(readDb, row, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (string.Equals(entry.CommandName, "ReadMessage", StringComparison.Ordinal))
-        {
-            await ProjectReadReceiptAsync(readDb, row, cancellationToken).ConfigureAwait(false);
-        }
+        await writer.UpsertAsync(row, entry.CommandName, cancellationToken).ConfigureAwait(false);
     }
 
     private static MessageReadModel BuildMessage(
         DomainEventEntry entry,
-        System.Collections.Generic.IReadOnlyDictionary<string, DigiTFactory.Libraries.SeedWorks.TacticalPatterns.IValueObject> vos,
+        IReadOnlyDictionary<string, IValueObject> vos,
         MessageReadModel? existing)
     {
         vos.TryGetValue("Root", out var rootValue);
@@ -74,8 +59,7 @@ public sealed class MessageEventProjector : IEventProjector
         vos.TryGetValue("ReadReceipts", out var recValue);
         var receipts = (recValue as IReadReceipts)?.Items;
         vos.TryGetValue("Reply", out var replyValue);
-        var reply = replyValue as Chat.Domain.Implementation.MessageReply;
-
+        var reply = replyValue as MessageReply;
         var now = DateTimeOffset.UtcNow.ToString("o");
 
         return new MessageReadModel
@@ -93,77 +77,14 @@ public sealed class MessageEventProjector : IEventProjector
                 : new Dictionary<string, string>(extended.Items),
             ReadReceipts = receipts is null
                 ? existing?.ReadReceipts ?? new List<ReadReceiptView>()
-                : receipts.Select(r => new ReadReceiptView { Addressee = r.Addressee, Moment = r.Moment }).ToList(),
+                : receipts.Select(receipt => new ReadReceiptView
+                {
+                    Addressee = receipt.Addressee,
+                    Moment = receipt.Moment
+                }).ToList(),
             Version = entry.Version,
             CreatedAt = existing?.CreatedAt ?? now,
             UpdatedAt = now
         };
-    }
-
-    private static async Task ProjectInboxAsync(
-        ReadDbContext readDb, MessageReadModel row, CancellationToken cancellationToken)
-    {
-        foreach (var addressee in row.To)
-        {
-            var id = DeterministicId.For("inbox", addressee, row.Id.ToString("N"));
-            var existing = await readDb.Inbox
-                .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (existing is null)
-            {
-                readDb.Inbox.Add(new InboxRowReadModel
-                {
-                    Id = id,
-                    Role = addressee,
-                    Product = row.Product,
-                    MessageId = row.Id,
-                    From = row.Role,
-                    Text = row.Text,
-                    Timestamp = row.Timestamp,
-                    ReadAt = null
-                });
-            }
-            else
-            {
-                existing.Product = row.Product;
-                existing.From = row.Role;
-                existing.Text = row.Text;
-                existing.Timestamp = row.Timestamp;
-            }
-        }
-
-        await readDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task ProjectReadReceiptAsync(
-        ReadDbContext readDb, MessageReadModel row, CancellationToken cancellationToken)
-    {
-        foreach (var receipt in row.ReadReceipts)
-        {
-            var id = DeterministicId.For("inbox", receipt.Addressee, row.Id.ToString("N"));
-            var inboxRow = await readDb.Inbox
-                .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
-                .ConfigureAwait(false);
-            if (inboxRow is not null) inboxRow.ReadAt = receipt.Moment;
-
-            var cursorId = DeterministicId.For("last_read", receipt.Addressee);
-            var cursor = await readDb.LastRead
-                .FirstOrDefaultAsync(item => item.Id == cursorId, cancellationToken)
-                .ConfigureAwait(false);
-            if (cursor is null)
-            {
-                readDb.LastRead.Add(new LastReadReadModel
-                {
-                    Id = cursorId, Role = receipt.Addressee, LastReadAt = receipt.Moment
-                });
-            }
-            else if (cursor.LastReadAt is null || cursor.LastReadAt < receipt.Moment)
-            {
-                cursor.LastReadAt = receipt.Moment;
-            }
-        }
-
-        await readDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }

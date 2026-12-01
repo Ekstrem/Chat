@@ -25,8 +25,10 @@ public sealed class ReadDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var isNpgsql = Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
         // Схема задаётся только для реляционного провайдера: InMemory (тесты) её не поддерживает.
-        if (Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+        if (isNpgsql)
         {
             modelBuilder.HasDefaultSchema("ReadModel");
         }
@@ -41,14 +43,38 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.CreatedAt).HasMaxLength(40);
             entity.Property(model => model.UpdatedAt).HasMaxLength(40);
             entity.HasIndex(model => model.Timestamp);
-            entity.Property(model => model.To)
-                .HasColumnType("jsonb");
-            entity.Property(model => model.Attachments)
-                .HasColumnType("jsonb");
-            entity.Property(model => model.ExtendedFields)
-                .HasColumnType("jsonb");
-            entity.Property(model => model.ReadReceipts)
-                .HasColumnType("jsonb");
+
+            if (isNpgsql)
+            {
+                // NpgsqlDataSource.EnableDynamicJson маппит CLR-типы напрямую в jsonb.
+                // Value converter здесь скрывал бы CLR-тип и ломал трансляцию Contains → @>.
+                entity.Property(model => model.To).HasColumnType("jsonb");
+                entity.Property(model => model.Attachments).HasColumnType("jsonb");
+                entity.Property(model => model.ExtendedFields).HasColumnType("jsonb");
+                entity.Property(model => model.ReadReceipts).HasColumnType("jsonb");
+            }
+            else
+            {
+                // EF InMemory не поддерживает jsonb и сложные CLR-типы без value converter.
+                entity.Property(model => model.To)
+                    .HasConversion(
+                        value => JsonSerializer.Serialize(value, JsonOptions),
+                        value => JsonSerializer.Deserialize<List<string>>(value, JsonOptions) ?? new List<string>());
+                entity.Property(model => model.Attachments)
+                    .HasConversion(
+                        value => JsonSerializer.Serialize(value, JsonOptions),
+                        value => JsonSerializer.Deserialize<List<Guid>>(value, JsonOptions) ?? new List<Guid>());
+                entity.Property(model => model.ExtendedFields)
+                    .HasConversion(
+                        value => JsonSerializer.Serialize(value, JsonOptions),
+                        value => JsonSerializer.Deserialize<Dictionary<string, string>>(value, JsonOptions)
+                                 ?? new Dictionary<string, string>());
+                entity.Property(model => model.ReadReceipts)
+                    .HasConversion(
+                        value => JsonSerializer.Serialize(value, JsonOptions),
+                        value => JsonSerializer.Deserialize<List<ReadReceiptView>>(value, JsonOptions)
+                                 ?? new List<ReadReceiptView>());
+            }
         });
 
         modelBuilder.Entity<InboxRowReadModel>(entity =>

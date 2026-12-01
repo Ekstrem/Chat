@@ -5,12 +5,9 @@ using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Chat.DomainServices;
+namespace Chat.Storage;
 
-/// <summary>
-/// Durable-подписчик шины: сохраняет доменное событие в Event Store.
-/// InMemory EventBus ожидает завершение этого обработчика до запуска проекций.
-/// </summary>
+/// <summary>Durable-подписчик шины: сохраняет событие в Event Store до запуска проекций.</summary>
 public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
 {
     private readonly IServiceScopeFactory _scopeFactory;
@@ -27,7 +24,6 @@ public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
         using var scope = _scopeFactory.CreateScope();
         var eventStore = scope.ServiceProvider.GetRequiredService<IEventStoreRepository<IChat, IChatAnemicModel>>();
         var entry = DomainEventEntryFactory.Create(domainEvent, _serializer);
-
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
     }
 }

@@ -1,0 +1,86 @@
+using Chat.Storage;
+using DigiTFactory.Libraries.CommandRepository.Postgres;
+using Microsoft.AspNetCore.Hosting;
+using WebApplicationFactory = Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Chat.IntegrationTests;
+
+/// <summary>
+/// Полный production composition root на временной PostgreSQL БД: без InMemory,
+/// NullEventStoreRepository и других тестовых замен инфраструктуры.
+/// </summary>
+public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
+{
+    private readonly PostgresTestDatabase _database;
+
+    private PostgresApiFactory(PostgresTestDatabase database) => _database = database;
+
+    public static async Task<PostgresApiFactory> CreateAsync()
+    {
+        var database = await PostgresTestDatabase.CreateAsync();
+        var factory = new PostgresApiFactory(database);
+        try
+        {
+            _ = factory.Services;
+            using var scope = factory.Services.CreateScope();
+            var eventStore = scope.ServiceProvider.GetRequiredService<EventStoreDbContext>();
+            var readStore = scope.ServiceProvider.GetRequiredService<ReadDbContext>();
+            var commandDatabase = eventStore.Database.GetDbConnection().Database;
+            var readDatabase = readStore.Database.GetDbConnection().Database;
+            if (commandDatabase != database.Name || readDatabase != database.Name)
+            {
+                throw new InvalidOperationException(
+                    $"Нарушена изоляция тестовой БД: expected={database.Name}, " +
+                    $"command={commandDatabase}, read={readDatabase}");
+            }
+
+            await eventStore.Database.MigrateAsync();
+            await readStore.Database.MigrateAsync();
+            return factory;
+        }
+        catch
+        {
+            await factory.DisposeAsync();
+            throw;
+        }
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseContentRoot(ResolveApiContentRoot());
+        builder.UseEnvironment("BudgetCqrs");
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            logging.AddConsole();
+        });
+        builder.UseSetting("ConnectionStrings:CommandDb", _database.ConnectionString);
+        builder.UseSetting("ConnectionStrings:ReadDb", _database.ConnectionString);
+    }
+
+    public new async ValueTask DisposeAsync()
+    {
+        await Services.GetRequiredService<MessageEventHandler>().WaitForIdleAsync();
+        base.Dispose();
+        await _database.DisposeAsync();
+    }
+
+    private static string ResolveApiContentRoot()
+    {
+        var directory = new DirectoryInfo(Path.GetDirectoryName(typeof(PostgresApiFactory).Assembly.Location)!);
+        for (var level = 0; level < 8 && directory is not null; level++, directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "Chat.Api");
+            if (File.Exists(Path.Combine(candidate, "Chat.Api.csproj")))
+            {
+                return candidate;
+            }
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Chat.Api/Chat.Api.csproj не найден при подъёме от {typeof(PostgresApiFactory).Assembly.Location}");
+    }
+}

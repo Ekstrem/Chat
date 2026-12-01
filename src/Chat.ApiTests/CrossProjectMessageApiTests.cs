@@ -152,6 +152,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
     {
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product,
             role,
             to,

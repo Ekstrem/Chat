@@ -32,7 +32,7 @@ internal sealed class BusAdapter : IObserver<AggregateResult<IChat, IChatAnemicM
 
     public void OnNext(AggregateResult<IChat, IChatAnemicModel> value)
     {
-        if (value.Result != DomainOperationResultEnum.Success)
+        if (value.Result is not (DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings))
         {
             _completion?.TrySetResult();
             return;

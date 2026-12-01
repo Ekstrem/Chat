@@ -106,7 +106,7 @@ function buildTools(config) {
       async execute(args) {
         const raw = await chatFetch(config, '/messages/send', {
           method: 'POST',
-          body: JSON.stringify({ product: args.product || config.product, role: args.role, to: args.to, text: args.text }),
+          body: JSON.stringify({ correlationToken: randomUUID(), product: args.product || config.product, role: args.role, to: args.to, text: args.text }),
         })
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {

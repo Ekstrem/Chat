@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="MediatR" Version="12.4.1" />
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.9.5" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Application" Version="0.2.0" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

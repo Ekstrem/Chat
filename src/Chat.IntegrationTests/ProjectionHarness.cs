@@ -46,6 +46,7 @@ public sealed class ProjectionHarness : IDisposable
             new PostgresReadRepository<IChat, LastReadReadModel>(provider.GetRequiredService<ReadDbContext>()));
 
         services.AddSingleton<MessageEventHandler>();
+        services.AddScoped<MessageProjectionWriter>();
 
         _provider = services.BuildServiceProvider();
     }

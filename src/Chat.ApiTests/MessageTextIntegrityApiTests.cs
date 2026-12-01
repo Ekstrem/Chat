@@ -117,6 +117,7 @@ public sealed class MessageTextIntegrityApiTests : IClassFixture<ChatApiFactory>
 
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
             to = "@DO",
@@ -142,6 +143,7 @@ public sealed class MessageTextIntegrityApiTests : IClassFixture<ChatApiFactory>
     {
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
             to,

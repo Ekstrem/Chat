@@ -39,10 +39,11 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .FirstOrDefault();
 
         var query = _inbox.GetQueryable()
-            .Where(row => row.Role == request.Role
+            .Where(row => (row.Role == request.Role || row.Role == "ALL")
                           && (cursor == null || row.Timestamp > cursor));
 
-        if (!string.IsNullOrWhiteSpace(request.Product))
+        var hasProductFilter = !string.IsNullOrWhiteSpace(request.Product);
+        if (hasProductFilter)
         {
             query = query.Where(row => row.Product == request.Product);
         }
@@ -51,13 +52,13 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .OrderBy(row => row.Timestamp)
             .ToList();
 
-        // Авто-сдвиг курсора: MCP-чтение ≡ прочитано.
-        // push-мост проверяет этот же курсор перед доставкой.
-        var readUpTo = rows.Count > 0
+        // Только нефильтрованное чтение подтверждает весь inbox роли. Product-фильтр
+        // не должен скрывать более старые сообщения других проектов общим курсором.
+        var readUpTo = !hasProductFilter && rows.Count > 0
             ? rows.Max(row => row.Timestamp)
             : cursor ?? 0;
 
-        if (rows.Count > 0 && readUpTo > (cursor ?? 0))
+        if (!hasProductFilter && rows.Count > 0 && readUpTo > (cursor ?? 0))
         {
             var cursorRow = _cursors.GetQueryable()
                 .FirstOrDefault(row => row.Role == request.Role);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.DomainServices;
@@ -27,10 +28,39 @@ namespace Chat.ApiTests;
 public sealed class ChatApiFactory : WebApplicationFactory<Program>
 {
     private static readonly InMemoryDatabaseRoot InMemoryRoot = new();
+    private readonly ListLoggerProvider _logProvider = new();
+
+    internal bool FailEventStore { get; set; }
+
+    internal IReadOnlyList<string> ErrorLogs => _logProvider.ErrorLogs;
+
+    /// <summary>Явный content root: не зависит от OutDir и расположения Chat.sln.</summary>
+    public static string ResolveApiContentRoot()
+    {
+        var directory = new DirectoryInfo(Path.GetDirectoryName(typeof(ChatApiFactory).Assembly.Location)!);
+        for (var level = 0; level < 8 && directory is not null; level++, directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "Chat.Api");
+            if (File.Exists(Path.Combine(candidate, "Chat.Api.csproj")))
+            {
+                return candidate;
+            }
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Chat.Api/Chat.Api.csproj не найден при подъёме от {typeof(ChatApiFactory).Assembly.Location}");
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseContentRoot(ResolveApiContentRoot());
         builder.UseEnvironment("Testing");
-        builder.ConfigureLogging(logging => logging.ClearProviders());
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            logging.SetMinimumLevel(LogLevel.Error);
+            logging.AddProvider(_logProvider);
+        });
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ReadDbContext>();
@@ -48,7 +78,8 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IQueryableReadRepository<IChat, LastReadReadModel>>();
             services.RemoveAll<IAnemicModelRepository<IChat, IChatAnemicModel>>();
             services.RemoveAll<IEventStoreRepository<IChat, IChatAnemicModel>>();
-            services.AddScoped<IEventStoreRepository<IChat, IChatAnemicModel>, NullEventStoreRepository>();
+            services.AddScoped<IEventStoreRepository<IChat, IChatAnemicModel>>(_ =>
+                new NullEventStoreRepository(this));
 
             services.AddScoped<IReadModelStore<IChat, MessageReadModel>>(provider =>
                 new PostgresReadModelStore<IChat, MessageReadModel>(provider.GetRequiredService<ReadDbContext>()));
@@ -82,6 +113,9 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
 /// <summary>Event Store-заглушка тестов: события не сохраняются (Postgres в тестах нет).</summary>
 internal sealed class NullEventStoreRepository : IEventStoreRepository<IChat, IChatAnemicModel>
 {
+    private readonly ChatApiFactory _factory;
+
+    public NullEventStoreRepository(ChatApiFactory factory) => _factory = factory;
     public Task<List<IChatAnemicModel>> GetById(Guid id, CancellationToken cancellationToken)
         => Task.FromResult(new List<IChatAnemicModel>());
 
@@ -92,7 +126,9 @@ internal sealed class NullEventStoreRepository : IEventStoreRepository<IChat, IC
         => Task.FromResult<IChatAnemicModel>(null!);
 
     public Task SaveEventAsync(DomainEventEntry entry, CancellationToken cancellationToken = default)
-        => Task.CompletedTask;
+        => _factory.FailEventStore
+            ? Task.FromException(new InvalidOperationException("Fault injection: Event Store unavailable."))
+            : Task.CompletedTask;
 
     public Task SaveSnapshotAsync(Guid id, long version, string aggregateJson, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
@@ -111,4 +147,43 @@ internal sealed class NullAnemicModelRepository : IAnemicModelRepository<IChat, 
 
     public Task<IChatAnemicModel> GetByCorrelationToken(Guid correlationToken, CancellationToken cancellationToken)
         => Task.FromResult<IChatAnemicModel>(null!);
+}
+
+internal sealed class ListLoggerProvider : ILoggerProvider
+{
+    private readonly ConcurrentQueue<string> _errorLogs = new();
+
+    public IReadOnlyList<string> ErrorLogs => _errorLogs.ToArray();
+
+    public ILogger CreateLogger(string categoryName) => new ListLogger(this, categoryName);
+
+    public void Dispose() { }
+
+    private sealed class ListLogger : ILogger
+    {
+        private readonly ListLoggerProvider _provider;
+        private readonly string _category;
+
+        public ListLogger(ListLoggerProvider provider, string category)
+        {
+            _provider = provider;
+            _category = category;
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel)) return;
+            _provider._errorLogs.Enqueue(
+                $"{_category}: {formatter(state, exception)} {exception}");
+        }
+    }
 }

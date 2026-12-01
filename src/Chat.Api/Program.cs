@@ -23,6 +23,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 builder.Host.ConfigureContainer<ContainerBuilder>(container => container.RegisterModule<RegisterDependencies>());
 
+var deploymentProfile = builder.Configuration["DeploymentProfile"];
+if (deploymentProfile is "Cqrs" or "Ceqrs")
+{
+    throw new NotSupportedException(
+        $"Профиль {deploymentProfile} — scaffold: распределённые Command/Event/Query deployments " +
+        "и Mongo/Kafka/Scylla в Chat не реализованы. Поддерживаются Single и BudgetCqrs.");
+}
+
 var commandDb = builder.Configuration.GetConnectionString("CommandDb")
                 ?? throw new InvalidOperationException("ConnectionStrings:CommandDb не задан");
 var readDb = builder.Configuration.GetConnectionString("ReadDb")
@@ -46,12 +54,7 @@ var readDataSource = new Npgsql.NpgsqlDataSourceBuilder(readDb)
     .EnableDynamicJson()
     .Build();
 
-// Event Store: полный replay выполняет библиотека через доменный IEventStreamRehydrator.
-builder.Services.AddDbContext<EventStoreDbContext>(options =>
-    options.UseNpgsql(commandDataSource, npgsql => npgsql
-        .MigrationsAssembly("Chat.Storage")
-        .EnableRetryOnFailure()));
-
+// Библиотечные extension-методы регистрируют репозитории и контексты.
 builder.Services.AddScoped<IEventStreamRehydrator<IChat, IChatAnemicModel>, MessageEventStreamRehydrator>();
 builder.Services.AddEventStorePostgres<IChat, IChatAnemicModel>(commandDb, options =>
 {
@@ -61,21 +64,30 @@ builder.Services.AddEventStorePostgres<IChat, IChatAnemicModel>(commandDb, optio
 
 builder.Services.AddEventBusInMemory();
 
-// ReadRepository.Postgres регистрирует IReadRepository, IQueryableReadRepository и IReadModelStore.
 builder.Services.AddReadStorePostgres<IChat, MessageReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IChat, InboxRowReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IChat, LastReadReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 
-// EnableDynamicJson для ReadDbContext: AddReadStorePostgres создаёт свой UseNpgsql.
-// Заменяем на data source с поддержкой jsonb на уровне CLR-типов.
+// Add*StorePostgres создают контексты из строки подключения. Переопределяем ПОСЛЕ них,
+// чтобы и Event Store, и Read Store использовали data source с EnableDynamicJson.
+builder.Services.RemoveAll<EventStoreDbContext>();
+builder.Services.RemoveAll<DbContextOptions<EventStoreDbContext>>();
+builder.Services.AddDbContext<EventStoreDbContext>(options =>
+    options.UseNpgsql(commandDataSource, npgsql => npgsql
+        .MigrationsAssembly("Chat.Storage")
+        .EnableRetryOnFailure()));
+
+builder.Services.RemoveAll<ReadDbContext>();
 builder.Services.RemoveAll<DbContextOptions<ReadDbContext>>();
 builder.Services.AddDbContext<ReadDbContext>(options =>
-    options.UseNpgsql(readDataSource, npgsql =>
-        npgsql.MigrationsAssembly("Chat.Storage")));
+    options.UseNpgsql(readDataSource, npgsql => npgsql
+        .MigrationsAssembly("Chat.Storage")
+        .EnableRetryOnFailure()));
 
 // Durable-запись и проекции — независимые подписчики шины.
 builder.Services.AddSingleton<MessageEventStoreHandler>();
 builder.Services.AddSingleton<MessageEventHandler>();
+builder.Services.AddScoped<MessageProjectionWriter>();
 
 // Rebuild (QG-307): полное перестроение Read Store из Event Store.
 builder.Services.AddScoped<IEventProjector, MessageEventProjector>();
@@ -110,18 +122,28 @@ app.Use(async (context, next) =>
     {
         await next();
     }
-    catch (Exception)
+    catch (Exception exception)
     {
+        var commandToken = context.Items["ChatCorrelationToken"] is Guid token && token != Guid.Empty
+            ? token.ToString()
+            : null;
+        var correlationId = commandToken
+                            ?? context.Request.Headers["X-Correlation-Id"].FirstOrDefault()
+                            ?? Guid.NewGuid().ToString("N");
+        app.Logger.LogError(
+            exception,
+            "Необработанная ошибка запроса {Method} {Path}; CorrelationToken={CorrelationToken}",
+            context.Request.Method,
+            context.Request.Path,
+            correlationId);
+
         if (!context.Response.HasStarted)
         {
             context.Response.Clear();
             context.Response.StatusCode = 500;
-            var correlationId = context.Request.Headers["X-Correlation-Id"].FirstOrDefault()
-                                ?? Guid.NewGuid().ToString("N");
             context.Response.Headers["X-Correlation-Id"] = correlationId;
         }
-        // Не re-throw: при throw фреймворк перезаписывает ответ
-        // (Kestrel/ExceptionHandler) и заголовок X-Correlation-Id теряется.
+        // Не re-throw: Kestrel иначе перезаписывает response вместе с trace-заголовком.
     }
 });
 app.UseSwaggerUI(configuration => configuration.SwaggerEndpoint("/swagger/v1/swagger.json", "Chat API v1"));

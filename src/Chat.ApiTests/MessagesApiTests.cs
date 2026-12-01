@@ -29,6 +29,7 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
 
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
             to = "@DO",
@@ -49,6 +50,7 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
 
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
             to = "@DO",
@@ -69,6 +71,7 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
 
         var response = await client.PostAsJsonAsync("/messages/send", new
         {
+            correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
             to = "DO",
@@ -79,16 +82,17 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
     }
 
     [Fact]
-    public async Task Read_of_unknown_message_returns_400()
+    public async Task Read_of_unknown_message_returns_404()
     {
         using var client = _factory.CreateClient();
 
         var response = await client.PostAsJsonAsync($"/messages/{Guid.NewGuid()}/read", new
         {
+            correlationToken = Guid.NewGuid(),
             addressee = "@DO"
         });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]

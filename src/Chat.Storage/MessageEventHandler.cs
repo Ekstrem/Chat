@@ -1,44 +1,50 @@
-using System.Security.Cryptography;
-using System.Text;
+using System.Collections.Concurrent;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.Domain.Implementation;
 using Chat.InternalContracts;
 using DigiTFactory.Libraries.SeedWorks.Events;
-using DigiTFactory.Libraries.SeedWorks.Result;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Chat.Storage;
 
-/// <summary>
-/// РџСЂРѕРµРєС†РёРё РєР°РЅР°Р»Р°: СЃС‚СЂРѕРёС‚ MV <c>messages</c>, <c>inbox</c>, <c>last_read</c> РёР· РґРѕРјРµРЅРЅС‹С… СЃРѕР±С‹С‚РёР№.
-/// РРґРµРјРїРѕС‚РµРЅС‚РµРЅ: СЃРѕР±С‹С‚РёРµ СЃ РІРµСЂСЃРёРµР№ РЅРµ Р±РѕР»СЊС€Рµ СѓР¶Рµ СЃРїСЂРѕРµС†РёСЂРѕРІР°РЅРЅРѕР№ РїСЂРѕРїСѓСЃРєР°РµС‚СЃСЏ.
-/// </summary>
+/// <summary>Incremental-проектор доменных событий в MV messages/inbox/last_read.</summary>
 public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<IDomainEvent<IChat>>
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<MessageEventHandler> _logger;
+    private readonly ConcurrentDictionary<Guid, Task> _pending = new();
 
-    public MessageEventHandler(
-        IServiceScopeFactory scopeFactory,
-        ILogger<MessageEventHandler> logger)
+    public MessageEventHandler(IServiceScopeFactory scopeFactory, ILogger<MessageEventHandler> logger)
     {
         _scopeFactory = scopeFactory;
-                _logger = logger;
+        _logger = logger;
     }
 
     public void OnCompleted() { }
 
     public void OnError(Exception error)
-        => _logger.LogError(error, "РћС€РёР±РєР° РІ РїРѕС‚РѕРєРµ РґРѕРјРµРЅРЅС‹С… СЃРѕР±С‹С‚РёР№ Chat.");
+        => _logger.LogError(error, "Ошибка в потоке доменных событий Chat.");
 
-    public void OnNext(IDomainEvent<IChat> domainEvent) => _ = ProjectAsync(domainEvent);
+    public void OnNext(IDomainEvent<IChat> domainEvent)
+    {
+        var id = Guid.NewGuid();
+        var projection = ProjectSafelyAsync(domainEvent);
+        _pending[id] = projection;
+        _ = projection.ContinueWith(
+            completed => _pending.TryRemove(id, out _),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
 
-    /// <summary>РЎРїСЂРѕРµС†РёСЂРѕРІР°С‚СЊ СЃРѕР±С‹С‚РёРµ РІ Read Store.</summary>
+    /// <summary>Дождаться запущенных async-проекций (graceful shutdown/test host).</summary>
+    public Task WaitForIdleAsync() => Task.WhenAll(_pending.Values);
+
+    /// <summary>Спроецировать событие; ошибка пробрасывается для retry/Rebuild.</summary>
     public async Task ProjectAsync(IDomainEvent<IChat> domainEvent)
     {
         var stage = "start";
@@ -46,17 +52,13 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         {
             using var scope = _scopeFactory.CreateScope();
             var provider = scope.ServiceProvider;
-
-            stage = "resolve";
-            var messageStore = provider.GetRequiredService<IReadModelStore<IChat, MessageReadModel>>();
             var messageReader = provider.GetRequiredService<IReadRepository<IChat, MessageReadModel>>();
-            var readDb = provider.GetRequiredService<ReadDbContext>();
+            var writer = provider.GetRequiredService<MessageProjectionWriter>();
 
             stage = "load";
             var commandName = domainEvent.Command.CommandName;
             var version = domainEvent.Command.Version;
             var existing = await messageReader.GetByIdAsync(domainEvent.Id, CancellationToken.None).ConfigureAwait(false);
-
             if (existing is not null && existing.Version >= version)
             {
                 return;
@@ -64,28 +66,31 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
 
             stage = "build";
             var row = BuildMessage(domainEvent, existing);
-            stage = "upsert";
-            await messageStore.UpsertAsync(row, CancellationToken.None).ConfigureAwait(false);
-            stage = "cache";
-
-            if (string.Equals(commandName, "SendMessage", StringComparison.Ordinal))
-            {
-                await ProjectInboxAsync(readDb, row).ConfigureAwait(false);
-            }
-
-            if (string.Equals(commandName, "ReadMessage", StringComparison.Ordinal))
-            {
-                await ProjectReadReceiptAsync(readDb, row).ConfigureAwait(false);
-            }
+            stage = "atomic-upsert";
+            await writer.UpsertAsync(row, commandName, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             _logger.LogError(
                 exception,
-                "РќРµ СѓРґР°Р»РѕСЃСЊ СЃРїСЂРѕРµС†РёСЂРѕРІР°С‚СЊ СЃРѕР±С‹С‚РёРµ {CommandName} Р°РіСЂРµРіР°С‚Р° {AggregateId} РЅР° СЌС‚Р°РїРµ {Stage}.",
+                "Не удалось спроецировать событие {CommandName} агрегата {AggregateId} на этапе {Stage}.",
                 domainEvent.Command.CommandName,
                 domainEvent.Id,
                 stage);
+            throw;
+        }
+    }
+
+    private async Task ProjectSafelyAsync(IDomainEvent<IChat> domainEvent)
+    {
+        try
+        {
+            await ProjectAsync(domainEvent).ConfigureAwait(false);
+        }
+        catch
+        {
+            // InMemory EventBus не имеет redelivery; ошибка уже залогирована.
+            // Durable-событие остаётся в Event Store и восстанавливается retry/Rebuild.
         }
     }
 
@@ -101,7 +106,6 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             ? (receiptsValue as IReadReceipts)?.Items
             : null;
         var reply = values.TryGetValue("Reply", out var replyValue) ? replyValue as MessageReply : null;
-
         var now = DateTimeOffset.UtcNow.ToString("o");
 
         return new MessageReadModel
@@ -119,82 +123,14 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
                 : new Dictionary<string, string>(extended.Items),
             ReadReceipts = receipts is null
                 ? existing?.ReadReceipts ?? new List<ReadReceiptView>()
-                : receipts.Select(receipt => new ReadReceiptView { Addressee = receipt.Addressee, Moment = receipt.Moment }).ToList(),
+                : receipts.Select(receipt => new ReadReceiptView
+                {
+                    Addressee = receipt.Addressee,
+                    Moment = receipt.Moment
+                }).ToList(),
             Version = domainEvent.Command.Version,
             CreatedAt = existing?.CreatedAt ?? now,
             UpdatedAt = now
         };
-    }
-
-    private static async Task ProjectInboxAsync(ReadDbContext readDb, MessageReadModel row)
-    {
-        foreach (var addressee in row.To)
-        {
-            var id = DeterministicId.For("inbox", addressee, row.Id.ToString("N"));
-            var existing = await readDb.Inbox
-                .FirstOrDefaultAsync(item => item.Id == id)
-                .ConfigureAwait(false);
-
-            if (existing is null)
-            {
-                readDb.Inbox.Add(new InboxRowReadModel
-                {
-                    Id = id,
-                    Role = addressee,
-                    Product = row.Product,
-                    MessageId = row.Id,
-                    From = row.Role,
-                    Text = row.Text,
-                    Timestamp = row.Timestamp,
-                    ReadAt = null
-                });
-            }
-            else
-            {
-                existing.Product = row.Product;
-                existing.From = row.Role;
-                existing.Text = row.Text;
-                existing.Timestamp = row.Timestamp;
-            }
-        }
-
-        await readDb.SaveChangesAsync().ConfigureAwait(false);
-    }
-
-    private static async Task ProjectReadReceiptAsync(ReadDbContext readDb, MessageReadModel row)
-    {
-        foreach (var receipt in row.ReadReceipts)
-        {
-            var id = DeterministicId.For("inbox", receipt.Addressee, row.Id.ToString("N"));
-            var inboxRow = await readDb.Inbox
-                .FirstOrDefaultAsync(item => item.Id == id)
-                .ConfigureAwait(false);
-
-            if (inboxRow is not null)
-            {
-                inboxRow.ReadAt = receipt.Moment;
-            }
-
-            var cursorId = DeterministicId.For("last_read", receipt.Addressee);
-            var cursor = await readDb.LastRead
-                .FirstOrDefaultAsync(item => item.Id == cursorId)
-                .ConfigureAwait(false);
-
-            if (cursor is null)
-            {
-                readDb.LastRead.Add(new LastReadReadModel
-                {
-                    Id = cursorId,
-                    Role = receipt.Addressee,
-                    LastReadAt = receipt.Moment
-                });
-            }
-            else if (cursor.LastReadAt is null || cursor.LastReadAt < receipt.Moment)
-            {
-                cursor.LastReadAt = receipt.Moment;
-            }
-        }
-
-        await readDb.SaveChangesAsync().ConfigureAwait(false);
     }
 }
