@@ -161,6 +161,14 @@ function Invoke-Selftest {
     if (Test-No5xx $fake500) { $selftestOk = $false; Add-Result 'H5' 'selftest: 500 не распознан' $false '' 'selftest' }
     else { Add-Result 'H5' 'selftest: 500 распознан как 5xx' $true '' 'selftest' }
 
+    # H6/H7: обязательность correlationToken — фиктивный 200 обязан провалить
+    #     (иначе «зелёный на любом тексте»), 400 с reasons[correlationToken:] — пройти.
+    if (Test-Validation400 $fake200 'correlationToken') { $selftestOk = $false; Add-Result 'H6' 'selftest: 200 без correlationToken не распознан как нарушение' $false 'send без токена вернул 200, проверка сочла валидацией' 'selftest' }
+    else { Add-Result 'H6' 'selftest: 200 без correlationToken распознан как нарушение' $true '' 'selftest' }
+    $fake400ct = [pscustomobject]@{ Code = 400; Body = '{"success":false,"messageId":"00000000-0000-0000-0000-000000000000","reasons":["correlationToken: обязателен и не может быть пустым"]}'; CorrId = ''; Error = $null }
+    if (-not (Test-Validation400 $fake400ct 'correlationToken')) { $selftestOk = $false; Add-Result 'H7' 'selftest: 400 с reasons[correlationToken:] не распознан' $false 'валидный 400-ответ не принят' 'selftest' }
+    else { Add-Result 'H7' 'selftest: 400 с reasons[correlationToken:] распознан' $true '' 'selftest' }
+
     return $selftestOk
 }
 
@@ -239,6 +247,10 @@ function Test-NegativeSend {
 
     $r4 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; text = 'текст' }
     Add-Result 'V4' 'validation: нет to -> 400 + reasons[to:]' (Test-Validation400 $r4 'to') ('code=' + $r4.Code + ' body=' + $r4.Body)
+
+    # V5 — обязательный correlationToken (ICommandToAggregate, 03-command-api; task @LM f266dbc8).
+    $r5 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = 'текст' }
+    Add-Result 'V5' 'validation: send без correlationToken -> 400 + reasons[correlationToken:]' (Test-Validation400 $r5 'correlationToken') ('code=' + $r5.Code + ' body=' + $r5.Body)
 }
 
 function Test-UnknownId4xx {
