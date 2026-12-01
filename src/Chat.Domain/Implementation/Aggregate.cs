@@ -1,4 +1,4 @@
-﻿using Chat.Domain.Abstraction;
+using Chat.Domain.Abstraction;
 using Chat.Domain.Specifications;
 using DigiTFactory.Libraries.SeedWorks.Characteristics;
 using DigiTFactory.Libraries.SeedWorks.Invariants;
@@ -75,10 +75,15 @@ internal sealed class Aggregate : IChatAggregate
         var textValidator = new MessageTextValidator();
         var addresseeValidator = new AddresseeValidator();
         var newMessageValidator = new NewMessageValidator();
+        var secretValidator = new SecretFreeSpecification();
 
-        return textValidator.IsSatisfiedBy(data) && addresseeValidator.IsSatisfiedBy(data) && newMessageValidator.IsSatisfiedBy(data)
+        return textValidator.IsSatisfiedBy(data)
+               && addresseeValidator.IsSatisfiedBy(data)
+               && newMessageValidator.IsSatisfiedBy(data)
+               && secretValidator.IsSatisfiedBy(data)
             ? new AggregateResultSuccess<IChat, IChatAnemicModel>(data)
-            : new AggregateResultException<IChat, IChatAnemicModel>(data, newMessageValidator, textValidator, addresseeValidator);
+            : new AggregateResultException<IChat, IChatAnemicModel>(
+                data, newMessageValidator, textValidator, addresseeValidator, secretValidator);
     }
 
     /// <summary>Р”РѕР±Р°РІРёС‚СЊ РІР»РѕР¶РµРЅРёРµ (РєРѕРјР°РЅРґР° AddAttachment).</summary>

@@ -75,4 +75,14 @@ public sealed class ValidatorCoverageTests
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
     }
+
+    [Fact]
+    public void SecretFreeSpecification_When_GitHubToken_ShouldReject()
+    {
+        var result = MessageFixture.EmptyAggregate().SendMessage(
+            MessageFixture.Command("SendMessage"), MessageFixture.Product, MessageFixture.Role,
+            "@DO", "ghp_aaaaaaaaabbbbbbbbbbccccccccccddddeeeeffff", null, null, null);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+    }
 }
