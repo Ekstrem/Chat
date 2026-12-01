@@ -335,6 +335,36 @@ test('push: состояние переживает перезапуск — п�
   }
 })
 
-function defaultTransport() {
+test('push: чистый старт без состояния — мост запускается и доставляет новое', async () => {
+  const stateFile = await tmpState()
+  const plugin = await loadPlugin()
+  const followups = []
+  const ctx = fakeContext({
+    agents: new Map([
+      ['session-do', { followup: (message) => followups.push(message) }],
+    ]),
+  })
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/last-timestamp', () => '500'],
+    ['/messages/recent', () => ({ since: 0, messages: [
+      { messageId: 'm-cold', from: '@BE', to: ['@DO'], text: 'холодный старт', timestamp: 501 },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    provideSessions(ctx)
+    await bridge.start()
+    bridge.stop()
+
+    assert.equal(followups.length, 1)
+    assert.ok(followups[0].content[0].text.includes('холодный старт'))
+    assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+  function defaultTransport() {
   return { baseUrl: 'http://chat.test', product: 'Chat', timeoutMs: 5000 }
 }

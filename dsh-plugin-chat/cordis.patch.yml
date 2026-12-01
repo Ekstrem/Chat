@@ -59,7 +59,7 @@
           pointerBatchTemplate: 'в чате {count} сообщений от {from} (последнее {ts}) — прочитай в инбоксе'
           # Сверять курсор с серверным inbox перед push-доставкой.
           # Если роль уже прочитала сообщения через MCP — не доставлять повторно.
-          deduplicateWithInbox: true
+          deduplicateWithInbox: false
           batchHeader: 'сообщения из чата петли ({count}, авторы: {from}):'
 
           # ---------------- тормоза против пинг-понга ----------------
@@ -78,6 +78,6 @@
           pendingTtlMs: 7200000
           maxAttempts: 20
           # Файл состояния (курсор, очередь): по умолчанию ~/.dsh/chat-push-state.json.
-          # stateFile: 'C:\Users\About\.dsh\chat-push-state.json'
+          stateFile: 'C:\Users\About\.dsh\chat-push-state.json'
           # Дублировать лог моста в файл.
-          # logFile: 'C:\Users\About\.dsh\chat-push.log'
+          logFile: 'C:\Users\About\.dsh\chat-push.log'
