@@ -6,7 +6,9 @@
 #
 # Register on the roles machine (Windows):
 #   schtasks /Create /TN "ChatLoopTunnel" /SC MINUTE /MO 1 /F ^
-#     /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\About\Documents\GitHub\Chat\7-deploy\tunnel-watchdog.ps1"
+#     /TR "\"conhost.exe --headless powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\About\Documents\GitHub\Chat\7-deploy\tunnel-watchdog.ps1\""
+# conhost --headless keeps the every-minute run INVISIBLE (UX complaint 2026-12-01:
+# a bare powershell task action flashed a console window each minute).
 # Log: %TEMP%\chat-tunnel-watchdog.log
 
 $ErrorActionPreference = 'SilentlyContinue'
