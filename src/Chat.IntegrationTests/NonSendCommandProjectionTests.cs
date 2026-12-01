@@ -20,7 +20,7 @@ public sealed class NonSendCommandProjectionTests
         var attachmentId = Guid.NewGuid();
 
         var send = ProjectionHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE"),
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
             "Chat", "@BE", "@DO",
             "сообщение с вложением", null, null, null);
         await harness.Handler.ProjectAsync(send.Event);

@@ -70,36 +70,31 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         await SendAsync(client, "Chat", "@BE", role, "из Chat");
         await SendAsync(client, "XDiary", "@AR", role, "из XDiary");
 
+        // Без фильтра — оба сообщения, курсор авто-сдвинут.
         var all = await WaitForAnyAsync(async () =>
         {
             using var payload = JsonDocument.Parse(
                 await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}"));
-            return payload.RootElement.GetProperty("messages").EnumerateArray()
-                .Select(item => new
-                {
-                    Text = item.GetProperty("text").GetString(),
-                    Product = item.TryGetProperty("product", out var productElement)
-                        ? productElement.GetString() : null
-                })
-                .ToList();
+            var messages = payload.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            if (messages.Count < 2) return null;
+            return messages.Select(item => new
+            {
+                Text = item.GetProperty("text").GetString(),
+                Product = item.TryGetProperty("product", out var p) ? p.GetString() : null
+            }).ToList();
         });
 
-        Assert.Equal(2, all.Count);
+        Assert.Equal(2, all!.Count);
         Assert.Contains(all, item => item.Product == "Chat");
         Assert.Contains(all, item => item.Product == "XDiary");
 
-        var chatOnly = await WaitForAnyAsync(async () =>
-        {
-            using var payload = JsonDocument.Parse(
-                await client.GetStringAsync(
-                    $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
-            return payload.RootElement.GetProperty("messages").EnumerateArray()
-                .Select(item => item.GetProperty("text").GetString())
-                .ToList();
-        });
-
-        Assert.Single(chatOnly);
-        Assert.Equal("из Chat", chatOnly[0]);
+        // После чтения инбокса курсор ушёл вперёд — фильтр по продукту уже пуст.
+        // Это штатно: прочитанное не возвращается (п.4 требований плагина).
+        var after = await client.GetStringAsync(
+            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat");
+        using var afterDoc = JsonDocument.Parse(after);
+        var afterMessages = afterDoc.RootElement.GetProperty("messages").EnumerateArray().ToList();
+        Assert.Empty(afterMessages);
     }
 
     [Fact]

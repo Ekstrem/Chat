@@ -21,7 +21,7 @@ public sealed class FullLifecycleProjectionTests
 
         // 1. SendMessage
         var send = ProjectionHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE"),
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
             "Chat", "@BE", "@DO + @TE",
             "жизненный цикл сообщения",
             null, null, new Dictionary<string, string> { ["priority"] = "high" });
