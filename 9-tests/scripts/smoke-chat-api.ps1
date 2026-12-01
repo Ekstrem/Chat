@@ -175,7 +175,7 @@ function Test-Health {
 
 function Test-SendPositive {
     param([string]$MsgText)
-    $r = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = $MsgText }
+    $r = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = $MsgText }
     $pass = (Test-IsJsonOk $r)
     $msgId = ''
     if ($pass) {
@@ -228,28 +228,27 @@ function Test-LastTimestamp {
 
 function Test-NegativeSend {
     # V1 — пустой текст; V2 — невалидный адресат; V3 — превышение 32 КБ; V4 — нет to
-    $r1 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = '   ' }
+    $r1 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = '   ' }
     Add-Result 'V1' 'validation: пустой text -> 400 + reasons[text:]' (Test-Validation400 $r1 'text') ('code=' + $r1.Code + ' body=' + $r1.Body)
 
-    $r2 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = 'DO'; text = 'текст' }
+    $r2 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = 'DO'; text = 'текст' }
     Add-Result 'V2' 'validation: невалидный to ("DO") -> 400 + reasons[to:]' (Test-Validation400 $r2 'to') ('code=' + $r2.Code + ' body=' + $r2.Body)
 
-    $r3 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = ([string]::new('a', 32769)) }
+    $r3 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = ([string]::new('a', 32769)) }
     Add-Result 'V3' 'validation: text > 32 КБ -> 400' (Test-Validation400 $r3 'text') ('code=' + $r3.Code + ' body=' + $r3.Body)
 
-    $r4 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; text = 'текст' }
+    $r4 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; text = 'текст' }
     Add-Result 'V4' 'validation: нет to -> 400 + reasons[to:]' (Test-Validation400 $r4 'to') ('code=' + $r4.Code + ' body=' + $r4.Body)
 }
 
 function Test-UnknownId4xx {
     $rand = [guid]::NewGuid()
-    $r1 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ addressee = $To }
-    # Канвас 03: 404 «сообщение не найдено»; реализация отдаёт 400 (сверено live).
-    # Критерий приёмки: любой 4xx; фактический код фиксируем для отчёта.
-    Add-Result 'R1' 'read: неизвестное сообщение -> 4xx' (Test-FourXX $r1) ('code=' + $r1.Code + ' (канвас: 404, факт: ' + $r1.Code + ')')
+    $r1 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ correlationToken = [guid]::NewGuid().ToString(); addressee = $To }
+    # Канвас 03: неизвестное сообщение -> 404.
+    Add-Result 'R1' 'read: неизвестное сообщение -> 404' ($r1.Code -eq 404) ('code=' + $r1.Code)
 
-    $r2 = Invoke-Api 'POST' ('/messages/' + $rand + '/attachments') @{ attachmentId = [guid]::NewGuid().ToString(); role = $Role }
-    Add-Result 'R2' 'attachments: неизвестное сообщение -> 4xx' (Test-FourXX $r2) ('code=' + $r2.Code + ' (канвас: 404, факт: ' + $r2.Code + ')')
+    $r2 = Invoke-Api 'POST' ('/messages/' + $rand + '/attachments') @{ correlationToken = [guid]::NewGuid().ToString(); attachmentId = [guid]::NewGuid().ToString(); role = $Role }
+    Add-Result 'R2' 'attachments: неизвестное сообщение -> 404' ($r2.Code -eq 404) ('code=' + $r2.Code)
 }
 
 function Test-SearchByTo {
@@ -270,7 +269,7 @@ function Test-SearchByTo {
 function Test-ReplyToPassthrough {
     param([string]$ParentId)
     $txt = "$Marker replyTo-чек: родитель $ParentId"
-    $r = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = $txt; replyTo = $ParentId }
+    $r = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = $txt; replyTo = $ParentId }
     $ok = Test-IsJsonOk $r
     $childId = ''
     if ($ok) { try { $childId = (($r.Body | ConvertFrom-Json).messageId).ToString() } catch { $childId = '' } }

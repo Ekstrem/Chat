@@ -32,11 +32,6 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
             query = query.Where(row => row.Text.Contains(request.Text));
         }
 
-        if (!string.IsNullOrWhiteSpace(request.To))
-        {
-            query = query.Where(row => row.To.Contains(request.To));
-        }
-
         if (!string.IsNullOrWhiteSpace(request.From))
         {
             query = query.Where(row => row.Role == request.From);
@@ -52,10 +47,16 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
             query = query.Where(row => row.Timestamp == request.Timestamp.Value);
         }
 
-        var rows = query
-            .OrderByDescending(row => row.Timestamp)
-            .Take(request.Limit <= 0 ? 100 : request.Limit)
-            .ToList();
+        var limit = request.Limit <= 0 ? 100 : request.Limit;
+        var rows = string.IsNullOrWhiteSpace(request.To)
+            ? query.OrderByDescending(row => row.Timestamp).Take(limit).ToList()
+            // Npgsql 8.0.11 переводит Contains/Any в ошибочный ARRAY[...]::jsonb (42846).
+            // Фильтруем адресатов после остальных SQL-условий, но ДО pagination.
+            : query.AsEnumerable()
+                .Where(row => row.To.Contains(request.To, StringComparer.Ordinal))
+                .OrderByDescending(row => row.Timestamp)
+                .Take(limit)
+                .ToList();
 
         IReadOnlyList<MessageView> views = rows.Select(row => new MessageView
         {

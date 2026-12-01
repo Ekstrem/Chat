@@ -368,7 +368,7 @@ export function createPush(ctx, raw, transport) {
     escalate: async (text, coordinator) => {
       await chatFetch(transport, '/messages/send', {
         method: 'POST',
-        body: JSON.stringify({ product: transport.product, role: options.systemRole, to: `@${coordinator}`, text }),
+        body: JSON.stringify({ correlationToken: randomUUID(), product: transport.product, role: options.systemRole, to: `@${coordinator}`, text }),
       })
     },
     fetchInbox: options.deduplicateWithInbox

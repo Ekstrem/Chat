@@ -29,6 +29,10 @@ public sealed class PostgresEndToEndTests
         Assert.Equal("Chat", sent.Product);
         Assert.Equal(new[] { "@DO" }, sent.To);
 
+        var searchByTo = await client.GetAsync(
+            $"/messages/search?to={Uri.EscapeDataString("@DO")}&text={Uri.EscapeDataString(marker)}&limit=10");
+        Assert.Equal(HttpStatusCode.OK, searchByTo.StatusCode);
+
         var emptyAttachment = await client.PostAsJsonAsync($"/messages/{messageId}/attachments", new
         {
             correlationToken = Guid.NewGuid(),
