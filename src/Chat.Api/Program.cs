@@ -15,6 +15,8 @@ using DigiTFactory.Libraries.ReadRepository.Postgres.Extensions;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,9 +36,19 @@ var voRegistry = ChatValueObjectRegistry.Build();
 builder.Services.AddSingleton(voRegistry);
 builder.Services.AddSingleton(ChatValueObjectRegistry.CreateSerializer());
 
+// Npgsql: EnableDynamicJson — обработка CLR-типов (List<T>, Dictionary<K,V>) как jsonb
+// без ручного HasConversion. Нужно для обоих контекстов: EventStore (чтение событий)
+// и ReadStore (запись/чтение проекций).
+var commandDataSource = new Npgsql.NpgsqlDataSourceBuilder(commandDb)
+    .EnableDynamicJson()
+    .Build();
+var readDataSource = new Npgsql.NpgsqlDataSourceBuilder(readDb)
+    .EnableDynamicJson()
+    .Build();
+
 // Event Store: полный replay выполняет библиотека через доменный IEventStreamRehydrator.
 builder.Services.AddDbContext<EventStoreDbContext>(options =>
-    options.UseNpgsql(commandDb, npgsql => npgsql
+    options.UseNpgsql(commandDataSource, npgsql => npgsql
         .MigrationsAssembly("Chat.Storage")
         .EnableRetryOnFailure()));
 
@@ -53,6 +65,13 @@ builder.Services.AddEventBusInMemory();
 builder.Services.AddReadStorePostgres<IChat, MessageReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IChat, InboxRowReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IChat, LastReadReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+
+// EnableDynamicJson для ReadDbContext: AddReadStorePostgres создаёт свой UseNpgsql.
+// Заменяем на data source с поддержкой jsonb на уровне CLR-типов.
+builder.Services.RemoveAll<DbContextOptions<ReadDbContext>>();
+builder.Services.AddDbContext<ReadDbContext>(options =>
+    options.UseNpgsql(readDataSource, npgsql =>
+        npgsql.MigrationsAssembly("Chat.Storage")));
 
 // Durable-запись и проекции — независимые подписчики шины.
 builder.Services.AddSingleton<MessageEventStoreHandler>();

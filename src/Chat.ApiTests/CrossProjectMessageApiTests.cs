@@ -162,12 +162,12 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
     }
 
     /// <summary>Ждём пока в ответе появится хотя бы один элемент.</summary>
-    private static async Task<T> WaitForAnyAsync<T>(Func<Task<T>> read) where T : System.Collections.IEnumerable
+    private static async Task<T> WaitForAnyAsync<T>(Func<Task<T?>> read) where T : class, System.Collections.IEnumerable
     {
         return await WaitAsync(async () =>
         {
             var result = await read();
-            foreach (var _ in result) return result;
+            if (result is not null) foreach (var _ in result) return result;
             return default;
         });
     }

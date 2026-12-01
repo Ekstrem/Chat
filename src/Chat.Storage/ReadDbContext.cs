@@ -44,22 +44,11 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.To)
                 .HasColumnType("jsonb");
             entity.Property(model => model.Attachments)
-                .HasColumnType("jsonb")
-                .HasConversion(
-                    value => JsonSerializer.Serialize(value, JsonOptions),
-                    value => JsonSerializer.Deserialize<List<Guid>>(value, JsonOptions) ?? new List<Guid>());
+                .HasColumnType("jsonb");
             entity.Property(model => model.ExtendedFields)
-                .HasColumnType("jsonb")
-                .HasConversion(
-                    value => JsonSerializer.Serialize(value, JsonOptions),
-                    value => JsonSerializer.Deserialize<Dictionary<string, string>>(value, JsonOptions)
-                             ?? new Dictionary<string, string>());
+                .HasColumnType("jsonb");
             entity.Property(model => model.ReadReceipts)
-                .HasColumnType("jsonb")
-                .HasConversion(
-                    value => JsonSerializer.Serialize(value, JsonOptions),
-                    value => JsonSerializer.Deserialize<List<ReadReceiptView>>(value, JsonOptions)
-                             ?? new List<ReadReceiptView>());
+                .HasColumnType("jsonb");
         });
 
         modelBuilder.Entity<InboxRowReadModel>(entity =>
