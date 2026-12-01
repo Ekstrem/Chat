@@ -52,6 +52,7 @@ public sealed class SecretFreeInvariantTests
 
     [Theory]
     [InlineData("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XkL4C8fftswBfXwTyzqU")]
+    [InlineData("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XkL4C8fftswBfXwTyzqU")]
     public void SecretFree_When_JwtToken_Should_Reject(string text)
     {
         var result = MessageFixture.EmptyAggregate().SendMessage(

@@ -35,9 +35,9 @@ internal sealed class SecretFreeSpecification : IBusinessOperationValidator<ICha
         @"\bAKIA[0-9A-Z]{16}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>JWT-подобные токены: три base64url-сегмента через точку.</summary>
+    /// <summary>JWT-подобные токены: три base64url-сегмента через точку. Header ≥10 (минимальный {"alg":"HS256"}).</summary>
     private static readonly Regex JwtToken = new(
-        @"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b",
+        @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public bool IsSatisfiedBy(BusinessOperationData<IChat, IChatAnemicModel> obj)
