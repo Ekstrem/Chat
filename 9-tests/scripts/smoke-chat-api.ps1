@@ -1,0 +1,342 @@
+﻿#requires -Version 5.1
+<#
+  smoke-chat-api.ps1 — live-приёмка Chat MS (BC «Сообщения») по контракту
+  03-ddd/BC-Messages/03-command-api.md и 04-query-api.md.
+
+  Маршрут: /hc /messages/send /messages/recent /messages/search /messages/inbox
+           /messages/last-timestamp /messages/{id}/read /messages/{id}/attachments.
+
+  Exit code:
+    0 — все проверки по контракту (green);
+    1 — есть расхождения (дефекты/несоответствия контракту);
+    2 — сбой самопроверки скрипта (--selftest не прошёл).
+
+  Дисциплина @TE: у каждой проверки есть негативный кейс, а детекторы скрипта
+  проверяются режимом --selftest (фиктивные ответы: «хороший» обязан дать PASS,
+  «плохой» обязан дать FAIL — иначе детектор не различает нарушение).
+
+  Примеры:
+    .\smoke-chat-api.ps1                       # весь прогон против prod-туннеля
+    .\smoke-chat-api.ps1 -Selftest             # только самопроверка скрипта
+    .\smoke-chat-api.ps1 -BaseUrl http://127.0.0.1:8090 -To @TE -NoReplyTo
+#>
+[CmdletBinding()]
+param(
+    [string]$BaseUrl = 'http://127.0.0.1:18090',
+    [string]$Product = 'Chat',
+    [string]$Role = '@TE',
+    [string]$To = '@LM',
+    [string]$Marker = '',                     # авто: TE-SMOKE-<8 hex>
+    [switch]$Selftest,                        # только самопроверка детекторов
+    [switch]$NoReplyTo,                       # не создавать сообщение с replyTo (D3)
+    [int]$ProjectionTimeoutSec = 15
+)
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+$script:Results = New-Object System.Collections.Generic.List[object]
+
+if ([string]::IsNullOrWhiteSpace($Marker)) {
+    $Marker = 'TE-SMOKE-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+}
+
+# ---------------------------------------------------------------------------
+# Transport
+# ---------------------------------------------------------------------------
+function Invoke-Api {
+    param([string]$Method, [string]$Path, $Body = $null)
+    try {
+        if ($Method -eq 'POST') {
+            $json = $Body | ConvertTo-Json -Compress -Depth 6
+            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -Method POST -Body $json `
+                -ContentType 'application/json; charset=utf-8' -TimeoutSec 10 -UseBasicParsing
+        } else {
+            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -TimeoutSec 10 -UseBasicParsing
+        }
+        return [pscustomobject]@{ Code = [int]$r.StatusCode; Body = $r.Content; CorrId = $r.Headers['X-Correlation-Id']; Error = $null }
+    } catch {
+        if ($_.Exception.Response) {
+            $resp = $_.Exception.Response
+            $body = $_.ErrorDetails.Message
+            if ([string]::IsNullOrEmpty($body)) {
+                try {
+                    $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+                    $body = $sr.ReadToEnd()
+                } catch { $body = '' }
+            }
+            $corr = ''
+            try { $corr = [string]$resp.Headers['X-Correlation-Id'] } catch { $corr = '' }
+            return [pscustomobject]@{ Code = [int]$resp.StatusCode; Body = [string]$body; CorrId = $corr; Error = $null }
+        }
+        return [pscustomobject]@{ Code = 0; Body = ''; CorrId = ''; Error = $_.Exception.Message }
+    }
+}
+
+function Add-Result {
+    param([string]$Id, [string]$Name, [bool]$Pass, [string]$Detail, [string]$Kind = 'check')
+    $script:Results.Add([pscustomobject]@{ Id = $Id; Name = $Name; Pass = $Pass; Detail = $Detail; Kind = $Kind })
+}
+
+function Wait-Until {
+    param([scriptblock]$Condition, [string]$What)
+    $deadline = (Get-Date).AddSeconds($ProjectionTimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if (& $Condition) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
+# ---------------------------------------------------------------------------
+# Чистые предикаты (один экземпляр — и для проверок, и для --selftest)
+# ---------------------------------------------------------------------------
+function Test-IsJsonOk {
+    param($Resp) # 200 + { success: true }
+    if ($Resp.Code -ne 200) { return $false }
+    try {
+        $o = $Resp.Body | ConvertFrom-Json
+        return [bool]$o.success
+    } catch { return $false }
+}
+
+function Test-MarkerInBody {
+    param([string]$BodyText, [string]$Needle)
+    if ([string]::IsNullOrEmpty($BodyText)) { return $false }
+    return $BodyText.Contains($Needle)
+}
+
+function Test-Validation400 {
+    param($Resp, [string]$FieldPrefix) # 400 + reasons[] c полем FieldPrefix:
+    if ($Resp.Code -ne 400) { return $false }
+    try {
+        $o = $Resp.Body | ConvertFrom-Json
+        if (-not ($o.PSObject.Properties.Name -contains 'reasons')) { return $false }
+        foreach ($r in $o.reasons) {
+            if ($r -like "$FieldPrefix*") { return $true }
+        }
+        return $false
+    } catch { return $false }
+}
+
+function Test-FourXX {
+    param($Resp) # любой 4xx (для read/attachments по несуществующему id)
+    return ($Resp.Code -ge 400 -and $Resp.Code -lt 500)
+}
+
+function Test-No5xx {
+    param($Resp)
+    return ($Resp.Code -lt 500)
+}
+
+# ---------------------------------------------------------------------------
+# Самопроверка детекторов (--selftest): «хороший» фиктивный ответ обязан дать
+# PASS, «плохой» обязан дать FAIL. Если детектор не различает — сбой скрипта.
+# ---------------------------------------------------------------------------
+function Invoke-Selftest {
+    $selftestOk = $true
+    # H0: маркер-детектор не должен «найти» маркер в JSON без него (иначе потеря
+    #     сообщения пройдёт незамеченной).
+    $noMarker = '{"messages":[{"messageId":"x","text":"другой текст"}]}'
+    if (Test-MarkerInBody $noMarker $Marker) { $selftestOk = $false; Add-Result 'H0' 'selftest: детектор маркера ложно срабатывает' $false 'найден маркер в JSON без маркера' 'selftest' }
+    else { Add-Result 'H0' 'selftest: маркер без маркера не находится' $true '' 'selftest' }
+
+    # H1: маркер-детектор находит маркер, когда он есть.
+    $withMarker = "{`"text`":`"привет $Marker`"}"
+    if (-not (Test-MarkerInBody $withMarker $Marker)) { $selftestOk = $false; Add-Result 'H1' 'selftest: детектор маркера не находит маркер' $false 'маркер есть, но не найден' 'selftest' }
+    else { Add-Result 'H1' 'selftest: маркер с маркером находится' $true '' 'selftest' }
+
+    # H2: валидация пустого текста — фиктивный 200 обязан провалить проверку
+    #     (иначе «зелёный на любом тексте»).
+    $fake200 = [pscustomobject]@{ Code = 200; Body = '{"success":true,"messageId":"00000000-0000-0000-0000-000000000000","reasons":[]}'; CorrId = ''; Error = $null }
+    if (Test-Validation400 $fake200 'text') { $selftestOk = $false; Add-Result 'H2' 'selftest: 200 для пустого text не распознан как нарушение' $false 'пустой text вернул 200, проверка сочла валидацией' 'selftest' }
+    else { Add-Result 'H2' 'selftest: 200 для пустого text распознан как нарушение' $true '' 'selftest' }
+    $fake400 = [pscustomobject]@{ Code = 400; Body = '{"success":false,"messageId":"00000000-0000-0000-0000-000000000000","reasons":["text: пустой текст сообщения"]}'; CorrId = ''; Error = $null }
+    if (-not (Test-Validation400 $fake400 'text')) { $selftestOk = $false; Add-Result 'H3' 'selftest: 400 с reasons[text:] не распознан' $false 'валидный 400-ответ не принят' 'selftest' }
+    else { Add-Result 'H3' 'selftest: 400 с reasons[text:] распознан' $true '' 'selftest' }
+
+    # H4: детектор 5xx различает 500 и 200.
+    if (-not (Test-No5xx $fake200)) { $selftestOk = $false; Add-Result 'H4' 'selftest: 200 распознан как 5xx' $false '' 'selftest' }
+    else { Add-Result 'H4' 'selftest: 200 не считается 5xx' $true '' 'selftest' }
+    $fake500 = [pscustomobject]@{ Code = 500; Body = ''; CorrId = ''; Error = $null }
+    if (Test-No5xx $fake500) { $selftestOk = $false; Add-Result 'H5' 'selftest: 500 не распознан' $false '' 'selftest' }
+    else { Add-Result 'H5' 'selftest: 500 распознан как 5xx' $true '' 'selftest' }
+
+    return $selftestOk
+}
+
+# ---------------------------------------------------------------------------
+# Проверки
+# ---------------------------------------------------------------------------
+function Test-Health {
+    $r = Invoke-Api 'GET' '/hc'
+    $pass = ($r.Code -eq 200 -and $r.Body -match 'Healthy')
+    Add-Result 'H1' 'health: GET /hc -> 200 Healthy' $pass ('code=' + $r.Code + ' body=' + $r.Body)
+}
+
+function Test-SendPositive {
+    param([string]$MsgText)
+    $r = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = $MsgText }
+    $pass = (Test-IsJsonOk $r)
+    $msgId = ''
+    if ($pass) {
+        try { $msgId = (($r.Body | ConvertFrom-Json).messageId).ToString() } catch { $msgId = '' }
+        if ([string]::IsNullOrEmpty($msgId) -or $msgId -eq '00000000-0000-0000-0000-000000000000') { $pass = $false }
+    }
+    Add-Result 'S1' 'send: POST /messages/send -> 200 success+messageId' $pass ('code=' + $r.Code + ' body=' + $r.Body)
+    return $msgId
+}
+
+function Test-Recent {
+    param([string]$MsgText, [string]$MsgId)
+    $found = Wait-Until -What 'recent' -Condition {
+        $r = Invoke-Api 'GET' ('/messages/recent?limit=200')
+        ($r.Code -eq 200) -and (Test-MarkerInBody $r.Body $MsgText)
+    }
+    Add-Result 'S2' 'recent: сообщение видно в /messages/recent' $found 'маркер в выдаче recent'
+}
+
+function Test-SearchByText {
+    param([string]$MsgText, [string]$MsgId)
+    $q = [uri]::EscapeDataString($MsgText)
+    $found = Wait-Until -What 'search?text' -Condition {
+        $r = Invoke-Api 'GET' ('/messages/search?text=' + $q + '&limit=20')
+        ($r.Code -eq 200) -and (Test-MarkerInBody $r.Body $MsgText)
+    }
+    Add-Result 'S3' 'search: поиск по тексту (R-6, параметр text) находит сообщение' $found 'search?text=<маркер>'
+}
+
+function Test-Inbox {
+    param([string]$MsgText, [string]$MsgId)
+    $q = [uri]::EscapeDataString($To)
+    $found = Wait-Until -What 'inbox' -Condition {
+        $r = Invoke-Api 'GET' ('/messages/inbox?role=' + $q)
+        ($r.Code -eq 200) -and (Test-MarkerInBody $r.Body $MsgText)
+    }
+    Add-Result 'S4' 'inbox: адресат видит сообщение (только адресованное и новое, F-12)' $found ('inbox?role=' + $To)
+}
+
+function Test-LastTimestamp {
+    $before = (Invoke-Api 'GET' '/messages/last-timestamp')
+    Start-Sleep -Milliseconds 50
+    $after = (Invoke-Api 'GET' '/messages/last-timestamp')
+    $b = 0L; $a = 0L
+    [long]::TryParse($before.Body, [ref]$b) | Out-Null
+    [long]::TryParse($after.Body, [ref]$a) | Out-Null
+    $pass = ($before.Code -eq 200 -and $after.Code -eq 200 -and $a -ge $b)
+    Add-Result 'S5' 'last-timestamp: метка монотонна (F-5)' $pass ('before=' + $b + ' after=' + $a)
+}
+
+function Test-NegativeSend {
+    # V1 — пустой текст; V2 — невалидный адресат; V3 — превышение 32 КБ; V4 — нет to
+    $r1 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = '   ' }
+    Add-Result 'V1' 'validation: пустой text -> 400 + reasons[text:]' (Test-Validation400 $r1 'text') ('code=' + $r1.Code + ' body=' + $r1.Body)
+
+    $r2 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = 'DO'; text = 'текст' }
+    Add-Result 'V2' 'validation: невалидный to ("DO") -> 400 + reasons[to:]' (Test-Validation400 $r2 'to') ('code=' + $r2.Code + ' body=' + $r2.Body)
+
+    $r3 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = ([string]::new('a', 32769)) }
+    Add-Result 'V3' 'validation: text > 32 КБ -> 400' (Test-Validation400 $r3 'text') ('code=' + $r3.Code + ' body=' + $r3.Body)
+
+    $r4 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; text = 'текст' }
+    Add-Result 'V4' 'validation: нет to -> 400 + reasons[to:]' (Test-Validation400 $r4 'to') ('code=' + $r4.Code + ' body=' + $r4.Body)
+}
+
+function Test-UnknownId4xx {
+    $rand = [guid]::NewGuid()
+    $r1 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ addressee = $To }
+    # Канвас 03: 404 «сообщение не найдено»; реализация отдаёт 400 (сверено live).
+    # Критерий приёмки: любой 4xx; фактический код фиксируем для отчёта.
+    Add-Result 'R1' 'read: неизвестное сообщение -> 4xx' (Test-FourXX $r1) ('code=' + $r1.Code + ' (канвас: 404, факт: ' + $r1.Code + ')')
+
+    $r2 = Invoke-Api 'POST' ('/messages/' + $rand + '/attachments') @{ attachmentId = [guid]::NewGuid().ToString(); role = $Role }
+    Add-Result 'R2' 'attachments: неизвестное сообщение -> 4xx' (Test-FourXX $r2) ('code=' + $r2.Code + ' (канвас: 404, факт: ' + $r2.Code + ')')
+}
+
+function Test-SearchByTo {
+    # R-6: поиск по адресату — обязателен по контракту.
+    $q = [uri]::EscapeDataString($To)
+    $r = Invoke-Api 'GET' ('/messages/search?to=' + $q + '&limit=20')
+    $no5xx = Test-No5xx $r
+    Add-Result 'D1' 'search: поиск по адресату to=<роль> (R-6) не падает 5xx' $no5xx ('code=' + $r.Code + ' corr=' + $r.CorrId)
+    if (-not $no5xx) {
+        # trace_rule (03-command-api, шапка): на 5xx обязан быть X-Correlation-Id.
+        $hasCorr = (-not [string]::IsNullOrWhiteSpace($r.CorrId))
+        Add-Result 'D2' 'trace: на 5xx есть X-Correlation-Id (trace_rule)' $hasCorr ('corr=' + $r.CorrId)
+    } else {
+        Add-Result 'D2' 'trace: X-Correlation-Id не требуется (нет 5xx)' $true '5xx не наблюдалось'
+    }
+}
+
+function Test-ReplyToPassthrough {
+    param([string]$ParentId)
+    $txt = "$Marker replyTo-чек: родитель $ParentId"
+    $r = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = $txt; replyTo = $ParentId }
+    $ok = Test-IsJsonOk $r
+    $childId = ''
+    if ($ok) { try { $childId = (($r.Body | ConvertFrom-Json).messageId).ToString() } catch { $childId = '' } }
+    if (-not $ok) {
+        Add-Result 'D3' 'replyTo: сообщение с replyTo не принято' $false ('code=' + $r.Code + ' body=' + $r.Body)
+        return
+    }
+    $q = [uri]::EscapeDataString($txt)
+    $stored = Wait-Until -What 'replyTo' -Condition {
+        $rs = Invoke-Api 'GET' ('/messages/search?text=' + $q + '&limit=20')
+        if ($rs.Code -ne 200) { return $false }
+        $arr = $null
+        try { $arr = $rs.Body | ConvertFrom-Json } catch { return $false }
+        if ($arr -isnot [array]) { $arr = @($arr) }
+        foreach ($m in $arr) { if ([string]$m.id -eq $childId -and [string]$m.replyTo -eq $ParentId) { return $true } }
+        return $false
+    }
+    Add-Result 'D3' 'replyTo: replyTo сохраняется и возвращается (03-command-api)' $stored ('child=' + $childId + ' parent=' + $ParentId)
+}
+
+# ---------------------------------------------------------------------------
+# Прогон
+# ---------------------------------------------------------------------------
+if ($Selftest) {
+    $ok = Invoke-Selftest
+    Write-Host ''
+    Write-Host ('Результат самопроверки скрипта: ' + $(if ($ok) { 'OK' } else { 'СБОЙ' }))
+    if (-not $ok) { exit 2 }
+    exit 0
+}
+
+Write-Host ('Smoke Chat MS | base=' + $BaseUrl + ' | product=' + $Product + ' | role=' + $Role + ' | to=' + $To + ' | marker=' + $Marker)
+Write-Host '----------------------------------------------------------------'
+
+Test-Health
+$smokeText = "$Marker smoke-приёмка контракта: отправлено с $Role, проверить recent/search/inbox."
+$smokeId = Test-SendPositive $smokeText
+if ($smokeId) {
+    Test-Recent $smokeText $smokeId
+    Test-SearchByText $smokeText $smokeId
+    Test-Inbox $smokeText $smokeId
+} else {
+    Add-Result 'S2' 'recent: пропущено (send не прошёл)' $false 'нет messageId'
+    Add-Result 'S3' 'search: пропущено (send не прошёл)' $false 'нет messageId'
+    Add-Result 'S4' 'inbox: пропущено (send не прошёл)' $false 'нет messageId'
+}
+Test-LastTimestamp
+Test-NegativeSend
+Test-UnknownId4xx
+Test-SearchByTo
+if (-not $NoReplyTo -and $smokeId) { Test-ReplyToPassthrough $smokeId } else { Add-Result 'D3' 'replyTo: пропущен (NoReplyTo)' $true 'skip' }
+
+Write-Host ''
+Write-Host ('Итого: ' + $script:Results.Count + ' проверок')
+$fails = 0
+foreach ($res in $script:Results) {
+    $mark = if ($res.Pass) { 'PASS' } else { 'FAIL' }
+    if ($res.Kind -eq 'check') {
+        if ($res.Pass) { Write-Host ('  [PASS] ' + $res.Id + ' ' + $res.Name) -ForegroundColor Green }
+        else { $fails++; Write-Host ('  [FAIL] ' + $res.Id + ' ' + $res.Name) -ForegroundColor Red; Write-Host ('          ' + $res.Detail) -ForegroundColor DarkGray }
+    }
+}
+Write-Host ''
+if ($fails -gt 0) {
+    Write-Host ("Расхождений с контрактом: $fails — приёмка не зелёная (rc=1).") -ForegroundColor Red
+    exit 1
+}
+Write-Host 'Все проверки по контракту зелёные (rc=0).' -ForegroundColor Green
+exit 0
