@@ -135,6 +135,33 @@ test('инструменты имеют канонический JSON Schema (ty
   plugin.restore()
 })
 
+test('chat_recent возвращает последние сообщения через Search и нормализует DTO', async () => {
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/search', () => [
+      { id: 'new', role: '@BE', to: ['@DO'], text: 'новое', timestamp: 200 },
+      { id: 'old', role: '@LM', to: ['@BE'], text: 'старое', timestamp: 100 },
+    ]],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    plugin.apply(ctx, { push: { enabled: false } })
+    const recent = ctx.tools.registered.find((tool) => tool.name === 'chat_recent')
+    const result = await recent.execute({ limit: 2 })
+
+    assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=2')))
+    assert.ok(result.detail.includes('старое'))
+    assert.ok(result.detail.includes('новое'))
+    assert.ok(result.detail.indexOf('старое') < result.detail.indexOf('новое'))
+    assert.ok(result.detail.includes('@LM'))
+    assert.ok(result.detail.includes('@BE'))
+  } finally {
+    plugin.restore()
+  }
+})
+
 test('push выключен: за сессиями плагин не обращается', async () => {
   const plugin = await loadPlugin()
   const ctx = fakeContext()
