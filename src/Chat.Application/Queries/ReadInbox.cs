@@ -80,7 +80,7 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             Messages = rows.Select(row => new InboxItemView
             {
                 MessageId = row.MessageId,
-                Product = row.Product,
+                Product = row.Product ?? string.Empty,
                 From = row.From,
                 Timestamp = row.Timestamp,
                 Text = row.Text

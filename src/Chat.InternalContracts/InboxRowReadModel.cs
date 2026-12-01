@@ -15,8 +15,8 @@ public sealed class InboxRowReadModel : IReadModel<IChat>
     /// <summary>Роль-адресат.</summary>
     public string Role { get; set; } = string.Empty;
 
-    /// <summary>Проект отправителя (корень идентичности агрегата).</summary>
-    public string Product { get; set; } = string.Empty;
+    /// <summary>Проект отправителя; null допустим только для исторических строк ранних версий.</summary>
+    public string? Product { get; set; } = string.Empty;
 
     /// <summary>Идентификатор сообщения.</summary>
     public Guid MessageId { get; set; }

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Chat.Domain;
 using Chat.InternalContracts.Views;
+using Chat.Storage;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +75,12 @@ public sealed class PostgresEndToEndTests
         using var scope = factory.Services.CreateScope();
         var eventStore = scope.ServiceProvider.GetRequiredService<EventStoreDbContext>();
         Assert.Equal(3, await eventStore.Events.CountAsync(entry => entry.Id == messageId));
+        var readStore = scope.ServiceProvider.GetRequiredService<ReadDbContext>();
+        var projectedProduct = await readStore.Inbox
+            .Where(row => row.MessageId == messageId)
+            .Select(row => row.Product)
+            .SingleAsync();
+        Assert.Equal("Chat", projectedProduct);
     }
 
     [Fact]
