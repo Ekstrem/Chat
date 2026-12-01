@@ -101,8 +101,8 @@ app.Use(async (context, next) =>
                                 ?? Guid.NewGuid().ToString("N");
             context.Response.Headers["X-Correlation-Id"] = correlationId;
         }
-
-        throw;
+        // Не re-throw: при throw фреймворк перезаписывает ответ
+        // (Kestrel/ExceptionHandler) и заголовок X-Correlation-Id теряется.
     }
 });
 app.UseSwaggerUI(configuration => configuration.SwaggerEndpoint("/swagger/v1/swagger.json", "Chat API v1"));
