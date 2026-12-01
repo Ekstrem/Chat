@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Loop chat delivery",
+    "description": "Push delivery for the loop chat: polls role inboxes on the Chat microservice and wakes bound DSH sessions (agent.followup). Bindings live in chat-delivery.roles.json next to the plugin; throttle exempt roles are configurable per the LM decision of 2026-12-01."
+  }
+}

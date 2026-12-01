@@ -1,0 +1,29 @@
+# DSH bundle patch — chat-loop-delivery
+#
+# Пуш-доставка чата петли: poller читает инбоксы ролей на Chat MS и доставляет
+# новые сообщения в привязанные сессии DSH (agent.followup → агент просыпается).
+# Решает класс «сообщения не доходят» (pull-тулзы не будят спящие сессии).
+#
+# Привязки роль→сессия НЕ в этом патче: poller раз в цикл читает roles.json
+# (см. roles.json.example) — заполняется/правится без переустановки плагина.
+# Файл отсутствует или пуст → poller простаивает (безопасный дефолт).
+#
+# Throttle (решение @LM 2026-12-01): порог «4 круга / 30 мин» файловой эпохи
+# неприменим к дымовому тестированию API — на период live-приёмки @DO/@TE
+# доставляются без лимита (throttleExemptRoles).
+
+- insert:
+    - id: chat-loop-delivery
+      name: '@local/chat-loop-delivery'
+      config:
+        enabled: true
+        baseUrl: http://127.0.0.1:18090
+        pollMs: 60000
+        rolesFile: ''
+        pendingTtlHours: 6
+        throttle:
+          maxPerWindow: 4
+          windowMs: 1800000
+          throttleExemptRoles:
+            - '@DO'
+            - '@TE'

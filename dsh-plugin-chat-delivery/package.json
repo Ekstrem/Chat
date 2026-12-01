@@ -1,0 +1,10 @@
+{
+  "name": "@local/chat-loop-delivery",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Push delivery for the loop chat: polls the Chat microservice inboxes and wakes bound DSH sessions (mirror of the dsh-telegram delivery half)",
+  "type": "module",
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "cordis.patch.yml", "roles.json.example", "locale/en.json", "locale/ru.json", "icon.svg", "README.md"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
