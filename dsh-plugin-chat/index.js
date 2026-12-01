@@ -65,7 +65,7 @@ function parseMessages(raw, maxItems = 20) {
   const shown = messages.slice(0, maxItems)
   const lines = shown.map((m) => {
     const to = Array.isArray(m.to) && m.to.length > 0 ? ` → ${m.to.join(', ')}` : ''
-    return `[${new Date(Number(m.timestamp)).toISOString()}] ${m.from}${to}: ${truncate(m.text, 2000)} (${m.messageId})`
+    return `[${new Date(Number(m.timestamp)).toISOString()}] ${m.from}${to}: ${m.text} (${m.messageId})`
   })
   if (messages.length > shown.length) lines.push(`… ещё ${messages.length - shown.length} сообщений`)
   if (lines.length === 0) lines.push('сообщений нет')
@@ -128,7 +128,7 @@ function buildTools(config) {
       },
       async execute(args) {
         const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}`, { method: 'GET' })
-        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 3000) }
+        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 12000) }
       },
     },
     {
@@ -150,7 +150,7 @@ function buildTools(config) {
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const raw = await chatFetch(config, `/messages/recent?limit=${limit}`, { method: 'GET' })
-        return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 3000) }
+        return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
       },
     },
   ]
