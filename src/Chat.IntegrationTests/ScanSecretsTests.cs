@@ -224,5 +224,35 @@ public sealed class ScanSecretsTests
         Assert.Equal(2, findings.Count);
         Assert.Contains(findings, f => f.Excerpt.Contains("password"));
         Assert.Contains(findings, f => f.Excerpt.Contains("token"));
+
+        // КРИТИЧЕСКИЙ ТЕСТ: в КАЖДОМ excerpt нет ни First1, ни Second2 (оба значения замаскированы).
+        foreach (var finding in findings)
+        {
+            Assert.DoesNotContain("First1", finding.Excerpt);
+            Assert.DoesNotContain("Second2", finding.Excerpt);
+        }
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_ThreeSecrets_Should_MaskAllInEachExcerpt()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password=A1;user=b;token=C3", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var findings = report.Findings.Where(f => f.PatternId == "keyword.secret").ToList();
+        Assert.Equal(2, findings.Count); // password и token (user не в паттернах)
+        foreach (var finding in findings)
+        {
+            Assert.DoesNotContain("A1", finding.Excerpt);
+            Assert.DoesNotContain("C3", finding.Excerpt);
+        }
     }
 }

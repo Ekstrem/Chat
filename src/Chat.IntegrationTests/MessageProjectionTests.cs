@@ -1,4 +1,4 @@
-﻿using Chat.Domain.Abstraction;
+using Chat.Domain.Abstraction;
 using Chat.IntegrationTests;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using Microsoft.EntityFrameworkCore;
@@ -75,7 +75,7 @@ public sealed class MessageProjectionTests
         using var harness = new ProjectionHarness();
         var aggregateId = Guid.NewGuid();
         var send = ProjectionHarness.EmptyAggregate(aggregateId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE"),
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
             "Chat",
             "@BE",
             "@DO",
@@ -85,7 +85,7 @@ public sealed class MessageProjectionTests
             null);
         await harness.Handler.ProjectAsync(send.Event);
 
-        var readCommand = CommandToAggregate.Commit(Guid.NewGuid(), "ReadMessage", "@DO");
+        var readCommand = CommandToAggregate.Commit(Guid.NewGuid(), "ReadMessage", "@DO", 1001);
         var read = ProjectionHarness.AggregateOf((Chat.Domain.Abstraction.IChatAnemicModel)send.BusinessOperationData.Model)
             .ReadMessage(readCommand, "@DO");
         await harness.Handler.ProjectAsync(read.Event);

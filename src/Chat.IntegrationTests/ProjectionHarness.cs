@@ -30,7 +30,10 @@ public sealed class ProjectionHarness : IDisposable
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddProvider(new ConsoleLoggerProvider());
         });
-        services.AddDbContext<ReadDbContext>(options => options.UseInMemoryDatabase(_databaseName, DatabaseRoot));
+        services.AddDbContext<ReadDbContext>(options => options
+            .UseInMemoryDatabase(_databaseName, DatabaseRoot)
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 
         services.AddScoped<IReadModelStore<IChat, MessageReadModel>>(provider =>
             new PostgresReadModelStore<IChat, MessageReadModel>(provider.GetRequiredService<ReadDbContext>()));

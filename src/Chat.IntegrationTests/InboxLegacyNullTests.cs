@@ -51,6 +51,8 @@ public sealed class InboxLegacyNullTests
             .Build();
         var options = new DbContextOptionsBuilder<ReadDbContext>()
             .UseNpgsql(dataSource, npgsql => npgsql.MigrationsAssembly("Chat.Storage"))
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))
             .Options;
         await using var db = new ReadDbContext(options);
         await db.GetService<IMigrator>().MigrateAsync("20261201000000_InboxProduct");

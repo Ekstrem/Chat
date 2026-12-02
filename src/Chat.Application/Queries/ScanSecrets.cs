@@ -105,12 +105,12 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         string text, Regex pattern, string patternId, string severity, string action,
         MessageReadModel row, List<SecretFinding> findings)
     {
-        // Matches() — все вхождения, не только первое (password=First1 and token=Second2).
-        foreach (Match match in pattern.Matches(text))
-        {
-            if (!match.Success) continue;
+        // Собираем все совпадения заранее — для маскирования ВСЕХ значений в каждом excerpt.
+        var matches = pattern.Matches(text).Where(m => m.Success).ToList();
+        if (matches.Count == 0) return;
 
-            // Маскирование по позиции match: значение заменяется на ••••, контекст сохраняется.
+        foreach (var match in matches)
+        {
             var matchStart = match.Index;
             var matchEnd = match.Index + match.Length;
             var matchText = match.Value;
@@ -132,11 +132,36 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
             var contextStart = Math.Max(0, matchStart - 20);
             var contextEnd = Math.Min(text.Length, matchEnd + 20);
 
-            var prefix = text.Substring(contextStart, matchStart - contextStart);
-            var suffix = text.Substring(matchEnd, contextEnd - matchEnd);
+            // Маскируем ВСЕ значения всех совпадений данного паттерна в окне excerpt.
+            // Идём с конца (reverse), чтобы позиции не сдвигались после замены.
+            var excerpt = text.Substring(contextStart, contextEnd - contextStart);
+            for (var mi = matches.Count - 1; mi >= 0; mi--)
+            {
+                var m = matches[mi];
+                var mStart = m.Index;
+                var mEnd = m.Index + m.Length;
 
-            var maskedValue = "••••";
-            var excerpt = prefix + matchText.Substring(0, valueStart - matchStart) + maskedValue + suffix;
+                var vStart = mStart;
+                if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
+                    patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
+                {
+                    var sepIdx = m.Value.IndexOfAny(new[] { '=', ':' });
+                    if (sepIdx >= 0)
+                    {
+                        vStart = mStart + sepIdx + 1;
+                        while (vStart < mEnd && char.IsWhiteSpace(text[vStart])) vStart++;
+                    }
+                }
+
+                var relVStart = Math.Max(0, vStart - contextStart);
+                var relVEnd = Math.Min(excerpt.Length, mEnd - contextStart);
+                if (relVStart < relVEnd && relVStart < excerpt.Length)
+                {
+                    var before = excerpt.Substring(0, relVStart);
+                    var after = relVEnd < excerpt.Length ? excerpt.Substring(relVEnd) : string.Empty;
+                    excerpt = before + "••••" + after;
+                }
+            }
 
             findings.Add(new SecretFinding
             {
