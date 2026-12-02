@@ -1,18 +1,20 @@
-# 7-deploy/tunnel-watchdog.ps1 - DEPRECATED (2026-12-01): superseded by the
-# Tailscale access (7-deploy/switch-to-tailscale.ps1). The ChatLoopTunnel
-# scheduled task was removed at the owner's request. Kept for the case where
-# Tailscale is unavailable and the SSH-tunnel fallback is needed again:
-# re-register per the instructions below.
+# 7-deploy/tunnel-watchdog.ps1 - ACTIVE (2026-12-02): returned to service by
+# the owner's explicit choice (Watchdog task) after 5 tunnel drops/day from
+# idle SSH disconnects. Tailscale remains the long-term target
+# (7-deploy/switch-to-tailscale.ps1) - switch when the client is installed.
 #
-# Keeps the loop chat SSH tunnel alive (SPOF fix, TE 2026-12-01).
+# Keeps the loop chat SSH tunnel alive (SPOF fix, TE 2026-12-01; re-enabled
+# 2026-12-02 per owner decision).
 #
 # Checks http://127.0.0.1:18090/hc; if unreachable, starts a detached tunnel to
 # prod (VPS-1 loopback:8090). Idempotent: a live tunnel is left untouched.
 # ASCII-only on purpose: Windows PowerShell 5.1 reads BOM-less .ps1 as ANSI.
 #
 # Register on the roles machine (Windows):
-#   schtasks /Create /TN "ChatLoopTunnel" /SC MINUTE /MO 1 /F ^
-#     /TR "\"conhost.exe --headless powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\About\Documents\GitHub\Chat\7-deploy\tunnel-watchdog.ps1\""
+#   $a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\About\Documents\GitHub\Chat\7-deploy\tunnel-watchdog.ps1'
+#   $t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+#   $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+#   Register-ScheduledTask -TaskName 'ChatLoopTunnel' -Action $a -Trigger $t -Settings $s -Force
 # conhost --headless keeps the every-minute run INVISIBLE (UX complaint 2026-12-01:
 # a bare powershell task action flashed a console window each minute).
 # Log: %TEMP%\chat-tunnel-watchdog.log
