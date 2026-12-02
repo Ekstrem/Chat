@@ -58,6 +58,8 @@ public sealed class PostgresHarness : IAsyncDisposable
                 new PostgresReadModelStore<IChat, LastReadReadModel>(provider.GetRequiredService<ReadDbContext>()));
             services.AddScoped<IReadRepository<IChat, LastReadReadModel>>(provider =>
                 new PostgresReadRepository<IChat, LastReadReadModel>(provider.GetRequiredService<ReadDbContext>()));
+            services.AddScoped<IQueryableReadRepository<IChat, LastReadReadModel>>(provider =>
+                new PostgresReadRepository<IChat, LastReadReadModel>(provider.GetRequiredService<ReadDbContext>()));
 
             services.AddSingleton<MessageEventHandler>();
             services.AddScoped<MessageProjectionWriter>();

@@ -88,13 +88,22 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         Assert.Contains(all, item => item.Product == "Chat");
         Assert.Contains(all, item => item.Product == "XDiary");
 
-        // После чтения инбокса курсор ушёл вперёд — фильтр по продукту уже пуст.
-        // Это штатно: прочитанное не возвращается (п.4 требований плагина).
+        // Курсоры независимы: global-чтение не съедает product-инбоксы.
         var after = await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat");
         using var afterDoc = JsonDocument.Parse(after);
         var afterMessages = afterDoc.RootElement.GetProperty("messages").EnumerateArray().ToList();
-        Assert.Empty(afterMessages);
+        var chat = Assert.Single(afterMessages);
+        Assert.Equal("Chat", chat.GetProperty("product").GetString());
+
+        var secondChat = JsonDocument.Parse(await client.GetStringAsync(
+            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
+        Assert.Empty(secondChat.RootElement.GetProperty("messages").EnumerateArray());
+
+        var xdiary = JsonDocument.Parse(await client.GetStringAsync(
+            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=XDiary"));
+        Assert.Equal("XDiary", Assert.Single(xdiary.RootElement.GetProperty("messages").EnumerateArray())
+            .GetProperty("product").GetString());
     }
 
     [Fact]

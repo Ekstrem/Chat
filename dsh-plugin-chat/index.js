@@ -1,7 +1,7 @@
 // @local/chat-loop — чат петли поверх HTTP API Chat-микросервиса.
 //
 // Две части:
-//   1. Инструменты (chat_send / chat_inbox / chat_recent) — pull: роль сама
+//   1. Инструменты (chat_send / chat_inbox / chat_recent / chat_register) — pull: роль сама
 //      читает и пишет, когда ей нужно.
 //   2. Push-мост — модель dsh-loopmaker: плагин сам следит за лентой Chat MS
 //      и будит сессию адресата (`agent.followup`), если тред открыт. Роли не
@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatPush } from './lib/push.js';
+import { RegistrationStore } from './lib/registrations.js';
 import { chooseTarget, collectSessions } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
 
@@ -77,7 +78,7 @@ function parseMessages(raw, maxItems = 20) {
   return lines.join('\n')
 }
 
-function buildTools(config) {
+function buildTools(config, registrations) {
   return [
     {
       name: 'chat_send',
@@ -108,10 +109,11 @@ function buildTools(config) {
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      async execute(args) {
+      async execute(args, exec) {
+        const product = args.product || await registrations.resolve(args.role, exec?.agent?.session?.id).then((entry) => entry?.product) || config.product
         const raw = await chatFetch(config, '/messages/send', {
           method: 'POST',
-          body: JSON.stringify({ correlationToken: randomUUID(), product: args.product || config.product, role: args.role, to: args.to, text: args.text }),
+          body: JSON.stringify({ correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text }),
         })
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
@@ -130,6 +132,7 @@ function buildTools(config) {
         type: 'object',
         properties: {
           role: { type: 'string', description: 'Твоя роль-получатель, например "@LM". Возвращается только адресованное этой роли.' },
+          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
         },
         required: ['role'],
         additionalProperties: false,
@@ -142,8 +145,10 @@ function buildTools(config) {
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      async execute(args) {
-        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}`, { method: 'GET' })
+      async execute(args, exec) {
+        const productName = args.product || await registrations.resolve(args.role, exec?.agent?.session?.id).then((entry) => entry?.product) || config.product
+        const product = encodeURIComponent(productName)
+        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' })
         return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 12000) }
       },
     },
@@ -156,6 +161,7 @@ function buildTools(config) {
         type: 'object',
         properties: {
           limit: { type: 'number', description: 'Сколько последних сообщений вернуть (по умолчанию 10).' },
+          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
         },
         additionalProperties: false,
       },
@@ -169,8 +175,42 @@ function buildTools(config) {
       },
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
-        const raw = await chatFetch(config, `/messages/search?limit=${limit}`, { method: 'GET' })
+        const product = encodeURIComponent(args.product || config.product)
+        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' })
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
+      },
+    },
+    {
+      name: 'chat_register',
+      description: 'Зарегистрировать роль текущей сессии в проекте. После этого chat_send/chat_inbox выбирают product автоматически.',
+      parameters: {
+        type: 'object',
+        properties: {
+          role: { type: 'string', description: 'Тег роли, например "@LM".' },
+          product: { type: 'string', description: 'Проект, например Chat или XDiary.' },
+          session: { type: 'string', description: 'Человекочитаемое имя текущей сессии.' },
+        },
+        required: ['role', 'product', 'session'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { detail: { type: 'string' } },
+        },
+        render: (_args, value) => [{ type: 'text', text: value.detail }],
+      },
+      async execute(args, exec) {
+        const role = String(args.role ?? '').trim()
+        const product = String(args.product ?? '').trim()
+        const session = String(args.session ?? '').trim()
+        if (!role.startsWith('@') || !product || !session || /[\r\n]/.test(session)) {
+          throw new Error('chat_register: role=@тег, product и однострочный session обязательны')
+        }
+        const sessionId = exec?.agent?.session?.id ?? session
+        await registrations.register({ role, product, session, sessionId })
+        return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },
     },
   ]
@@ -194,11 +234,15 @@ export function apply(ctx, config) {
     product: config?.product ?? 'Chat',
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : 15000,
   }
-  const unregisters = buildTools(transport).map((tool) => ctx.tools.register(tool))
+  const registrations = new RegistrationStore({
+    file: config?.registrationFile ?? path.join(os.homedir(), '.dsh', 'chat-registrations.json'),
+    fs,
+  })
+  const unregisters = buildTools(transport, registrations).map((tool) => ctx.tools.register(tool))
 
   let push
   try {
-    push = createPush(ctx, config?.push ?? {}, transport)
+    push = createPush(ctx, config?.push ?? {}, transport, registrations)
   } catch (error) {
     // Мост вспомогательный: его ошибка не должна мешать ни инструментам, ни загрузке DSH.
     console.error('[chat-push] мост не запустился:', error?.stack ?? error)
@@ -282,7 +326,7 @@ function normalizeOptions(raw = {}) {
  * Собрать push-мост для контекста DSH (без запуска: `apply` стартует его в эффекте).
  * `undefined` — мост выключен конфигом.
  */
-export function createPush(ctx, raw, transport) {
+export function createPush(ctx, raw, transport, registrations) {
   const options = normalizeOptions(raw)
   if (!options.enabled) return undefined
   const logger = makeLogger(ctx, options.logFile)
@@ -332,6 +376,10 @@ export function createPush(ctx, raw, transport) {
 
   const resolveSession = async (tag) => {
     const rows = await liveSessions()
+    const registered = await registrations?.sessionForRole(tag, transport.product)
+    if (registered?.sessionId && rows.some((row) => row.id === registered.sessionId)) {
+      return registered.sessionId
+    }
     const chosen = chooseTarget(tag, rows, bindings.get(tag), options)
     if (!chosen) return undefined
     if (chosen.moved) {
@@ -359,7 +407,8 @@ export function createPush(ctx, raw, transport) {
     resolveSession,
     send,
     fetchRecent: async (since, limit) => {
-      const raw = await chatFetch(transport, `/messages/recent?since=${since}&limit=${limit}`, { method: 'GET' })
+      const product = encodeURIComponent(transport.product)
+      const raw = await chatFetch(transport, `/messages/recent?since=${since}&limit=${limit}&product=${product}`, { method: 'GET' })
       const parsed = JSON.parse(raw)
       return Array.isArray(parsed?.messages) ? parsed.messages : []
     },
@@ -373,7 +422,8 @@ export function createPush(ctx, raw, transport) {
     },
     fetchInbox: options.deduplicateWithInbox
       ? async (role) => {
-          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}`, { method: 'GET' });
+          const product = encodeURIComponent(transport.product)
+          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}&product=${product}`, { method: 'GET' });
           const parsed = JSON.parse(raw);
           return parsed?.messages ?? [];
         }

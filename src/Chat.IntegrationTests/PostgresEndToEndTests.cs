@@ -184,7 +184,7 @@ public sealed class PostgresEndToEndTests
             .ToArrayAsync();
         var cursors = await db.LastRead.AsNoTracking()
             .OrderBy(row => row.Id)
-            .Select(row => $"{row.Id}|{row.Role}|{row.LastReadAt}")
+            .Select(row => $"{row.Id}|{row.Product}|{row.Role}|{row.LastReadAt}")
             .ToArrayAsync();
 
         return messages.Concat(inbox).Concat(cursors).ToArray();

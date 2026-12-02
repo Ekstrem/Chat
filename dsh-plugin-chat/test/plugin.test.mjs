@@ -105,7 +105,7 @@ test('плагин объявляет имя и сервисы, регистри
   assert.deepEqual(plugin.inject, ['tools', 'agents', 'workspaceRegistry'])
   assert.deepEqual(
     ctx.tools.registered.map((tool) => tool.name),
-    ['chat_send', 'chat_inbox', 'chat_recent'],
+    ['chat_send', 'chat_inbox', 'chat_recent', 'chat_register'],
   )
   dispose()
   plugin.restore()
@@ -162,6 +162,76 @@ test('chat_recent возвращает последние сообщения ч�
   }
 })
 
+test('MCP read tools передают product по умолчанию и per-call', async () => {
+  const registrationFile = await tmpState()
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/inbox', () => ({ messages: [] })],
+    ['/messages/search', () => []],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    plugin.apply(ctx, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const inbox = ctx.tools.registered.find((tool) => tool.name === 'chat_inbox')
+    const recent = ctx.tools.registered.find((tool) => tool.name === 'chat_recent')
+
+    await inbox.execute({ role: '@BE' })
+    await recent.execute({ limit: 3 })
+    await inbox.execute({ role: '@BE', product: 'XDiary' })
+    await recent.execute({ limit: 4, product: 'XDiary' })
+
+    assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40BE&product=Chat')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=3&product=Chat')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40BE&product=XDiary')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=4&product=XDiary')))
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
+test('chat_register сохраняет биндинги и разрешает product по текущей сессии', async () => {
+  const registrationFile = await tmpState()
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/send', () => ({ success: true, messageId: 'm-1' })],
+    ['/messages/inbox', () => ({ messages: [] })],
+  ])
+  globalThis.fetch = fetchMock
+  const exec = (id) => ({ agent: { session: { id } } })
+
+  try {
+    plugin.apply(ctx, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const register = ctx.tools.registered.find((tool) => tool.name === 'chat_register')
+    await register.execute(
+      { role: '@LM', product: 'XDiary', session: 'XDiary | LoopMaster' },
+      exec('session-xdiary'),
+    )
+    await register.execute(
+      { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster' },
+      exec('session-chat'),
+    )
+    const persisted = JSON.parse(await fs.readFile(registrationFile, 'utf8'))
+    assert.equal(persisted.entries.length, 2)
+
+    // Перезапуск плагина: биндинги прочитаны из файла, одинаковый @LM не смешивает продукты.
+    const restarted = fakeContext()
+    plugin.apply(restarted, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const inbox = restarted.tools.registered.find((tool) => tool.name === 'chat_inbox')
+    const send = restarted.tools.registered.find((tool) => tool.name === 'chat_send')
+    await inbox.execute({ role: '@LM' }, exec('session-xdiary'))
+    await send.execute({ role: '@LM', to: '@BE', text: 'из Chat' }, exec('session-chat'))
+
+    assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40LM&product=XDiary')))
+    assert.ok(calls.some((call) => call.body?.product === 'Chat' && call.body?.text === 'из Chat'))
+    await assert.rejects(() => inbox.execute({ role: '@LM' }), /нескольких продуктах/)
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('push выключен: за сессиями плагин не обращается', async () => {
   const plugin = await loadPlugin()
   const ctx = fakeContext()
@@ -197,6 +267,7 @@ test('push: новое сообщение будит сессию адресат
     provideSessions(ctx)
     await bridge.start()
     assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent') && call.url.includes('product=Chat')))
 
     // Сервисная шина: адресату DO пришло сообщение. Сессия найдена по заголовку,
     // архив и чужой тред не задеты.
@@ -211,6 +282,38 @@ test('push: новое сообщение будит сессию адресат
     assert.ok(followups[0].content[0].text.includes(longText))
     assert.ok(followups[0].content[0].text.includes('messageId m-1'))
     assert.ok(followups[0].content[0].text.includes('от BE'))
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
+test('push использует sessionId из chat_register для role→session', async () => {
+  const stateFile = await tmpState()
+  const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
+  const { RegistrationStore } = await import('../lib/registrations.js')
+  const registrations = new RegistrationStore({ file: registrationFile, fs })
+  await registrations.register({ role: '@DO', product: 'Chat', session: 'custom', sessionId: 'session-do' })
+  const plugin = await loadPlugin()
+  const followups = []
+  const ctx = fakeContext({
+    agents: new Map([['session-do', { followup: (message) => followups.push(message) }]]),
+  })
+  let feed = []
+  const { fetchMock } = fakeFetch([
+    ['/messages/last-timestamp', () => '500'],
+    ['/messages/recent', () => ({ since: 0, messages: feed })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
+    provideSessions(ctx, 'Заголовок без совпадений')
+    feed = [{ messageId: 'm-registered', from: '@BE', to: ['@DO'], text: 'по регистрации', timestamp: 501 }]
+    await bridge.start()
+    bridge.stop()
+
+    assert.equal(followups.length, 1)
+    assert.ok(followups[0].content[0].text.includes('по регистрации'))
   } finally {
     await cleanup(plugin, stateFile)
   }
@@ -281,7 +384,7 @@ test('push: ошибка запуска моста не мешает инстр�
 
   try {
     const dispose = plugin.apply(ctx, { push: { enabled: true } })
-    assert.equal(ctx.tools.registered.length, 3)
+    assert.equal(ctx.tools.registered.length, 4)
     assert.ok(dispose instanceof Function)
     dispose()
   } finally {

@@ -29,15 +29,48 @@ public sealed class ReadInboxHandlerTests
 
         Assert.Equal(xdiaryId, Assert.Single(filtered.Messages).MessageId);
         Assert.Null(filtered.Since);
-        Assert.Equal(0, filtered.ReadUpTo);
-        Assert.False(await db.LastRead.AnyAsync(row => row.Role == role));
+        Assert.Equal(200, filtered.ReadUpTo);
+        Assert.Equal(200, await db.LastRead
+            .Where(row => row.Role == role && row.Product == "XDiary")
+            .Select(row => row.LastReadAt)
+            .SingleAsync());
+        Assert.False(await db.LastRead.AnyAsync(row => row.Role == role && row.Product == "Chat"));
 
         var all = await handler.Handle(new ReadInboxQuery(role), CancellationToken.None);
 
         Assert.Equal(new[] { chatId, xdiaryId }, all.Messages.Select(message => message.MessageId).ToArray());
         Assert.Equal(200, all.ReadUpTo);
-        Assert.Equal(200, await db.LastRead.Where(row => row.Role == role)
+        Assert.Equal(200, await db.LastRead.Where(row => row.Role == role && row.Product == string.Empty)
             .Select(row => row.LastReadAt).SingleAsync());
+    }
+
+    [Fact]
+    public async Task ReadInbox_When_ProductsShareRole_Should_AdvanceCursorsIndependently()
+    {
+        await using var db = CreateDb();
+        const string role = "@BE";
+        var oldChat = Guid.NewGuid();
+        var xdiary = Guid.NewGuid();
+        var newChat = Guid.NewGuid();
+        db.Inbox.AddRange(
+            InboxRow(role, oldChat, "Chat", 100, "старое Chat"),
+            InboxRow(role, xdiary, "XDiary", 200, "XDiary"),
+            InboxRow(role, newChat, "Chat", 300, "новое Chat"));
+        await db.SaveChangesAsync();
+        var handler = CreateHandler(db);
+
+        var firstChat = await handler.Handle(new ReadInboxQuery(role, "Chat"), CancellationToken.None);
+        var firstXdiary = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
+        var secondXdiary = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
+        var secondChat = await handler.Handle(new ReadInboxQuery(role, "Chat"), CancellationToken.None);
+
+        Assert.Equal(new[] { oldChat, newChat }, firstChat.Messages.Select(row => row.MessageId).ToArray());
+        Assert.Equal(xdiary, Assert.Single(firstXdiary.Messages).MessageId);
+        Assert.Empty(secondXdiary.Messages);
+        Assert.Empty(secondChat.Messages);
+        Assert.Equal(300, secondChat.ReadUpTo);
+        Assert.Equal(200, secondXdiary.ReadUpTo);
+        Assert.Equal(2, await db.LastRead.CountAsync(row => row.Role == role));
     }
 
     [Fact]

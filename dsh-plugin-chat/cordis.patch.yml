@@ -18,6 +18,7 @@
         # SSH-туннель (рабочий): http://127.0.0.1:18090
         baseUrl: http://127.0.0.1:18090
         product: Chat
+        registrationFile: 'C:\Users\About\.dsh\chat-registrations.json'
         timeoutMs: 15000
         push:
           # Выключить мост, не убирая плагин из профиля.

@@ -7,14 +7,10 @@ using MediatR;
 
 namespace Chat.Application.Queries;
 
-/// <summary>Запрос ReadInbox: только адресованное роли и новее её курсора (MCP read_inbox).</summary>
+/// <summary>Запрос ReadInbox: только адресованное роли и новее курсора (product, role).</summary>
 public sealed record ReadInboxQuery(string Role, string? Product = null) : IRequest<InboxView>;
 
-/// <summary>
-/// Обработчик ReadInbox: читает только Read Store (MV inbox + last_read).
-/// При возврате сообщений автоматически сдвигает серверный курсор —
-/// push-мост и MCP разделяют один last_read (п.4 требований плагина).
-/// </summary>
+/// <summary>Читает Read Store и продвигает только курсор своего продукта.</summary>
 public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQuery, InboxView>
 {
     private readonly IQueryableReadRepository<IChat, InboxRowReadModel> _inbox;
@@ -33,8 +29,11 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
 
     public async Task<InboxView> Handle(ReadInboxQuery request, CancellationToken cancellationToken)
     {
+        var hasProductFilter = !string.IsNullOrWhiteSpace(request.Product);
+        var productKey = hasProductFilter ? request.Product!.Trim() : string.Empty;
+
         var cursor = _cursors.GetQueryable()
-            .Where(row => row.Role == request.Role)
+            .Where(row => row.Role == request.Role && row.Product == productKey)
             .Select(row => row.LastReadAt)
             .FirstOrDefault();
 
@@ -42,30 +41,23 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .Where(row => (row.Role == request.Role || row.Role == "ALL")
                           && (cursor == null || row.Timestamp > cursor));
 
-        var hasProductFilter = !string.IsNullOrWhiteSpace(request.Product);
         if (hasProductFilter)
         {
-            query = query.Where(row => row.Product == request.Product);
+            query = query.Where(row => row.Product == productKey);
         }
 
-        var rows = query
-            .OrderBy(row => row.Timestamp)
-            .ToList();
+        var rows = query.OrderBy(row => row.Timestamp).ToList();
+        var readUpTo = rows.Count > 0 ? rows.Max(row => row.Timestamp) : cursor ?? 0;
 
-        // Только нефильтрованное чтение подтверждает весь inbox роли. Product-фильтр
-        // не должен скрывать более старые сообщения других проектов общим курсором.
-        var readUpTo = !hasProductFilter && rows.Count > 0
-            ? rows.Max(row => row.Timestamp)
-            : cursor ?? 0;
-
-        if (!hasProductFilter && rows.Count > 0 && readUpTo > (cursor ?? 0))
+        if (rows.Count > 0 && readUpTo > (cursor ?? 0))
         {
             var cursorRow = _cursors.GetQueryable()
-                .FirstOrDefault(row => row.Role == request.Role);
+                .FirstOrDefault(row => row.Role == request.Role && row.Product == productKey);
 
             await _cursorStore.UpsertAsync(new LastReadReadModel
             {
-                Id = cursorRow?.Id ?? DeterministicId.For("last_read", request.Role),
+                Id = cursorRow?.Id ?? DeterministicId.For("last_read", productKey, request.Role),
+                Product = productKey,
                 Role = request.Role,
                 LastReadAt = readUpTo
             }, cancellationToken).ConfigureAwait(false);

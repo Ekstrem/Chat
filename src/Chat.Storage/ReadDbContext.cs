@@ -93,8 +93,10 @@ public sealed class ReadDbContext : DbContext
         {
             entity.ToTable("last_read");
             entity.HasKey(model => model.Id);
+            entity.Property(model => model.Product).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.HasIndex(model => model.Role);
+            entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
         });
     }
 }

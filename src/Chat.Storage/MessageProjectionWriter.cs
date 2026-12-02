@@ -15,7 +15,7 @@ public sealed class MessageProjectionWriter
     private readonly IReadModelStore<IChat, MessageReadModel> _messages;
     private readonly IReadRepository<IChat, InboxRowReadModel> _inboxReader;
     private readonly IReadModelStore<IChat, InboxRowReadModel> _inbox;
-    private readonly IReadRepository<IChat, LastReadReadModel> _cursorReader;
+    private readonly IQueryableReadRepository<IChat, LastReadReadModel> _cursorReader;
     private readonly IReadModelStore<IChat, LastReadReadModel> _cursors;
 
     public MessageProjectionWriter(
@@ -23,7 +23,7 @@ public sealed class MessageProjectionWriter
         IReadModelStore<IChat, MessageReadModel> messages,
         IReadRepository<IChat, InboxRowReadModel> inboxReader,
         IReadModelStore<IChat, InboxRowReadModel> inbox,
-        IReadRepository<IChat, LastReadReadModel> cursorReader,
+        IQueryableReadRepository<IChat, LastReadReadModel> cursorReader,
         IReadModelStore<IChat, LastReadReadModel> cursors)
     {
         _db = db;
@@ -103,9 +103,15 @@ public sealed class MessageProjectionWriter
                 await _inbox.UpsertAsync(inboxRow, cancellationToken).ConfigureAwait(false);
             }
 
-            var cursorId = DeterministicId.For("last_read", receipt.Addressee);
-            var cursor = await _cursorReader.GetByIdAsync(cursorId, cancellationToken).ConfigureAwait(false)
-                         ?? new LastReadReadModel { Id = cursorId, Role = receipt.Addressee };
+            var cursor = await _cursorReader.GetQueryable()
+                .FirstOrDefaultAsync(item => item.Role == receipt.Addressee && item.Product == row.Product, cancellationToken)
+                .ConfigureAwait(false)
+                         ?? new LastReadReadModel
+                         {
+                             Id = DeterministicId.For("last_read", row.Product, receipt.Addressee),
+                             Product = row.Product,
+                             Role = receipt.Addressee
+                         };
             if (cursor.LastReadAt is null || cursor.LastReadAt < receipt.Moment)
             {
                 cursor.LastReadAt = receipt.Moment;
