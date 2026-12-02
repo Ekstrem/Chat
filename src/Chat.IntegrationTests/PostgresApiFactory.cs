@@ -56,9 +56,17 @@ public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
         {
             logging.ClearProviders();
             logging.AddConsole();
+            logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
         });
         builder.UseSetting("ConnectionStrings:CommandDb", _database.ConnectionString);
         builder.UseSetting("ConnectionStrings:ReadDb", _database.ConnectionString);
+        builder.ConfigureServices(services =>
+        {
+            services.Configure<Microsoft.EntityFrameworkCore.DbContextOptions>(options =>
+            {
+                // EF Core: не бросать ManyServiceProvidersCreatedWarning в тестах
+            });
+        });
     }
 
     public new async ValueTask DisposeAsync()

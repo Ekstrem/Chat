@@ -1,0 +1,94 @@
+using Chat.Application.Queries;
+using Chat.Domain;
+using Chat.InternalContracts;
+using DigiTFactory.Libraries.ReadRepository.Postgres;
+using DigiTFactory.Libraries.SeedWorks.Events;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
+using Xunit;
+
+namespace Chat.IntegrationTests;
+
+/// <summary>QG-706: ScanSecrets — пост-скан ленты с маскированием значений.</summary>
+public sealed class ScanSecretsTests
+{
+    [Fact]
+    public async Task ScanSecrets_When_SecretPresent_Should_ReportWithMask()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "мой токен ghp_abc123def456ghi789jkl012mno345pqr678stu", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Equal(1, report.ScannedCount);
+        Assert.False(report.Incomplete);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal(messageId, finding.MessageId);
+        Assert.Equal("format.ghp", finding.PatternId);
+        Assert.Equal("high", finding.Severity);
+        Assert.Contains("••••", finding.Excerpt);
+        Assert.DoesNotContain("ghp_abc123", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_KeywordSecret_Should_ReportMedium()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "используй password=mySecret123 для входа", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var finding = Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+        Assert.Equal("medium", finding.Severity);
+        Assert.DoesNotContain("mySecret123", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_CleanText_Should_ReturnEmpty()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var result = PostgresHarness.EmptyAggregate(Guid.NewGuid()).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "обычное сообщение без секретов", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Empty(report.Findings);
+        Assert.Equal(1, report.ScannedCount);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_LimitExceeded_Should_SetIncomplete()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        for (var i = 0; i < 5; i++)
+        {
+            var result = PostgresHarness.EmptyAggregate(Guid.NewGuid()).SendMessage(
+                CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000 + i),
+                "Chat", "@BE", "@DO", $"msg-{i}", null, null, null);
+            await harness.Handler.ProjectAsync(result.Event);
+        }
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(Limit: 3), CancellationToken.None);
+
+        Assert.True(report.Incomplete);
+        Assert.Equal(3, report.ScannedCount);
+    }
+}

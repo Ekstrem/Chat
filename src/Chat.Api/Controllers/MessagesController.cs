@@ -120,6 +120,16 @@ public sealed class MessagesController : ControllerBase
     public async Task<ActionResult<long>> LastTimestamp(CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new LastTimestampQuery(), cancellationToken).ConfigureAwait(false));
 
+    /// <summary>Messages.ScanSecrets — пост-скан секретов в ленте.</summary>
+    [HttpGet("scan-secrets")]
+    public async Task<ActionResult<SecretScanReport>> ScanSecrets(
+        [FromQuery] string? product = null,
+        [FromQuery] long? since = null,
+        [FromQuery] string? role = null,
+        [FromQuery] int limit = 1000,
+        CancellationToken cancellationToken = default)
+        => Ok(await _mediator.Send(new ScanSecretsQuery(product, since, role, limit), cancellationToken).ConfigureAwait(false));
+
     private ActionResult<ChatOperationResult> ToActionResult(ChatOperationResult result)
     {
         if (result.Success)

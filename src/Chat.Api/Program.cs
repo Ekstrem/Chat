@@ -75,14 +75,18 @@ builder.Services.RemoveAll<DbContextOptions<EventStoreDbContext>>();
 builder.Services.AddDbContext<EventStoreDbContext>(options =>
     options.UseNpgsql(commandDataSource, npgsql => npgsql
         .MigrationsAssembly("Chat.Storage")
-        .EnableRetryOnFailure()));
+        .EnableRetryOnFailure())
+    .ConfigureWarnings(warnings => warnings.Ignore(
+        Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 
 builder.Services.RemoveAll<ReadDbContext>();
 builder.Services.RemoveAll<DbContextOptions<ReadDbContext>>();
 builder.Services.AddDbContext<ReadDbContext>(options =>
     options.UseNpgsql(readDataSource, npgsql => npgsql
         .MigrationsAssembly("Chat.Storage")
-        .EnableRetryOnFailure()));
+        .EnableRetryOnFailure())
+    .ConfigureWarnings(warnings => warnings.Ignore(
+        Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 
 // Durable-запись и проекции — независимые подписчики шины.
 builder.Services.AddSingleton<MessageEventStoreHandler>();

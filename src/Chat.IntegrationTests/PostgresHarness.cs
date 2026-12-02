@@ -41,7 +41,10 @@ public sealed class PostgresHarness : IAsyncDisposable
         {
             var services = new ServiceCollection();
             services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
-            services.AddDbContext<ReadDbContext>(options => options.UseNpgsql(dataSource));
+            services.AddDbContext<ReadDbContext>(options => options
+                .UseNpgsql(dataSource)
+                .ConfigureWarnings(warnings => warnings.Ignore(
+                    Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 
             services.AddScoped<IReadModelStore<IChat, MessageReadModel>>(provider =>
                 new PostgresReadModelStore<IChat, MessageReadModel>(provider.GetRequiredService<ReadDbContext>()));
