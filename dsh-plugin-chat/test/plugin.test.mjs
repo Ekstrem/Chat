@@ -162,6 +162,35 @@ test('chat_recent возвращает последние сообщения ч�
   }
 })
 
+test('chat_send retry после EPERM переиспользует тот же CorrelationToken', async () => {
+  const registrationFile = await tmpState()
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body)
+    calls.push({ url, body })
+    if (calls.length === 1) {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'EPERM' } })
+    }
+    return new Response(JSON.stringify({ success: true, messageId: 'm-committed' }), { status: 200 })
+  }
+
+  try {
+    plugin.apply(ctx, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const send = ctx.tools.registered.find((tool) => tool.name === 'chat_send')
+    const result = await send.execute({ role: '@BE', to: '@DO', text: 'retry once', product: 'Chat' })
+
+    assert.equal(result.sent, true)
+    assert.equal(result.messageId, 'm-committed')
+    assert.equal(calls.length, 2)
+    assert.ok(calls[0].body.correlationToken)
+    assert.equal(calls[0].body.correlationToken, calls[1].body.correlationToken)
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()

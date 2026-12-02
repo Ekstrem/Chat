@@ -55,6 +55,23 @@ async function chatFetch(config, path, init) {
   return body
 }
 
+async function chatFetchWithRetry(config, path, init, attempts = 3) {
+  let lastError
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await chatFetch(config, path, init)
+    } catch (error) {
+      lastError = error
+      const code = error?.cause?.code ?? error?.code
+      const retryable = error instanceof TypeError || error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        || ['EPERM', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN'].includes(code)
+      if (!retryable || attempt === attempts - 1) throw error
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)))
+    }
+  }
+  throw lastError
+}
+
 function parseMessages(raw, maxItems = 20) {
   let parsed
   try {
@@ -133,10 +150,10 @@ function buildTools(config, registrations) {
       },
       async execute(args, exec) {
         const product = requiredProduct(args)
-        const raw = await chatFetch(config, '/messages/send', {
-          method: 'POST',
-          body: JSON.stringify({ correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text }),
+        const body = JSON.stringify({
+          correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text,
         })
+        const raw = await chatFetchWithRetry(config, '/messages/send', { method: 'POST', body })
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
           await registrations.recordSent(exec?.agent?.session?.id, parsed.messageId)
