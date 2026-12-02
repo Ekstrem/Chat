@@ -43,14 +43,13 @@ public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMe
             return ChatOperationResult.Ok(existing.Id);
         }
 
-        var command = CommandToAggregate.Commit(request.CorrelationToken, "SendMessage", request.Role);
-        // Analyzers.Application 0.2.0 (QG-210) не распознаёт WithCompletion в конструкторе;
-        // composition root регистрирует один AggregateProvider под обоими интерфейсами.
         var provider = _provider as IAggregateProviderWithCompletion<IChat, IChatAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
             .GetAggregateWithCompletionAsync(Guid.NewGuid(), cancellationToken)
             .ConfigureAwait(false);
+        var (command, versionWarning) = CommandVersion.Resolve(
+            aggregate.Version, request.CorrelationToken, "SendMessage", request.Role);
 
         var result = aggregate.SendMessage(
             command,
@@ -79,7 +78,8 @@ public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMe
         }
 
         return result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings
-            ? ChatOperationResult.Ok(result.Event.Id, result.Reason)
+            ? ChatOperationResult.Ok(result.Event.Id,
+                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning))
             : ChatOperationResult.Fail(result.Reason);
     }
 }

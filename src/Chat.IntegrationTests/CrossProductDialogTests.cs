@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Chat.IntegrationTests;
 
-/// <summary>P1-2: полный cross-product диалог и replyTo-цепочка.</summary>
+/// <summary>eventstorming/07-migration-file-to-chat.md S5: полный cross-product диалог и replyTo-цепочка.</summary>
 public sealed class CrossProductDialogTests
 {
     [Fact]

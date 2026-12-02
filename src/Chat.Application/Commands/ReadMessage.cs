@@ -44,14 +44,13 @@ public sealed class ReadMessageHandler : ICommandHandler, IRequestHandler<ReadMe
             return ChatOperationResult.NotFound($"messageId: сообщение {request.MessageId} не найдено");
         }
 
-        var command = CommandToAggregate.Commit(request.CorrelationToken, "ReadMessage", request.Addressee);
-        // Analyzers.Application 0.2.0 (QG-210) не распознаёт WithCompletion в конструкторе;
-        // composition root регистрирует один AggregateProvider под обоими интерфейсами.
         var provider = _provider as IAggregateProviderWithCompletion<IChat, IChatAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
             .GetAggregateWithCompletionAsync(request.MessageId, cancellationToken)
             .ConfigureAwait(false);
+        var (command, versionWarning) = CommandVersion.Resolve(
+            aggregate.Version, request.CorrelationToken, "ReadMessage", request.Addressee);
 
         var result = aggregate.ReadMessage(command, request.Addressee);
         try
@@ -72,7 +71,8 @@ public sealed class ReadMessageHandler : ICommandHandler, IRequestHandler<ReadMe
         }
 
         return result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings
-            ? ChatOperationResult.Ok(request.MessageId, result.Reason)
+            ? ChatOperationResult.Ok(request.MessageId,
+                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning))
             : ChatOperationResult.Fail(result.Reason);
     }
 }

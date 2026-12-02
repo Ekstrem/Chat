@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Chat.IntegrationTests;
 
-/// <summary>Идемпотентность и уникальный индекс на реальном PostgreSQL.</summary>
+/// <summary>eventstorming/06-scenarios.md S7/Q5: идемпотентный повтор по CorrelationToken на реальном PostgreSQL.</summary>
 public sealed class CommandIdempotencyPostgresTests
 {
     [Fact]

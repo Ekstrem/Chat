@@ -6,6 +6,7 @@ namespace Chat.Domain.Tests;
 
 /// <summary>
 /// Инвариант 4 AC: текст не содержит секретов.
+/// eventstorming/06-scenarios.md S5 «защита».
 /// Детектируются GitHub-токены, SSH-ключи, AWS-ключи, JWT.
 /// Ключевые слова «token=», «password=» не детектируются.
 /// </summary>

@@ -220,6 +220,15 @@ test('chat_register сохраняет биндинги; product обязате�
     const persisted = JSON.parse(await fs.readFile(registrationFile, 'utf8'))
     assert.equal(persisted.entries.length, 2)
 
+    // S6 interim: перерегистрация той же сессии обновляет binding без дубля.
+    await register.execute(
+      { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster v2' },
+      exec('session-chat'),
+    )
+    const updated = JSON.parse(await fs.readFile(registrationFile, 'utf8'))
+    assert.equal(updated.entries.length, 2)
+    assert.equal(updated.entries.find((entry) => entry.sessionId === 'session-chat').session, 'Chat | LoopMaster v2')
+
     // Перезапуск плагина: биндинги прочитаны из файла, одинаковый @LM не смешивает продукты.
     const restarted = fakeContext()
     plugin.apply(restarted, { product: 'Chat', registrationFile, push: { enabled: false } })

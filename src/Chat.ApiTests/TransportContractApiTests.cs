@@ -44,6 +44,7 @@ public sealed class TransportContractApiTests : IClassFixture<ChatApiFactory>
     }
 
     [Fact]
+    // 07-S4 «крах пилота»: зомби-курсор без product запрещён.
     public async Task Inbox_When_ProductMissing_Should_Return400()
     {
         using var client = _factory.CreateClient();
