@@ -275,7 +275,7 @@ test('push: новое сообщение будит сессию адресат
 
     // Сервисная шина: адресату DO пришло сообщение. Сессия найдена по заголовку,
     // архив и чужой тред не задеты.
-    feed = [{ messageId: 'm-1', from: '@BE', to: ['@DO'], text: longText, timestamp: 501 }]
+    feed = [{ messageId: 'm-1', from: '@BE', to: ['@DO'], text: longText, timestamp: 501, product: 'Chat' }]
     await bridge.poll()
     bridge.stop()
 
@@ -286,6 +286,7 @@ test('push: новое сообщение будит сессию адресат
     assert.ok(followups[0].content[0].text.includes(longText))
     assert.ok(followups[0].content[0].text.includes('messageId m-1'))
     assert.ok(followups[0].content[0].text.includes('от BE'))
+    assert.ok(followups[0].content[0].text.includes('product=Chat'))
   } finally {
     await cleanup(plugin, stateFile)
   }
@@ -345,13 +346,14 @@ test('push fanout: одинаковый тег доставляется во в�
     const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
     provideSessions(ctx)
     await bridge.start()
-    feed = [{ messageId: 'm-fanout', from: '@LM', to: ['@LM'], text: 'обеим LM', timestamp: 501 }]
+    feed = [{ messageId: 'm-fanout', from: '@LM', to: ['@LM'], text: 'обеим LM', timestamp: 501, product: 'Chat' }]
     await bridge.poll()
     await bridge.poll()
     bridge.stop()
 
     assert.deepEqual(calls.map((call) => call.id).sort(), ['other', 'session-do'])
     assert.ok(calls.every((call) => call.message.content[0].text.includes('обеим LM')))
+    assert.ok(calls.every((call) => call.message.content[0].text.includes('product=Chat')))
   } finally {
     await cleanup(plugin, stateFile)
   }

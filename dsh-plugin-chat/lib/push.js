@@ -116,6 +116,7 @@ export class ChatPush {
               key: String(row.messageId),
               target,
               from: tagOf(row.from),
+              product: String(row.product ?? ''),
               text: String(row.text ?? ''),
               ts: Number(row.timestamp) || 0,
               firstAt: this.now(),
@@ -412,6 +413,8 @@ export class ChatPush {
   /** Текст, который увидит адресат. В pointer-режиме — только факт, не текст. */
   buildText(target, items) {
     const code = roleOfTarget(target);
+    const products = [...new Set(items.map((item) => item.product).filter(Boolean))];
+    const product = products.length > 0 ? products.join('/') : 'не указан';
     const last = items[items.length - 1];
     const ts = new Date(last.ts || 0).toISOString().replace('T', ' ').slice(0, 16);
 
@@ -426,6 +429,7 @@ export class ChatPush {
         count: items.length,
         ts,
         messageId: items.length === 1 ? last.key : '',
+        product,
       });
     }
 
@@ -433,12 +437,12 @@ export class ChatPush {
     if (items.length === 1) {
       const [item] = items;
       return render(this.options.messageTemplate, {
-        from: item.from, to: code, text: item.text, ts, messageId: item.key,
+        from: item.from, to: code, text: item.text, ts, messageId: item.key, product,
       });
     }
     const authors = [...new Set(items.map((item) => item.from).filter(Boolean))];
     const fromLabel = authors.length <= 3 ? authors.join(', ') : `${authors.slice(0, 3).join(', ')} +ещё ${authors.length - 3}`;
-    const header = render(this.options.batchHeader, { count: items.length, from: fromLabel, to: code });
+    const header = render(this.options.batchHeader, { count: items.length, from: fromLabel, to: code, product });
     const lines = items.map(
       (item) => `- [${new Date(item.ts || 0).toISOString()}] ${item.from}: ${item.text} (messageId ${item.key})`,
     );

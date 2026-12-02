@@ -299,17 +299,17 @@ function normalizeOptions(raw = {}) {
     limit: Math.round(num(raw.limit, 100, 1)),
     broadcast: raw.broadcast === true,
     messageTemplate: String(
-      raw.messageTemplate ?? 'сообщение от {from} в чате петли (messageId {messageId}): «{text}»',
+      raw.messageTemplate ?? 'сообщение от {from} (product={product}) в чате петли (messageId {messageId}): «{text}»',
     ),
     notifyStyle: raw.notifyStyle === 'pointer' ? 'pointer' : 'copy',
     pointerTemplate: String(
-      raw.pointerTemplate ?? 'в чате есть сообщение от {from} ({ts}, messageId {messageId}) — прочитай в инбоксе',
+      raw.pointerTemplate ?? 'в чате есть сообщение от {from} ({ts}, product={product}) — прочитай в инбоксе',
     ),
     pointerBatchTemplate: String(
-      raw.pointerBatchTemplate ?? 'в чате {count} сообщений от {from} (последнее {ts}) — прочитай в инбоксе',
+      raw.pointerBatchTemplate ?? 'в чате {count} сообщений от {from} ({product}, последнее {ts}) — прочитай в инбоксе',
     ),
     deduplicateWithInbox: raw.deduplicateWithInbox !== false,
-    batchHeader: String(raw.batchHeader ?? 'сообщения из чата петли ({count}, авторы: {from}):'),
+    batchHeader: String(raw.batchHeader ?? 'сообщения из чата петли ({product}, {count}, авторы: {from}):'),
     batchWindowMs: num(raw.batchWindowMs, 8000),
     maxHops: num(raw.maxHops, 4, 1),
     hopWindowMs: num(raw.hopWindowMs, 1800000, 1),

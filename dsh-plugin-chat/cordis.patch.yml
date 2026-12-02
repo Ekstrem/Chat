@@ -52,16 +52,16 @@
           # `ALL` рассылать всем ролям, кроме автора.
           broadcast: false
           # Текст, который получает адресат: {from} {to} {text} {messageId} {ts}.
-          messageTemplate: 'сообщение от {from} в чате петли (messageId {messageId}): «{text}»'
+          messageTemplate: 'сообщение от {from} (product={product}) в чате петли (messageId {messageId}): «{text}»'
           # pointer — только факт (экономит токены): «в чате сообщение от X — прочитай в инбоксе».
           # copy (по умолчанию) — полный текст сообщения.
           notifyStyle: pointer
-          pointerTemplate: 'в чате есть сообщение от {from} ({ts}) — прочитай в инбоксе'
-          pointerBatchTemplate: 'в чате {count} сообщений от {from} (последнее {ts}) — прочитай в инбоксе'
+          pointerTemplate: 'в чате есть сообщение от {from} ({ts}, product={product}) — прочитай в инбоксе'
+          pointerBatchTemplate: 'в чате {count} сообщений от {from} ({product}, последнее {ts}) — прочитай в инбоксе'
           # Сверять курсор с серверным inbox перед push-доставкой.
           # Если роль уже прочитала сообщения через MCP — не доставлять повторно.
           deduplicateWithInbox: false
-          batchHeader: 'сообщения из чата петли ({count}, авторы: {from}):'
+          batchHeader: 'сообщения из чата петли ({product}, {count}, авторы: {from}):'
 
           # ---------------- тормоза против пинг-понга ----------------
           # Дебаунс: пачка для адресата ждёт «успокоения» столько мс (0 — сразу).
