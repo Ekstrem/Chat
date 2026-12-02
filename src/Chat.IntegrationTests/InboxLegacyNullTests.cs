@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using Chat.Application.Queries;
+using Chat.Domain;
+using Chat.InternalContracts;
 using Chat.InternalContracts.Views;
 using Chat.Storage;
+using DigiTFactory.Libraries.ReadRepository.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -28,20 +32,17 @@ public sealed class InboxLegacyNullTests
             VALUES
                 ({Guid.NewGuid()}, NULL, {"@BE"}, {messageId}, {"@LM"}, {"legacy-null-product"}, {timestamp});");
 
-        using var client = factory.CreateClient();
-        var response = await client.GetAsync("/messages/inbox?role=%40BE&product=Chat");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var view = await response.Content.ReadFromJsonAsync<InboxView>();
-        var item = Assert.Single(view!.Messages);
+        var handler = new ReadInboxHandler(
+            new PostgresReadRepository<IChat, InboxRowReadModel>(db),
+            new PostgresReadRepository<IChat, LastReadReadModel>(db),
+            new PostgresReadModelStore<IChat, LastReadReadModel>(db));
+        var view = await handler.Handle(new ReadInboxQuery("@BE"), CancellationToken.None);
+        var item = Assert.Single(view.Messages);
         Assert.Equal(messageId, item.MessageId);
         Assert.Equal(string.Empty, item.Product);
 
-        var filtered = await client.GetFromJsonAsync<InboxView>(
-            "/messages/inbox?role=%40BE&product=XDiary");
-        var legacy = Assert.Single(filtered!.Messages);
-        Assert.Equal(messageId, legacy.MessageId);
-        Assert.Equal(string.Empty, legacy.Product);
+        var filtered = await handler.Handle(new ReadInboxQuery("@BE", "Chat"), CancellationToken.None);
+        Assert.Empty(filtered.Messages);
     }
 
     [Fact]

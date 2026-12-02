@@ -25,13 +25,13 @@ public sealed class ScenarioS1Tests
         var read = await client.PostAsJsonAsync($"/messages/{messageId}/read", new
         {
             correlationToken = Guid.NewGuid(),
-            addressee = "@LM"
+            addressee = "@LM@XDiary"
         });
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
 
         var view = await WaitForProjectionAsync(client, marker, view => view.ReadReceipts.Count > 0);
         var receipt = Assert.Single(view.ReadReceipts);
-        Assert.Equal("@LM", receipt.Addressee);
+        Assert.Equal("@LM", receipt.Role);
         Assert.True(receipt.Moment > 0);
 
         var second = await client.GetFromJsonAsync<InboxView>(
@@ -46,7 +46,7 @@ public sealed class ScenarioS1Tests
             correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
-            to = "@LM",
+            to = "@LM@XDiary",
             text
         });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

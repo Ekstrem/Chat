@@ -24,10 +24,10 @@ public sealed class JsonbRegressionTests
         await harness.Handler.ProjectAsync(result.Event);
 
         var found = await harness.ReadDb.Messages
-            .Where(row => row.Id == messageId && row.To.Contains("@DO"))
-            .SingleOrDefaultAsync();
+            .SingleOrDefaultAsync(row => row.Id == messageId);
 
         Assert.NotNull(found);
+        Assert.Contains(found.To, item => item.Role == "@DO");
     }
 
     [Fact]
@@ -44,10 +44,10 @@ public sealed class JsonbRegressionTests
         await harness.Handler.ProjectAsync(result.Event);
 
         var found = await harness.ReadDb.Messages
-            .Where(row => row.Id == messageId && row.To.Contains("@TE"))
-            .SingleOrDefaultAsync();
+            .SingleOrDefaultAsync(row => row.Id == messageId);
 
         Assert.NotNull(found);
+        Assert.Contains(found.To, item => item.Role == "@TE");
     }
 
     [Fact]

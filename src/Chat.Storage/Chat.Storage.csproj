@@ -14,10 +14,10 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
-    <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.9.5" />
+    <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
     <PackageReference Include="DigiTFactory.Libraries.CommandRepository.Postgres" Version="0.4.0" />
     <PackageReference Include="DigiTFactory.Libraries.ReadRepository.Postgres" Version="0.2.2" />
-    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Storage" Version="0.2.0" PrivateAssets="all" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Storage" Version="0.2.1" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

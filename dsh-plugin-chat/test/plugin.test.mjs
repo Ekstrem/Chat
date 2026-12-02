@@ -355,7 +355,7 @@ test('push: новое сообщение будит сессию адресат
     provideSessions(ctx)
     await bridge.start()
     assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
-    assert.ok(calls.some((call) => call.url.includes('/messages/recent') && call.url.includes('product=Chat')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent') && !call.url.includes('product=')))
 
     // Сервисная шина: адресату DO пришло сообщение. Сессия найдена по заголовку,
     // архив и чужой тред не задеты.

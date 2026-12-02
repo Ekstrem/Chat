@@ -110,7 +110,7 @@ export class ChatPush {
 
     for (const row of rows) {
       stats.fresh += 1;
-      for (const role of this.targetsFor(row.to, row.from)) {
+      for (const role of this.targetsFor(row.to, row.from, row.product)) {
         for (const target of await this.expandTarget(role, row)) {
           if (await this.suppressDelivery(target, row)) continue;
           if (
@@ -206,25 +206,43 @@ export class ChatPush {
     }
   }
 
-  /** Кому адресовано сообщение. Каждый тег `to` — отдельный адресат. */
-  targetsFor(to, from) {
+  /** Адресаты (product, role); legacy строки раскрываются в product сообщения. */
+  targetsFor(to, from, sourceProduct = '') {
     const list = Array.isArray(to) ? to : [to];
     const sender = tagOf(from);
     const targets = new Set();
     for (const raw of list) {
-      const tag = tagOf(raw);
+      let role;
+      let product;
+      if (raw && typeof raw === 'object') {
+        role = String(raw.role ?? '');
+        product = String(raw.product ?? sourceProduct);
+      } else {
+        const value = String(raw ?? '');
+        const separator = value.lastIndexOf('@');
+        if (value.startsWith('@') && separator > 0) {
+          role = value.slice(0, separator);
+          product = value.slice(separator + 1);
+        } else if (value.toUpperCase().startsWith('ALL@')) {
+          role = 'ALL';
+          product = value.slice(4);
+        } else {
+          role = value;
+          product = String(sourceProduct ?? '');
+        }
+      }
+      const tag = tagOf(role);
+      const targetProduct = product || 'Chat'; // исторические строки до product = Chat
       if (!tag) continue;
       if (tag === 'ALL') {
         if (!this.options.broadcast) continue;
-        for (const role of Object.keys(this.options.roles ?? {})) {
-          if (role !== sender) targets.add(role);
+        for (const candidate of Object.keys(this.options.roles ?? {})) {
+          if (candidate !== sender) targets.add(`@${candidate}@${targetProduct}`);
         }
         continue;
       }
-      // Одинаковый тег может означать разные сессии/проекты (@LM XDiary → @LM Chat).
-      // Такие сообщения доставляем: адресат определяется регистрацией и заголовком сессии.
       if (!this.options.roles?.[tag]) continue;
-      targets.add(tag);
+      targets.add(`@${tag}@${targetProduct}`);
     }
     return [...targets];
   }
@@ -306,7 +324,7 @@ export class ChatPush {
    */
   overLimit(items, target, now) {
     const coordinator = tagOf(this.options.escalateTo);
-    if (!coordinator || target === coordinator) return undefined;
+    if (!coordinator || roleOfTarget(target) === coordinator) return undefined;
     const hopSince = now - this.options.hopWindowMs;
     for (const item of items) {
       if (item.from === coordinator) continue;
@@ -335,7 +353,7 @@ export class ChatPush {
 
     if (!this.options.dryRun) {
       try {
-        await this.escalate(text, coordinator);
+        await this.escalate(text, coordinator, items[items.length - 1]?.product);
       } catch (error) {
         this.logger.error?.('[chat-push] эскалация не отправлена', String(error?.message ?? error));
         return false;
@@ -375,7 +393,8 @@ export class ChatPush {
 
     // Двойная модель: перед доставкой проверяем, не прочитала ли роль через MCP.
     if (this.options.deduplicateWithInbox && typeof this.fetchInbox === 'function') {
-      const alreadyRead = await this.wasReadViaInbox(roleOfTarget(target), items);
+      const alreadyRead = await this.wasReadViaInbox(
+        roleOfTarget(target), productOfTarget(target), items);
       if (alreadyRead) {
         this.closeItems(items);
         this.logger.info?.(`[chat-push] → ${target}: роль уже прочитала через MCP, доставка пропущена`);
@@ -456,9 +475,9 @@ export class ChatPush {
   }
 
   /** Проверка: прочитала ли роль эти сообщения через MCP-инбокс. */
-  async wasReadViaInbox(role, items) {
+  async wasReadViaInbox(role, product, items) {
     try {
-      const inbox = await this.fetchInbox(role);
+      const inbox = await this.fetchInbox(role, product);
       if (!inbox || !Array.isArray(inbox) || inbox.length === 0) {
         return true; // инбокс пуст — роль всё прочитала
       }
@@ -486,9 +505,21 @@ export class ChatPush {
   }
 }
 
-/** Роль цели без суффикса конкретной сессии (`LM#session-id` → `LM`). */
-function roleOfTarget(target) {
-  return String(target).split('#')[0].toUpperCase();
+/** Роль цели без product и session suffix (`@LM@Chat#id` → `LM`). */
+export function roleOfTarget(target) {
+  const base = String(target).split('#')[0];
+  if (base.toUpperCase().startsWith('ALL@')) return 'ALL';
+  const separator = base.lastIndexOf('@');
+  if (base.startsWith('@') && separator > 0) return base.slice(1, separator).toUpperCase();
+  return tagOf(base);
+}
+
+/** Product адресата из target (`@LM@Chat#id` → `Chat`). */
+export function productOfTarget(target) {
+  const base = String(target).split('#')[0];
+  if (base.toUpperCase().startsWith('ALL@')) return base.slice(4);
+  const separator = base.lastIndexOf('@');
+  return base.startsWith('@') && separator > 0 ? base.slice(separator + 1) : '';
 }
 
 /** Человекочитаемое имя роли для лога. */

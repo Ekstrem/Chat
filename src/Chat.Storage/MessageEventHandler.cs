@@ -107,14 +107,17 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             : null;
         var reply = values.TryGetValue("Reply", out var replyValue) ? replyValue as MessageReply : null;
         var now = DateTimeOffset.UtcNow.ToString("o");
+        var product = root?.Product ?? existing?.Product ?? string.Empty;
+        var targets = addressee is null ? null : MessageAddressee.Materialize(addressee, product);
 
         return new MessageReadModel
         {
             Id = domainEvent.Id,
-            Product = root?.Product ?? existing?.Product ?? string.Empty,
+            Product = product,
             Role = root?.Role ?? existing?.Role ?? string.Empty,
             Timestamp = root?.Timestamp ?? existing?.Timestamp ?? domainEvent.Command.Version,
-            To = addressee?.To.ToList() ?? existing?.To ?? new List<string>(),
+            To = targets?.Select(item => new AddresseeView { Product = item.Product, Role = item.Role }).ToList()
+                 ?? existing?.To ?? new List<AddresseeView>(),
             Text = text?.Value ?? existing?.Text ?? string.Empty,
             Attachments = attachments?.Items.ToList() ?? existing?.Attachments ?? new List<Guid>(),
             ReplyTo = reply?.To ?? existing?.ReplyTo,
@@ -123,10 +126,15 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
                 : new Dictionary<string, string>(extended.Items),
             ReadReceipts = receipts is null
                 ? existing?.ReadReceipts ?? new List<ReadReceiptView>()
-                : receipts.Select(receipt => new ReadReceiptView
+                : receipts.Select(receipt =>
                 {
-                    Addressee = receipt.Addressee,
-                    Moment = receipt.Moment
+                    var identity = MessageReadReceipt.Identity(receipt, product);
+                    return new ReadReceiptView
+                    {
+                        Product = identity.Product,
+                        Role = identity.Role,
+                        Moment = receipt.Moment
+                    };
                 }).ToList(),
             Version = domainEvent.Command.Version,
             CreatedAt = existing?.CreatedAt ?? now,

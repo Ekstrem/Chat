@@ -233,7 +233,7 @@ public sealed class SecretFinding
     public long Timestamp { get; set; }
     public string Product { get; set; } = string.Empty;
     public string From { get; set; } = string.Empty;
-    public List<string> To { get; set; } = new();
+    public List<AddresseeView> To { get; set; } = new();
     public string PatternId { get; set; } = string.Empty;
     public string Severity { get; set; } = string.Empty;
     public string Excerpt { get; set; } = string.Empty;

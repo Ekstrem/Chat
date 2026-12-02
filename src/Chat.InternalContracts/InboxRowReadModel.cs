@@ -5,7 +5,7 @@ namespace Chat.InternalContracts;
 
 /// <summary>
 /// Проекция inbox (MV <c>inbox</c>): по строке на пару (адресат, сообщение).
-/// Идентификатор детерминирован парой роль+сообщение, чтобы upsert был идемпотентным.
+/// Идентификатор детерминирован product+ролью+сообщением, чтобы upsert был идемпотентным.
 /// </summary>
 public sealed class InboxRowReadModel : IReadModel<IChat>
 {
@@ -15,8 +15,11 @@ public sealed class InboxRowReadModel : IReadModel<IChat>
     /// <summary>Роль-адресат.</summary>
     public string Role { get; set; } = string.Empty;
 
-    /// <summary>Проект отправителя; null допустим только для исторических строк ранних версий.</summary>
+    /// <summary>Проект получателя; null допустим только для исторических строк ранних версий.</summary>
     public string? Product { get; set; } = string.Empty;
+
+    /// <summary>Штамп проекта отправителя для InboxView.</summary>
+    public string? SourceProduct { get; set; }
 
     /// <summary>Идентификатор сообщения.</summary>
     public Guid MessageId { get; set; }

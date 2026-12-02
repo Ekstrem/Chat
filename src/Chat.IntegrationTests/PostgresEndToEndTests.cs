@@ -28,7 +28,7 @@ public sealed class PostgresEndToEndTests
         var messageId = await SendAsync(client, marker);
         var sent = await WaitForMessageAsync(client, messageId, marker, _ => true);
         Assert.Equal("Chat", sent.Product);
-        Assert.Equal(new[] { "@DO" }, sent.To);
+        Assert.Equal(new[] { "@DO" }, sent.To.Select(item => item.Role).ToArray());
 
         var searchByTo = await client.GetAsync(
             $"/messages/search?to={Uri.EscapeDataString("@DO")}&text={Uri.EscapeDataString(marker)}&limit=10");
@@ -66,11 +66,11 @@ public sealed class PostgresEndToEndTests
         });
         Assert.Equal(HttpStatusCode.OK, readResponse.StatusCode);
         var completed = await WaitForMessageAsync(client, messageId, marker,
-            view => view.ReadReceipts.Any(receipt => receipt.Addressee == "@DO"));
+            view => view.ReadReceipts.Any(receipt => receipt.Role == "@DO"));
 
         Assert.Contains(attachmentId, completed.Attachments);
         var receipt = Assert.Single(completed.ReadReceipts);
-        Assert.Equal("@DO", receipt.Addressee);
+        Assert.Equal("@DO", receipt.Role);
 
         using var scope = factory.Services.CreateScope();
         var eventStore = scope.ServiceProvider.GetRequiredService<EventStoreDbContext>();
@@ -173,14 +173,14 @@ public sealed class PostgresEndToEndTests
         var messageRows = await db.Messages.AsNoTracking().OrderBy(row => row.Id).ToListAsync();
         var messages = messageRows.Select(row =>
                 $"{row.Id}|{row.Version}|{row.Product}|{row.Role}|{row.Text}|" +
-                $"{string.Join(',', row.To.OrderBy(value => value))}|" +
+                $"{string.Join(',', row.To.Select(item => $"{item.Product}|{item.Role}").OrderBy(value => value))}|" +
                 $"{string.Join(',', row.Attachments.OrderBy(value => value))}|" +
                 $"{row.ReplyTo}|{string.Join(',', row.ExtendedFields.OrderBy(pair => pair.Key))}|" +
-                $"{string.Join(',', row.ReadReceipts.Select(receipt => $"{receipt.Addressee}:{receipt.Moment}"))}")
+                $"{string.Join(',', row.ReadReceipts.Select(receipt => $"{receipt.Product}|{receipt.Role}:{receipt.Moment}"))}")
             .ToArray();
         var inbox = await db.Inbox.AsNoTracking()
             .OrderBy(row => row.Id)
-            .Select(row => $"{row.Id}|{row.Role}|{row.Product}|{row.MessageId}|{row.Text}|{row.ReadAt}")
+            .Select(row => $"{row.Id}|{row.Role}|{row.Product}|{row.SourceProduct}|{row.MessageId}|{row.Text}|{row.ReadAt}")
             .ToArrayAsync();
         var cursors = await db.LastRead.AsNoTracking()
             .OrderBy(row => row.Id)

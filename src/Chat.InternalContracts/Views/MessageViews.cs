@@ -32,7 +32,7 @@ public sealed class SummaryItemView
     public Guid MessageId { get; set; }
     public string Product { get; set; } = string.Empty;
     public string From { get; set; } = string.Empty;
-    public List<string> To { get; set; } = new();
+    public List<AddresseeView> To { get; set; } = new();
     public long Timestamp { get; set; }
     public string Text { get; set; } = string.Empty;
 }
@@ -54,7 +54,7 @@ public sealed class MessageView
     public string Product { get; set; } = string.Empty;
     public string Role { get; set; } = string.Empty;
     public long Timestamp { get; set; }
-    public List<string> To { get; set; } = new();
+    public List<AddresseeView> To { get; set; } = new();
     public string Text { get; set; } = string.Empty;
     public List<Guid> Attachments { get; set; } = new();
     public Guid? ReplyTo { get; set; }
@@ -64,6 +64,7 @@ public sealed class MessageView
 
 public sealed class ReadReceiptItemView
 {
-    public string Addressee { get; set; } = string.Empty;
+    public string Product { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
     public long Moment { get; set; }
 }

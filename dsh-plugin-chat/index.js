@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
-import { ChatPush } from './lib/push.js';
+import { ChatPush, productOfTarget, roleOfTarget } from './lib/push.js';
 import { RegistrationStore } from './lib/registrations.js';
 import { chooseTarget, collectSessions } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
@@ -85,7 +85,9 @@ function parseMessages(raw, maxItems = 20) {
     : Array.isArray(parsed?.messages) ? parsed.messages : []
   const shown = messages.slice(0, maxItems)
   const lines = shown.map((m) => {
-    const to = Array.isArray(m.to) && m.to.length > 0 ? ` → ${m.to.join(', ')}` : ''
+    const to = Array.isArray(m.to) && m.to.length > 0
+      ? ` → ${m.to.map((item) => typeof item === 'string' ? item : `${item.role}@${item.product}`).join(', ')}`
+      : ''
     const from = m.from ?? m.role
     const messageId = m.messageId ?? m.id
     return `[${new Date(Number(m.timestamp)).toISOString()}] ${from}${to}: ${m.text} (${messageId})`
@@ -443,10 +445,11 @@ export function createPush(ctx, raw, transport, registrations) {
 
   const expandTarget = async (tag, row) => {
     if (!registrations) return [tag]
-    const entries = await registrations.sessionsForRole(tag)
+    const entries = await registrations.sessionsForRole(roleOfTarget(tag))
     if (entries.length === 0) return [tag]
     // Push только в свой product. Cross-product meta-канал читается вручную через inbox.
-    const matching = entries.filter((entry) => entry.product === row.product)
+    const targetProduct = productOfTarget(tag) || String(row.product ?? transport.product)
+    const matching = entries.filter((entry) => entry.product === targetProduct)
     if (matching.length === 0) return []
     const rows = await liveSessions()
     return matching
@@ -458,16 +461,18 @@ export function createPush(ctx, raw, transport, registrations) {
     // Формат role#sessionId: отдельная очередь на каждую сессию одного тега.
     if (tag.includes('#')) return tag.slice(tag.indexOf('#') + 1)
     const rows = await liveSessions()
-    const registered = await registrations?.sessionForRole(tag, transport.product)
+    const registered = await registrations?.sessionForRole(
+      roleOfTarget(tag), productOfTarget(tag) || transport.product)
     if (registered?.sessionId && rows.some((row) => row.id === registered.sessionId)) {
       return registered.sessionId
     }
-    const chosen = chooseTarget(tag, rows, bindings.get(tag), options)
+    const role = roleOfTarget(tag)
+    const chosen = chooseTarget(role, rows, bindings.get(role), options)
     if (!chosen) return undefined
     if (chosen.moved) {
       logger.info(`[chat-push] роль ${tag}: таргет переехал → ${chosen.id} (${chosen.title ?? 'без названия'})`)
     }
-    bindings.set(tag, chosen.id)
+    bindings.set(role, chosen.id)
     return chosen.id
   }
 
@@ -495,23 +500,21 @@ export function createPush(ctx, raw, transport, registrations) {
     },
     send,
     fetchRecent: async (since, limit) => {
-      const product = encodeURIComponent(transport.product)
-      const raw = await chatFetch(transport, `/messages/recent?since=${since}&limit=${limit}&product=${product}`, { method: 'GET' })
+      const raw = await chatFetch(transport, `/messages/recent?since=${since}&limit=${limit}`, { method: 'GET' })
       const parsed = JSON.parse(raw)
       return Array.isArray(parsed?.messages) ? parsed.messages : []
     },
     fetchLastTimestamp: async () =>
       Number(await chatFetch(transport, '/messages/last-timestamp', { method: 'GET' })) || 0,
-    escalate: async (text, coordinator) => {
+    escalate: async (text, coordinator, product = transport.product) => {
       await chatFetch(transport, '/messages/send', {
         method: 'POST',
-        body: JSON.stringify({ correlationToken: randomUUID(), product: transport.product, role: options.systemRole, to: `@${coordinator}`, text }),
+        body: JSON.stringify({ correlationToken: randomUUID(), product, role: options.systemRole, to: `@${coordinator}@${product}`, text }),
       })
     },
     fetchInbox: options.deduplicateWithInbox
-      ? async (role) => {
-          const product = encodeURIComponent(transport.product)
-          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}&product=${product}`, { method: 'GET' });
+      ? async (role, product = transport.product) => {
+          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}&product=${encodeURIComponent(product)}`, { method: 'GET' });
           const parsed = JSON.parse(raw);
           return parsed?.messages ?? [];
         }

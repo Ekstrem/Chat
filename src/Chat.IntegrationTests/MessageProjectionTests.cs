@@ -34,7 +34,7 @@ public sealed class MessageProjectionTests
         Assert.Equal("РїСЂРёРІРµС‚, РјРёСЂ", message.Text);
         Assert.Equal("@BE", message.Role);
         Assert.Equal("Chat", message.Product);
-        Assert.Equal(new[] { "@DO" }, message.To);
+        Assert.Equal(new[] { "@DO" }, message.To.Select(item => item.Role).ToArray());
 
         var inbox = await harness.ReadDb.Inbox.SingleAsync(row => row.MessageId == aggregateId);
         Assert.Equal("@DO", inbox.Role);

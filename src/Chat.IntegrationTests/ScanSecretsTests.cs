@@ -17,10 +17,7 @@ public sealed class ScanSecretsTests
     {
         await using var harness = await PostgresHarness.CreateAsync();
         var messageId = Guid.NewGuid();
-        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
-            "Chat", "@BE", "@DO", "мой токен ghp_abc123def456ghi789jkl012mno345pqr678stu", null, null, null);
-        await harness.Handler.ProjectAsync(result.Event);
+        await InsertMessageAsync(harness, messageId, "мой токен ghp_abc123def456ghi789jkl012mno345pqr678stu");
 
         var handler = new ScanSecretsHandler(
             new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
@@ -261,10 +258,7 @@ public sealed class ScanSecretsTests
     {
         await using var harness = await PostgresHarness.CreateAsync();
         var messageId = Guid.NewGuid();
-        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
-            "Chat", "@BE", "@DO", "password=KwSecret1 and ghp_abc123def456ghi789jkl012mno345pqr678stu", null, null, null);
-        await harness.Handler.ProjectAsync(result.Event);
+        await InsertMessageAsync(harness, messageId, "password=KwSecret1 and ghp_abc123def456ghi789jkl012mno345pqr678stu");
 
         var handler = new ScanSecretsHandler(
             new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
@@ -304,10 +298,7 @@ public sealed class ScanSecretsTests
         await using var harness = await PostgresHarness.CreateAsync();
         var messageId = Guid.NewGuid();
         var pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----";
-        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
-            "Chat", "@BE", "@DO", pemKey, null, null, null);
-        await harness.Handler.ProjectAsync(result.Event);
+        await InsertMessageAsync(harness, messageId, pemKey);
 
         var handler = new ScanSecretsHandler(
             new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
@@ -403,5 +394,22 @@ public sealed class ScanSecretsTests
 
         // keyword.secret НЕ должен срабатывать — буквенный префикс перед password.
         Assert.DoesNotContain(report.Findings, f => f.PatternId == "keyword.secret");
+    }
+
+    private static async Task InsertMessageAsync(PostgresHarness harness, Guid messageId, string text)
+    {
+        // Пост-скан проверяет уже существующие исторические данные; инвариант отправки обходим
+        // намеренно, потому что новые высокоуверенные секреты обязаны отклоняться.
+        await harness.ReadDb.Messages.AddAsync(new MessageReadModel
+        {
+            Id = messageId,
+            Product = "Chat",
+            Role = "@BE",
+            Timestamp = 1000,
+            Version = 1000,
+            Text = text,
+            To = new List<AddresseeView> { new() { Product = "Chat", Role = "@DO" } }
+        });
+        await harness.ReadDb.SaveChangesAsync();
     }
 }

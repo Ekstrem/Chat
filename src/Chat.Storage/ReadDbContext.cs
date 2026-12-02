@@ -59,7 +59,7 @@ public sealed class ReadDbContext : DbContext
                 entity.Property(model => model.To)
                     .HasConversion(
                         value => JsonSerializer.Serialize(value, JsonOptions),
-                        value => JsonSerializer.Deserialize<List<string>>(value, JsonOptions) ?? new List<string>());
+                        value => JsonSerializer.Deserialize<List<AddresseeView>>(value, JsonOptions) ?? new List<AddresseeView>());
                 entity.Property(model => model.Attachments)
                     .HasConversion(
                         value => JsonSerializer.Serialize(value, JsonOptions),
@@ -83,6 +83,7 @@ public sealed class ReadDbContext : DbContext
             entity.HasKey(model => model.Id);
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Product).HasMaxLength(64);
+            entity.Property(model => model.SourceProduct).HasMaxLength(64);
             entity.Property(model => model.From).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Text).IsRequired();
             entity.HasIndex(model => new { model.Role, model.Timestamp });

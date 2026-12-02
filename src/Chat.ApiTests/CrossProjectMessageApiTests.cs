@@ -31,7 +31,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
                 await client.GetStringAsync("/messages/search?limit=200"));
             return payload.RootElement.EnumerateArray()
                 .Where(item => item.GetProperty("to").EnumerateArray()
-                    .Any(addr => addr.GetString() == "@DO"))
+                    .Any(addr => addr.GetProperty("role").GetString() == "@DO"))
                 .Select(item => item.GetProperty("text").GetString())
                 .ToList();
         });
@@ -62,7 +62,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
     }
 
     [Fact]
-    public async Task Inbox_Returns_Product_Field_And_Keeps_CrossProduct_Messages()
+    public async Task Inbox_Returns_Product_Field_And_Filters_By_TargetProduct()
     {
         using var client = _factory.CreateClient();
         var role = $"@r{Guid.NewGuid():N}";
@@ -70,33 +70,24 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         await SendAsync(client, "Chat", "@BE", role, "из Chat");
         await SendAsync(client, "XDiary", "@AR", role, "из XDiary");
 
-        // product обязателен, но cross-product сообщения адресату остаются видимыми.
-        var all = await WaitForAnyAsync(async () =>
+        var chat = await WaitForAnyAsync(async () =>
         {
             using var payload = JsonDocument.Parse(
                 await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
             var messages = payload.RootElement.GetProperty("messages").EnumerateArray().ToList();
-            if (messages.Count < 2) return null;
-            return messages.Select(item => new
-            {
-                Text = item.GetProperty("text").GetString(),
-                Product = item.TryGetProperty("product", out var p) ? p.GetString() : null
-            }).ToList();
+            if (messages.Count == 0) return null;
+            return messages.Select(item => item.Clone()).ToList();
         });
+        Assert.Equal("Chat", Assert.Single(chat!).GetProperty("product").GetString());
 
-        Assert.Equal(2, all!.Count);
-        Assert.Contains(all, item => item.Product == "Chat");
-        Assert.Contains(all, item => item.Product == "XDiary");
-
-        // Повторное чтение того же product-курсора уже пусто; XDiary-курсор независим.
-        var after = await client.GetStringAsync(
-            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat");
-        using var afterDoc = JsonDocument.Parse(after);
-        Assert.Empty(afterDoc.RootElement.GetProperty("messages").EnumerateArray());
+        var secondChat = JsonDocument.Parse(await client.GetStringAsync(
+            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
+        Assert.Empty(secondChat.RootElement.GetProperty("messages").EnumerateArray());
 
         var xdiary = JsonDocument.Parse(await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=XDiary"));
-        Assert.Equal(2, xdiary.RootElement.GetProperty("messages").EnumerateArray().Count());
+        Assert.Equal("XDiary", Assert.Single(xdiary.RootElement.GetProperty("messages").EnumerateArray())
+            .GetProperty("product").GetString());
     }
 
     [Fact]

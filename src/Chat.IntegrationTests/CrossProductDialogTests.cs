@@ -14,12 +14,12 @@ public sealed class CrossProductDialogTests
     {
         await using var factory = await PostgresApiFactory.CreateAsync();
         using var client = factory.CreateClient();
-        var a = await SendAsync(client, "Chat", "@R1", "@R2", "A→B", null);
-        var b = await SendAsync(client, "XDiary", "@R2", "@R1", "B→A", a);
-        var c = await SendAsync(client, "Chat", "@R1", "@R2", "A→B follow-up", b);
+        var a = await SendAsync(client, "Chat", "@R1", "@R2@XDiary", "A→B", null);
+        var b = await SendAsync(client, "XDiary", "@R2", "@R1@Chat", "B→A", a);
+        var c = await SendAsync(client, "Chat", "@R1", "@R2@XDiary", "A→B follow-up", b);
 
-        var inboxA = await WaitInboxAsync(client, "@R1", "Chat", 3);
-        var inboxB = await WaitInboxAsync(client, "@R2", "XDiary", 3);
+        var inboxA = await WaitInboxAsync(client, "@R1", "Chat", 1);
+        var inboxB = await WaitInboxAsync(client, "@R2", "XDiary", 2);
 
         Assert.Equal(b, Assert.Single(inboxA.Messages).MessageId);
         Assert.Equal(new[] { a, c }, inboxB.Messages.Select(row => row.MessageId).ToArray());
@@ -38,8 +38,8 @@ public sealed class CrossProductDialogTests
         var chat = await WaitInboxAsync(client, "@BE", "Chat", 2);
         var xdiary = await WaitInboxAsync(client, "@BE", "XDiary", 2);
 
-        Assert.Equal(new[] { first, second }, chat.Messages.Select(row => row.MessageId).ToArray());
-        Assert.Equal(new[] { first, second }, xdiary.Messages.Select(row => row.MessageId).ToArray());
+        Assert.Equal(new[] { first }, chat.Messages.Select(row => row.MessageId).ToArray());
+        Assert.Equal(new[] { second }, xdiary.Messages.Select(row => row.MessageId).ToArray());
         Assert.Equal(first, Assert.Single(await SearchAsync(client, "same-tag second")).ReplyTo);
     }
 

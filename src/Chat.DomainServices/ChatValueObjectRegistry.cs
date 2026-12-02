@@ -16,6 +16,7 @@ public static class ChatValueObjectRegistry
         registry.Register<Chat.Domain.Implementation.MessageRoot>("MessageRoot");
         registry.Register<Chat.Domain.Implementation.MessageText>("MessageText");
         registry.Register<Chat.Domain.Implementation.MessageAddressee>("MessageAddressee");
+        registry.Register<Chat.Domain.Implementation.MessageAddresseeItem>("MessageAddresseeItem");
         registry.Register<Chat.Domain.Implementation.MessageAttachments>("MessageAttachments");
         registry.Register<Chat.Domain.Implementation.MessageReply>("MessageReply");
         registry.Register<Chat.Domain.Implementation.MessageExtendedFields>("MessageExtendedFields");
@@ -54,6 +55,7 @@ public static class ChatValueObjectRegistry
         private static readonly Dictionary<Type, Type> Map = new()
         {
             [typeof(Chat.Domain.Abstraction.IReadReceipt)] = typeof(Chat.Domain.Implementation.MessageReadReceipt),
+            [typeof(Chat.Domain.Abstraction.IAddresseeItem)] = typeof(Chat.Domain.Implementation.MessageAddresseeItem),
         };
 
         public override bool CanConvert(Type typeToConvert)

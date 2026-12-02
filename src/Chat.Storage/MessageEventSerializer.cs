@@ -27,7 +27,7 @@ public static class MessageEventSerializer
         var role = string.Empty;
         var timestamp = 0L;
         var text = string.Empty;
-        var to = new List<string>();
+        var addressee = MessageAddressee.Empty();
         var attachments = new List<Guid>();
         Guid? replyTo = null;
         var extendedFields = new Dictionary<string, string>();
@@ -51,9 +51,9 @@ public static class MessageEventSerializer
                 text = messageText.Value;
             }
 
-            if (changed.TryGetValue("To", out var toValue) && toValue is IAddressee addressee)
+            if (changed.TryGetValue("To", out var toValue) && toValue is IAddressee changedAddressee)
             {
-                to = addressee.To.ToList();
+                addressee = changedAddressee;
             }
 
             if (changed.TryGetValue("Attachments", out var attValue) && attValue is IAttachmentList attachmentList)
@@ -88,11 +88,15 @@ public static class MessageEventSerializer
             CorrelationToken = last.CorrelationToken,
             Root = MessageRoot.CreateInstance(product, role, timestamp),
             Text = text.Length == 0 ? MessageText.Empty() : MessageText.CreateInstance(text),
-            Addressee = MessageAddressee.CreateInstance(string.Join(" + ", to)),
+            Addressee = MessageAddressee.CreateInstance(MessageAddressee.Materialize(addressee, product)),
             Attachments = MessageAttachments.CreateInstance(attachments),
             ReplyTo = replyTo,
             ExtendedFields = MessageExtendedFields.CreateInstance(extendedFields),
-            ReadReceipts = receipts
+            ReadReceipts = receipts.Select(receipt =>
+            {
+                var identity = MessageReadReceipt.Identity(receipt, product);
+                return MessageReadReceipt.CreateInstance(identity.Product, identity.Role, receipt.Moment);
+            }).ToList()
         };
     }
 }

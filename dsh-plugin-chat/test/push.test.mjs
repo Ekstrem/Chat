@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ChatPush, render, tagOf } from '../lib/push.js';
+import { ChatPush, render, roleOfTarget, tagOf } from '../lib/push.js';
 import { PushState } from '../lib/state.js';
 
 const silent = { info() {}, warn() {}, error() {}, debug() {} };
@@ -55,7 +55,7 @@ function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}
     },
     resolveSession: async (tag) => {
       resolved.push(tag);
-      return sessions[tag];
+      return sessions[roleOfTarget(tag)];
     },
     send: async (sessionId, text) => {
       if (!harness.live) {
@@ -78,6 +78,7 @@ const message = (messageId, from, to, text, timestamp, extra = {}) => ({
   to,
   text,
   timestamp,
+  product: 'Chat',
   ...extra,
 });
 
@@ -395,14 +396,14 @@ test('пинг-понг: после maxHops кругов пары перепис
   assert.deepEqual(
     harness.escalations.map((item) => item.text).sort(),
     [
-      'лимит BE ↔ DO (2 кругов за 30 мин), в очереди 1',
-      'лимит DO ↔ BE (2 кругов за 30 мин), в очереди 1',
+      'лимит BE ↔ @DO@Chat (2 кругов за 30 мин), в очереди 1',
+      'лимит DO ↔ @BE@Chat (2 кругов за 30 мин), в очереди 1',
     ],
   );
   // Замороженные сообщения остались в очереди — они уйдут адресатам после разморозки.
   assert.equal(harness.push.state.pendingList().length, 2);
-  assert.equal(harness.push.state.frozenUntil('BE->DO') > harness.clock.now, true);
-  assert.equal(harness.push.state.frozenUntil('DO->BE') > harness.clock.now, true);
+  assert.equal(harness.push.state.frozenUntil('BE->@DO@Chat') > harness.clock.now, true);
+  assert.equal(harness.push.state.frozenUntil('DO->@BE@Chat') > harness.clock.now, true);
 });
 
 test('после разморозки и выхода кругов за окно сообщения доставляются', async () => {

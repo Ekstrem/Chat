@@ -2,9 +2,8 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 
 namespace Chat.Domain.Abstraction;
 
-/// <summary>Адресаты сообщения: <c>@роль</c>, несколько через «+» или <c>ALL</c>.</summary>
+/// <summary>Адресаты сообщения как пары (product получателя, role).</summary>
 public interface IAddressee : IValueObject
 {
-    /// <summary>Список адресатов.</summary>
-    IReadOnlyList<string> To { get; }
+    IReadOnlyList<IAddresseeItem> Items { get; }
 }

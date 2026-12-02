@@ -13,7 +13,7 @@ public sealed class MessageProjectionWriter
 {
     private readonly ReadDbContext _db;
     private readonly IReadModelStore<IChat, MessageReadModel> _messages;
-    private readonly IReadRepository<IChat, InboxRowReadModel> _inboxReader;
+    private readonly IQueryableReadRepository<IChat, InboxRowReadModel> _inboxReader;
     private readonly IReadModelStore<IChat, InboxRowReadModel> _inbox;
     private readonly IQueryableReadRepository<IChat, LastReadReadModel> _cursorReader;
     private readonly IReadModelStore<IChat, LastReadReadModel> _cursors;
@@ -21,7 +21,7 @@ public sealed class MessageProjectionWriter
     public MessageProjectionWriter(
         ReadDbContext db,
         IReadModelStore<IChat, MessageReadModel> messages,
-        IReadRepository<IChat, InboxRowReadModel> inboxReader,
+        IQueryableReadRepository<IChat, InboxRowReadModel> inboxReader,
         IReadModelStore<IChat, InboxRowReadModel> inbox,
         IQueryableReadRepository<IChat, LastReadReadModel> cursorReader,
         IReadModelStore<IChat, LastReadReadModel> cursors)
@@ -76,13 +76,18 @@ public sealed class MessageProjectionWriter
 
     private async Task ProjectInboxAsync(MessageReadModel row, CancellationToken cancellationToken)
     {
-        foreach (var addressee in row.To.Distinct(StringComparer.Ordinal))
+        foreach (var addressee in row.To.DistinctBy(item => (item.Product, item.Role)))
         {
-            var id = DeterministicId.For("inbox", addressee, row.Id.ToString("N"));
-            var existing = await _inboxReader.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
-                           ?? new InboxRowReadModel { Id = id, Role = addressee };
+            var id = DeterministicId.For("inbox", addressee.Product, addressee.Role, row.Id.ToString("N"));
+            var existing = await _inboxReader.GetQueryable()
+                .FirstOrDefaultAsync(item => item.Product == addressee.Product && item.Role == addressee.Role
+                                             && item.MessageId == row.Id, cancellationToken)
+                .ConfigureAwait(false)
+                           ?? new InboxRowReadModel { Id = id, Role = addressee.Role, Product = addressee.Product };
 
-            existing.Product = row.Product;
+            existing.Product = addressee.Product;
+            existing.SourceProduct = row.Product;
+            existing.Role = addressee.Role;
             existing.MessageId = row.Id;
             existing.From = row.Role;
             existing.Text = row.Text;
@@ -95,8 +100,10 @@ public sealed class MessageProjectionWriter
     {
         foreach (var receipt in row.ReadReceipts)
         {
-            var inboxId = DeterministicId.For("inbox", receipt.Addressee, row.Id.ToString("N"));
-            var inboxRow = await _inboxReader.GetByIdAsync(inboxId, cancellationToken).ConfigureAwait(false);
+            var inboxRow = await _inboxReader.GetQueryable()
+                .FirstOrDefaultAsync(item => item.Product == receipt.Product && item.Role == receipt.Role
+                                             && item.MessageId == row.Id, cancellationToken)
+                .ConfigureAwait(false);
             if (inboxRow is not null)
             {
                 inboxRow.ReadAt = receipt.Moment;
@@ -104,13 +111,13 @@ public sealed class MessageProjectionWriter
             }
 
             var cursor = await _cursorReader.GetQueryable()
-                .FirstOrDefaultAsync(item => item.Role == receipt.Addressee && item.Product == row.Product, cancellationToken)
+                .FirstOrDefaultAsync(item => item.Role == receipt.Role && item.Product == receipt.Product, cancellationToken)
                 .ConfigureAwait(false)
                          ?? new LastReadReadModel
                          {
-                             Id = DeterministicId.For("last_read", row.Product, receipt.Addressee),
-                             Product = row.Product,
-                             Role = receipt.Addressee
+                             Id = DeterministicId.For("last_read", receipt.Product, receipt.Role),
+                             Product = receipt.Product,
+                             Role = receipt.Role
                          };
             if (cursor.LastReadAt is null || cursor.LastReadAt < receipt.Moment)
             {

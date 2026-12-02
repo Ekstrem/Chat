@@ -43,12 +43,12 @@ public sealed class FullLifecycleProjectionTests
         var message = await harness.ReadDb.Messages.SingleAsync(row => row.Id == messageId);
         Assert.Equal("Chat", message.Product);
         Assert.Equal("@BE", message.Role);
-        Assert.Equal(new[] { "@DO", "@TE" }, message.To);
+        Assert.Equal(new[] { "@DO", "@TE" }, message.To.Select(item => item.Role).ToArray());
         Assert.Equal("жизненный цикл сообщения", message.Text);
         Assert.Contains(attachmentId, message.Attachments);
         Assert.Equal("high", message.ExtendedFields["priority"]);
         var receipt = Assert.Single(message.ReadReceipts);
-        Assert.Equal("@DO", receipt.Addressee);
+        Assert.Equal("@DO", receipt.Role);
         Assert.Equal(3000, receipt.Moment);
 
         // MV inbox: по строке на адресата

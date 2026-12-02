@@ -41,8 +41,12 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .Where(row => (row.Role == request.Role || row.Role == "ALL")
                           && (cursor == null || row.Timestamp > cursor));
 
-        // Inbox — адресная модель: product выбирает независимый курсор,
-        // но не скрывает сообщения других продуктов, адресованные этой же роли.
+        if (hasProductFilter)
+        {
+            query = query.Where(row => row.Product == productKey);
+        }
+
+        // Product здесь — product получателя из Addressee, не штамп отправителя.
         var rows = query.OrderBy(row => row.Timestamp).ToList();
         var readUpTo = rows.Count > 0 ? rows.Max(row => row.Timestamp) : cursor ?? 0;
 
@@ -69,7 +73,7 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             Messages = rows.Select(row => new InboxItemView
             {
                 MessageId = row.MessageId,
-                Product = row.Product ?? string.Empty,
+                Product = row.SourceProduct ?? row.Product ?? string.Empty,
                 From = row.From,
                 Timestamp = row.Timestamp,
                 Text = row.Text

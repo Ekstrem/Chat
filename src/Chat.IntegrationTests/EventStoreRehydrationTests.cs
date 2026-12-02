@@ -43,7 +43,9 @@ public sealed class EventStoreRehydrationTests
         Assert.Equal("@BE", restored.Root.Role);
         Assert.Equal(command.Version, restored.Root.Timestamp);
         Assert.Equal("текст из события", restored.Text.Value);
-        Assert.Equal(new[] { "@DO" }, restored.Addressee.To);
+        var target = Assert.Single(restored.Addressee.Items);
+        Assert.Equal("@DO", target.Role);
+        Assert.Equal("Chat", target.Product);
         Assert.Single(restored.Attachments.Items);
         Assert.Equal("high", restored.ExtendedFields.Items["priority"]);
         Assert.Equal(command.Version, restored.Version);
@@ -85,7 +87,7 @@ public sealed class EventStoreRehydrationTests
         Assert.Equal("исходное", restored.Text.Value);
         Assert.Equal(new[] { attachmentId }, restored.Attachments.Items);
         var receipt = Assert.Single(restored.ReadReceipts);
-        Assert.Equal("@DO", receipt.Addressee);
+        Assert.Equal("@DO", receipt.Role);
         Assert.Equal(3000, receipt.Moment);
         Assert.Equal(3000, restored.Version);
     }

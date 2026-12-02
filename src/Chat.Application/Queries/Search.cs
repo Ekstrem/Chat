@@ -53,7 +53,7 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
             // Npgsql 8.0.11 переводит Contains/Any в ошибочный ARRAY[...]::jsonb (42846).
             // Фильтруем адресатов после остальных SQL-условий, но ДО pagination.
             : query.AsEnumerable()
-                .Where(row => row.To.Contains(request.To, StringComparer.Ordinal))
+                .Where(row => row.To.Any(item => MatchesAddressee(item, request.To)))
                 .OrderByDescending(row => row.Timestamp)
                 .Take(limit)
                 .ToList();
@@ -70,10 +70,32 @@ public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, 
             ReplyTo = row.ReplyTo,
             ExtendedFields = row.ExtendedFields,
             ReadReceipts = row.ReadReceipts
-                .Select(receipt => new ReadReceiptItemView { Addressee = receipt.Addressee, Moment = receipt.Moment })
+                .Select(receipt => new ReadReceiptItemView
+                {
+                    Product = receipt.Product,
+                    Role = receipt.Role,
+                    Moment = receipt.Moment
+                })
                 .ToList()
         }).ToList();
 
         return Task.FromResult(views);
+    }
+
+    private static bool MatchesAddressee(AddresseeView item, string filter)
+    {
+        var value = filter.Trim();
+        var separator = value.LastIndexOf('@');
+        if (value.StartsWith('@') && separator > 0)
+        {
+            return string.Equals(item.Role, value.Substring(0, separator), StringComparison.OrdinalIgnoreCase)
+                   && string.Equals(item.Product, value.Substring(separator + 1), StringComparison.OrdinalIgnoreCase);
+        }
+        if (value.StartsWith("ALL@", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(item.Role, "ALL", StringComparison.OrdinalIgnoreCase)
+                   && string.Equals(item.Product, value.Substring(4), StringComparison.OrdinalIgnoreCase);
+        }
+        return string.Equals(item.Role, value, StringComparison.OrdinalIgnoreCase);
     }
 }

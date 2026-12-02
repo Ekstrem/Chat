@@ -38,11 +38,13 @@ public sealed class ValidatorCoverageTests
     }
 
     [Fact]
-    public void FailedOperationSpecification_When_AnyInvariantFails_ShouldCarryReason()
+    public void FailedOperationResult_When_AnyInvariantFails_ShouldCarryReason()
     {
-        var spec = new FailedOperationSpecification("нарушен инвариант X");
+        var result = MessageFixture.EmptyAggregate().SendMessage(
+            MessageFixture.Command("SendMessage"), MessageFixture.Product, MessageFixture.Role,
+            "bad", "текст", null, null, null);
 
-        Assert.False(string.IsNullOrEmpty(spec.Reason));
+        Assert.Contains(result.Reason, reason => reason.Contains("to", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

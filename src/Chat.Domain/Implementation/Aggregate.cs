@@ -39,7 +39,7 @@ internal sealed class Aggregate : IChatAggregate
             return Fail(textReason);
         }
 
-        if (!MessageAddressee.TryCreate(to, out var addressee, out var toReason))
+        if (!MessageAddressee.TryCreate(to, product, out var addressee, out var toReason))
         {
             return Fail(toReason);
         }
@@ -126,15 +126,21 @@ internal sealed class Aggregate : IChatAggregate
             return Fail(existing.Reason);
         }
 
-        if (string.IsNullOrWhiteSpace(addressee))
+        if (!MessageAddressee.TryCreate(addressee, _model.Root.Product, out var readerValue, out var readerReason) ||
+            readerValue.Items.Count != 1 ||
+            string.Equals(readerValue.Items[0].Role, "ALL", StringComparison.OrdinalIgnoreCase))
         {
-            return Fail("addressee: адресат обязателен");
+            return Fail(string.IsNullOrWhiteSpace(readerReason)
+                ? "addressee: требуется один конкретный адресат @role[@product]"
+                : readerReason);
         }
+        var reader = readerValue.Items[0];
 
         var (moment, versionWarning) = ResolveVersion(command);
         var receipts = _model.ReadReceipts
-            .Where(receipt => !string.Equals(receipt.Addressee, addressee, StringComparison.Ordinal))
-            .Append(MessageReadReceipt.CreateInstance(addressee, moment))
+            .Where(receipt => !(string.Equals(receipt.Product, reader.Product, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(receipt.Role, reader.Role, StringComparison.OrdinalIgnoreCase)))
+            .Append(MessageReadReceipt.CreateInstance(reader.Product, reader.Role, moment))
             .ToList();
         var candidate = new AnemicModel
         {
@@ -157,7 +163,7 @@ internal sealed class Aggregate : IChatAggregate
             versionWarning);
     }
 
-    private (long Version, VersionRollbackWarning? Warning) ResolveVersion(ICommandToAggregate command)
+    private (long Version, string? Warning) ResolveVersion(ICommandToAggregate command)
     {
         var requested = command.Version > 0
             ? command.Version
@@ -173,18 +179,18 @@ internal sealed class Aggregate : IChatAggregate
         }
 
         var adjusted = _model.Version + 1;
-        return (adjusted, new VersionRollbackWarning(requested, adjusted));
+        return (adjusted, $"version: входная метка {requested} не монотонна; использована {adjusted} (previous+1)");
     }
 
     private static AggregateResult<IChat, IChatAnemicModel> Success(
         BusinessOperationData<IChat, IChatAnemicModel> data,
-        VersionRollbackWarning? warning)
+        string? warning)
         => warning is null
             ? new AggregateResultSuccess<IChat, IChatAnemicModel>(data)
-            : new AggregateResultWithWarnings<IChat, IChatAnemicModel>(data, warning);
+            : new OperationWarningResult(data, warning);
 
     private AggregateResult<IChat, IChatAnemicModel> Fail(string reason)
-        => new AggregateResultException<IChat, IChatAnemicModel>(
+        => new FailedOperationResult(
             BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, _model),
-            new FailedOperationSpecification(reason));
+            reason);
 }

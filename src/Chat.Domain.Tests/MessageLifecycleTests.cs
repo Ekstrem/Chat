@@ -52,7 +52,7 @@ public sealed class MessageLifecycleTests
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
         var model = (IChatAnemicModel)result.BusinessOperationData.Model;
         var receipt = Assert.Single(model.ReadReceipts);
-        Assert.Equal("@DO", receipt.Addressee);
+        Assert.Equal("@DO", receipt.Role);
         Assert.Equal(5, receipt.Moment);
     }
 

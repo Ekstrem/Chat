@@ -1,4 +1,4 @@
-﻿using Chat.Domain;
+using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.Domain.Implementation;
 using DigiTFactory.Libraries.SeedWorks.Characteristics;
@@ -22,7 +22,7 @@ internal static class MessageFixture
             Version = 1,
             Root = MessageRoot.CreateInstance(Product, Role, 1),
             Text = MessageText.CreateInstance(text),
-            Addressee = MessageAddressee.CreateInstance(to),
+            Addressee = MessageAddressee.CreateInstance(to, Product),
             Attachments = MessageAttachments.Empty(),
             ExtendedFields = MessageExtendedFields.Empty(),
             ReadReceipts = Array.Empty<IReadReceipt>()

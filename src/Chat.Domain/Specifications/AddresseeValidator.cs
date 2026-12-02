@@ -7,25 +7,16 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 
 namespace Chat.Domain.Specifications;
 
-/// <summary>Инвариант адресата: <c>@роль</c>, несколько через «+» или <c>ALL</c>.</summary>
+/// <summary>Инвариант адресата: непустой список валидных (product, role), без ALL+роль в одном product.</summary>
 internal sealed class AddresseeValidator : IBusinessOperationValidator<IChat, IChatAnemicModel>
 {
     public string Name => nameof(AddresseeValidator);
-
-    public string Reason { get; private set; } = string.Empty;
-
-    public DomainOperationResultEnum DomainResult { get; private set; } = DomainOperationResultEnum.Success;
+    public string Reason => "to: невалидная адресация (product, role)";
+    public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IChat, IChatAnemicModel> obj)
-    {
-        var to = string.Join(" + ", obj.Model.Addressee.To);
-        var satisfied = MessageAddressee.TryCreate(to, out _, out var reason);
-        DomainResult = satisfied ? DomainOperationResultEnum.Success : DomainOperationResultEnum.Exception;
-        Reason = reason;
-        return satisfied;
-    }
+        => MessageAddressee.IsValid(obj.Model.Addressee, out _);
 
     public bool ValidateModel(IAnemicModel<IChat> anemicModel)
-        => anemicModel is IChatAnemicModel chat
-           && MessageAddressee.TryCreate(string.Join(" + ", chat.Addressee.To), out _, out _);
+        => anemicModel is IChatAnemicModel chat && MessageAddressee.IsValid(chat.Addressee, out _);
 }
