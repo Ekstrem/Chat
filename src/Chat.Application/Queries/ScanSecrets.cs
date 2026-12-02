@@ -29,14 +29,16 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         @"\bAKIA[0-9A-Z]{16}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // JWT: сегменты ≥1 (base64url может быть очень коротким)
     private static readonly Regex JwtToken = new(
-        @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+        @"\beyJ[A-Za-z0-9_-]{1,}\.[A-Za-z0-9_-]{1,}\.[A-Za-z0-9_-]{1,}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // Ключевые слова: = или : с непустым значением. Жадный матч: до конца строки, кавычек или ;
-    // Нет \b перед ключом — JSON "password":... тоже матчится; "? после ключа для JSON
+    // Ключевые слова: = или : с непустым значением.
+    // Значение: кавычки или до первого пробела, за которым идёт ' and '/' then '/';'/конец строки.
+    // Это предотвращает over-mask контекста ("password=Short1 then deploy finished").
     private static readonly Regex KeywordSecret = new(
-        @"(?<![A-Za-z])(token|password|passwd|secret|api_key|apikey|api\.key)""?\s*[=:]\s*(?:""[^""]*""|[^;\s]+(?:\s+[^;\s]+)*)",
+        @"(?<![A-Za-z])(token|password|passwd|secret|api_key|apikey|api\.key)""?\s*[=:]\s*(?:""[^""]*""|[^;\s]+(?:\s+(?!\s*(?:and|then)\b)[^;\s]+)*)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static readonly Regex BearerToken = new(
@@ -103,57 +105,52 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         string text, Regex pattern, string patternId, string severity, string action,
         MessageReadModel row, List<SecretFinding> findings)
     {
-        var match = pattern.Match(text);
-        if (!match.Success) return;
-
-        // Маскирование по позиции match: значение заменяется на ••••, контекст сохраняется.
-        // НЕ используем Replace по regex в окне — он не покрывает всё значение (пробелы, кавычки).
-        var matchStart = match.Index;
-        var matchEnd = match.Index + match.Length;
-
-        // Находим значение внутри match: всё после = или : (для keyword/connection)
-        // или весь match (для форматных токенов).
-        var valueStart = matchStart;
-        var valueEnd = matchEnd;
-        var matchText = match.Value;
-
-        if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
-            patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
+        // Matches() — все вхождения, не только первое (password=First1 and token=Second2).
+        foreach (Match match in pattern.Matches(text))
         {
-            // Для keyword: маскируем только значение после = или :
-            var separatorIndex = matchText.IndexOfAny(new[] { '=', ':' });
-            if (separatorIndex >= 0)
+            if (!match.Success) continue;
+
+            // Маскирование по позиции match: значение заменяется на ••••, контекст сохраняется.
+            var matchStart = match.Index;
+            var matchEnd = match.Index + match.Length;
+            var matchText = match.Value;
+
+            var valueStart = matchStart;
+
+            if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
+                patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
             {
-                valueStart = matchStart + separatorIndex + 1;
-                // Пропускаем пробелы после разделителя
-                while (valueStart < matchEnd && char.IsWhiteSpace(text[valueStart])) valueStart++;
+                var separatorIndex = matchText.IndexOfAny(new[] { '=', ':' });
+                if (separatorIndex >= 0)
+                {
+                    valueStart = matchStart + separatorIndex + 1;
+                    while (valueStart < matchEnd && char.IsWhiteSpace(text[valueStart])) valueStart++;
+                }
             }
+
+            // Контекст: 20 символов до match, 20 после matchEnd
+            var contextStart = Math.Max(0, matchStart - 20);
+            var contextEnd = Math.Min(text.Length, matchEnd + 20);
+
+            var prefix = text.Substring(contextStart, matchStart - contextStart);
+            var suffix = text.Substring(matchEnd, contextEnd - matchEnd);
+
+            var maskedValue = "••••";
+            var excerpt = prefix + matchText.Substring(0, valueStart - matchStart) + maskedValue + suffix;
+
+            findings.Add(new SecretFinding
+            {
+                MessageId = row.Id,
+                Timestamp = row.Timestamp,
+                Product = row.Product,
+                From = row.Role,
+                To = row.To,
+                PatternId = patternId,
+                Severity = severity,
+                Excerpt = excerpt,
+                Action = action
+            });
         }
-
-        // Контекст: 20 символов до match, 20 после matchEnd
-        var contextStart = Math.Max(0, matchStart - 20);
-        var contextEnd = Math.Min(text.Length, matchEnd + 20);
-
-        var prefix = text.Substring(contextStart, matchStart - contextStart);
-        var suffix = text.Substring(contextEnd - (contextEnd - matchEnd), contextEnd - matchEnd);
-        // Корректируем suffix
-        suffix = text.Substring(matchEnd, contextEnd - matchEnd);
-
-        var maskedValue = "••••";
-        var excerpt = prefix + matchText.Substring(0, valueStart - matchStart) + maskedValue + suffix;
-
-        findings.Add(new SecretFinding
-        {
-            MessageId = row.Id,
-            Timestamp = row.Timestamp,
-            Product = row.Product,
-            From = row.Role,
-            To = row.To,
-            PatternId = patternId,
-            Severity = severity,
-            Excerpt = excerpt,
-            Action = action
-        });
     }
 }
 

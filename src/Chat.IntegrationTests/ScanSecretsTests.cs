@@ -168,4 +168,61 @@ public sealed class ScanSecretsTests
 
         Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
     }
+
+    [Fact]
+    public async Task ScanSecrets_When_ShortJwtSignature_Should_Detect()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Single(report.Findings, f => f.PatternId == "format.jwt");
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_ContextAfterValue_Should_PreserveContext()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password=Short1 then the deploy finished at 5pm", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var finding = Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+        Assert.DoesNotContain("Short1", finding.Excerpt);
+        // Контекст после значения должен сохраниться (не over-mask).
+        Assert.Contains("deploy", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_TwoSecretsInOneMessage_Should_ReportBoth()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password=First1 and token=Second2", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var findings = report.Findings.Where(f => f.PatternId == "keyword.secret").ToList();
+        Assert.Equal(2, findings.Count);
+        Assert.Contains(findings, f => f.Excerpt.Contains("password"));
+        Assert.Contains(findings, f => f.Excerpt.Contains("token"));
+    }
 }
