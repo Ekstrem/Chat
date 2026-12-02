@@ -91,4 +91,81 @@ public sealed class ScanSecretsTests
         Assert.True(report.Incomplete);
         Assert.Equal(3, report.ScannedCount);
     }
+
+    [Fact]
+    public async Task ScanSecrets_When_PasswordWithSpaces_Should_MaskEntireValue()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password=correct horse battery staple", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var finding = Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+        Assert.DoesNotContain("correct", finding.Excerpt);
+        Assert.DoesNotContain("horse", finding.Excerpt);
+        Assert.DoesNotContain("battery", finding.Excerpt);
+        Assert.DoesNotContain("staple", finding.Excerpt);
+        Assert.Contains("••••", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_QuotedApiKey_Should_MaskEntireValue()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "api_key=\"AbC123 XyZ789 QqR456\"", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var finding = Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+        Assert.DoesNotContain("AbC123", finding.Excerpt);
+        Assert.DoesNotContain("XyZ789", finding.Excerpt);
+        Assert.DoesNotContain("QqR456", finding.Excerpt);
+        Assert.Contains("••••", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_ColonPassword_Should_Detect()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password: mySecret123", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_JsonPassword_Should_Detect()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "{\"password\":\"mySecret123\"}", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Single(report.Findings, f => f.PatternId == "keyword.secret");
+    }
 }

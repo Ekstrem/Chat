@@ -30,11 +30,13 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex JwtToken = new(
-        @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b",
+        @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // Ключевые слова: = или : с непустым значением. Жадный матч: до конца строки, кавычек или ;
+    // Нет \b перед ключом — JSON "password":... тоже матчится; "? после ключа для JSON
     private static readonly Regex KeywordSecret = new(
-        @"\b(token|password|passwd|secret|api_key|apikey)\s*=\s*\S+",
+        @"(?<![A-Za-z])(token|password|passwd|secret|api_key|apikey|api\.key)""?\s*[=:]\s*(?:""[^""]*""|[^;\s]+(?:\s+[^;\s]+)*)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static readonly Regex BearerToken = new(
@@ -42,7 +44,7 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex ConnectionString = new(
-        @"(postgres|mongodb\+srv)://[^\s]+:[^\s]+@|Password\s*=\s*[^\s;]+",
+        @"(postgres|mongodb\+srv)://[^\s]+:[^\s]+@|Password\s*[=:]\s*[^\s;]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private readonly IQueryableReadRepository<IChat, MessageReadModel> _messages;
@@ -104,10 +106,41 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         var match = pattern.Match(text);
         if (!match.Success) return;
 
-        var start = Math.Max(0, match.Index - 20);
-        var length = Math.Min(text.Length - start, match.Length + 40);
-        var excerpt = text.Substring(start, length);
-        var masked = pattern.Replace(excerpt, "••••");
+        // Маскирование по позиции match: значение заменяется на ••••, контекст сохраняется.
+        // НЕ используем Replace по regex в окне — он не покрывает всё значение (пробелы, кавычки).
+        var matchStart = match.Index;
+        var matchEnd = match.Index + match.Length;
+
+        // Находим значение внутри match: всё после = или : (для keyword/connection)
+        // или весь match (для форматных токенов).
+        var valueStart = matchStart;
+        var valueEnd = matchEnd;
+        var matchText = match.Value;
+
+        if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
+            patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
+        {
+            // Для keyword: маскируем только значение после = или :
+            var separatorIndex = matchText.IndexOfAny(new[] { '=', ':' });
+            if (separatorIndex >= 0)
+            {
+                valueStart = matchStart + separatorIndex + 1;
+                // Пропускаем пробелы после разделителя
+                while (valueStart < matchEnd && char.IsWhiteSpace(text[valueStart])) valueStart++;
+            }
+        }
+
+        // Контекст: 20 символов до match, 20 после matchEnd
+        var contextStart = Math.Max(0, matchStart - 20);
+        var contextEnd = Math.Min(text.Length, matchEnd + 20);
+
+        var prefix = text.Substring(contextStart, matchStart - contextStart);
+        var suffix = text.Substring(contextEnd - (contextEnd - matchEnd), contextEnd - matchEnd);
+        // Корректируем suffix
+        suffix = text.Substring(matchEnd, contextEnd - matchEnd);
+
+        var maskedValue = "••••";
+        var excerpt = prefix + matchText.Substring(0, valueStart - matchStart) + maskedValue + suffix;
 
         findings.Add(new SecretFinding
         {
@@ -118,7 +151,7 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
             To = row.To,
             PatternId = patternId,
             Severity = severity,
-            Excerpt = masked,
+            Excerpt = excerpt,
             Action = action
         });
     }
