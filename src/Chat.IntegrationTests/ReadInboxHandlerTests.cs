@@ -83,9 +83,11 @@ public sealed class ReadInboxHandlerTests
         await db.SaveChangesAsync();
         var handler = CreateHandler(db);
 
+        var unfiltered = await handler.Handle(new ReadInboxQuery(role), CancellationToken.None);
         var chat = await handler.Handle(new ReadInboxQuery(role, "Chat"), CancellationToken.None);
         var xdiary = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
 
+        Assert.Equal(messageId, Assert.Single(unfiltered.Messages).MessageId);
         Assert.Equal(messageId, Assert.Single(chat.Messages).MessageId);
         Assert.Empty(xdiary.Messages);
     }

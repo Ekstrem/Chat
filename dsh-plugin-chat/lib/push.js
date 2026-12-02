@@ -119,6 +119,7 @@ export class ChatPush {
               target,
               from: tagOf(row.from),
               product: String(row.product ?? ''),
+              targetProduct: productOfTarget(target),
               text: String(row.text ?? ''),
               ts: Number(row.timestamp) || 0,
               firstAt: this.now(),
@@ -353,7 +354,11 @@ export class ChatPush {
 
     if (!this.options.dryRun) {
       try {
-        await this.escalate(text, coordinator, items[items.length - 1]?.product);
+        await this.escalate(
+          text,
+          coordinator,
+          items[items.length - 1]?.targetProduct || productOfTarget(target) || items[items.length - 1]?.product,
+        );
       } catch (error) {
         this.logger.error?.('[chat-push] эскалация не отправлена', String(error?.message ?? error));
         return false;

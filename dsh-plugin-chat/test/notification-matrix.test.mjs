@@ -146,8 +146,9 @@ test('M3: цепочка XD A → Chat B → Chat C не дёргает A на �
       { role: '@A', product: 'XDiary', session: 'A', sessionId: 'a' },
       { role: '@B', product: 'Chat', session: 'B', sessionId: 'b' },
       { role: '@C', product: 'Chat', session: 'C', sessionId: 'c' },
+      { role: '@C', product: 'XDiary', session: 'C XD', sessionId: 'c-xd' },
     ],
-    sessions: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }],
+    sessions: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }, { id: 'c-xd', title: 'C XD' }],
   });
   try {
     h.feed.push(message('m1', 'XDiary', '@A', [['Chat', '@B']], 1));
@@ -174,38 +175,47 @@ test('M4: ALL@Chat будит только Chat-сессии', async () => {
     ],
   });
   try {
-    h.feed.push(message('all', 'Chat', '@BE', [['Chat', 'ALL']], 1));
+    h.feed.push(message('all', 'Chat', '@TL', [['Chat', 'ALL']], 1));
     await h.bridge.poll();
     assert.deepEqual(recipients(h), ['do-chat', 'lm-chat']);
+    h.reset();
+    h.feed.push(message('all-xd', 'Chat', '@TL', [['XDiary', 'ALL']], 2));
+    await h.bridge.poll();
+    assert.deepEqual(recipients(h), ['do-xd', 'lm-xd']);
   } finally { await h.stop(); }
 });
 
-test('M5: throttle per(from,target), эскалация координатору product сообщения', async () => {
+test('M5: cross-product throttle per(from,target), эскалация в product получателя', async () => {
   const h = await harness({
     registrations: [
-      { role: '@BE', product: 'Chat', session: 'BE', sessionId: 'be' },
-      { role: '@DO', product: 'Chat', session: 'DO', sessionId: 'do' },
-      { role: '@LM', product: 'Chat', session: 'LM', sessionId: 'lm' },
+      { role: '@A', product: 'XDiary', session: 'A', sessionId: 'a' },
+      { role: '@B', product: 'Chat', session: 'B', sessionId: 'b' },
+      { role: '@LM', product: 'Chat', session: 'LM Chat', sessionId: 'lm-chat' },
+      { role: '@LM', product: 'XDiary', session: 'LM XD', sessionId: 'lm-xd' },
     ],
-    sessions: [{ id: 'be', title: 'BE' }, { id: 'do', title: 'DO' }, { id: 'lm', title: 'LM' }],
+    sessions: [
+      { id: 'a', title: 'A' }, { id: 'b', title: 'B' },
+      { id: 'lm-chat', title: 'LM Chat' }, { id: 'lm-xd', title: 'LM XD' },
+    ],
     options: { maxHops: 1, maxPerHour: 1000, escalateTo: 'LM' },
   });
   try {
-    h.feed.push(message('a1', 'Chat', '@BE', [['Chat', '@DO']], 1));
-    h.feed.push(message('b1', 'Chat', '@DO', [['Chat', '@BE']], 2));
+    h.feed.push(message('a1', 'XDiary', '@A', [['Chat', '@B']], 1));
+    h.feed.push(message('b1', 'Chat', '@B', [['XDiary', '@A']], 2));
     await h.bridge.poll();
-    h.feed.push(message('a2', 'Chat', '@BE', [['Chat', '@DO']], 3));
-    h.feed.push(message('b2', 'Chat', '@DO', [['Chat', '@BE']], 4));
+    h.feed.push(message('a2', 'XDiary', '@A', [['Chat', '@B']], 3));
+    h.feed.push(message('b2', 'Chat', '@B', [['XDiary', '@A']], 4));
     await h.bridge.poll();
 
     assert.equal(h.escalations.length, 2);
-    assert.ok(h.escalations.every((body) => body.product === 'Chat' && body.to === '@LM@Chat'));
-    assert.ok(h.escalations.some((body) => body.text.includes('BE') && body.text.includes('@DO@Chat')));
-    assert.ok(h.escalations.some((body) => body.text.includes('DO') && body.text.includes('@BE@Chat')));
+    assert.ok(h.escalations.some((body) => body.product === 'Chat' && body.to === '@LM@Chat'
+      && body.text.includes('A') && body.text.includes('@B@Chat')));
+    assert.ok(h.escalations.some((body) => body.product === 'XDiary' && body.to === '@LM@XDiary'
+      && body.text.includes('B') && body.text.includes('@A@XDiary')));
   } finally { await h.stop(); }
 });
 
-test('M6: meta product=Chat от XD-роли будит только Chat, inbox остаётся ручным', async () => {
+test('M6: XD meta → @LM@Chat будит только Chat, inbox остаётся ручным', async () => {
   const h = await harness({
     registrations: [
       { role: '@LM', product: 'Chat', session: 'Chat LM', sessionId: 'lm-chat' },
@@ -214,28 +224,28 @@ test('M6: meta product=Chat от XD-роли будит только Chat, inbox
     sessions: [{ id: 'lm-chat', title: 'Chat LM' }, { id: 'lm-xd', title: 'XD LM' }],
   });
   try {
-    h.feed.push(message('meta', 'Chat', '@LM', [['Chat', '@LM']], 1));
+    h.feed.push(message('meta', 'XDiary', '@LM', [['Chat', '@LM']], 1));
     await h.bridge.poll();
     assert.deepEqual(recipients(h), ['lm-chat']);
-    assert.ok(h.calls[0].text.includes('product=Chat'));
+    assert.ok(h.calls[0].text.includes('product=XDiary'));
   } finally { await h.stop(); }
 });
 
 test('M7: перерегистрация сессии в другой продукт меняет маршрут', async () => {
   const h = await harness({
-    registrations: [{ role: '@A', product: 'Chat', session: 'A', sessionId: 'a' }],
+    registrations: [{ role: '@A', product: 'XDiary', session: 'A', sessionId: 'a' }],
     sessions: [{ id: 'a', title: 'A' }],
   });
   try {
-    h.feed.push(message('before', 'Chat', '@BE', [['Chat', '@A']], 1));
+    h.feed.push(message('before', 'XDiary', '@BE', [['XDiary', '@A']], 1));
     await h.bridge.poll();
     assert.deepEqual(recipients(h), ['a']);
     h.reset();
-    await h.store.register({ role: '@A', product: 'XDiary', session: 'A', sessionId: 'a' });
-    h.feed.push(message('wrong-product', 'Chat', '@BE', [['Chat', '@A']], 2));
+    await h.store.register({ role: '@A', product: 'Chat', session: 'A', sessionId: 'a' });
+    h.feed.push(message('wrong-product', 'XDiary', '@BE', [['XDiary', '@A']], 2));
     await h.bridge.poll();
     assert.deepEqual(recipients(h), []);
-    h.feed.push(message('after', 'XDiary', '@BE', [['XDiary', '@A']], 3));
+    h.feed.push(message('after', 'Chat', '@BE', [['Chat', '@A']], 3));
     await h.bridge.poll();
     assert.deepEqual(recipients(h), ['a']);
   } finally { await h.stop(); }

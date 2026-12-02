@@ -8,17 +8,18 @@
 |---|---|---|
 | M1 | XD A → Chat B; ответ B → A. На каждом ходе будится только адресат. | PASS |
 | M2 | same-tag DO Chat ↔ DO XD. Только продукт адресата, никогда отправитель. | PASS |
-| M3 | XD A → Chat B → Chat C. На втором ходе C, A не дёргается. | PASS |
-| M4 | ALL@Chat будит только Chat-сессии. | PASS |
-| M5 | Лимиты per `(from,target)`; эскалация координатору product сообщения. | PASS |
-| M6 | Meta `product=Chat` от XD-роли: push только Chat; inbox остаётся ручным. | PASS |
+| M3 | XD A → Chat B → короткая `@C`; C зарегистрирована в обоих продуктах, будится только Chat C. | PASS |
+| M4 | ALL затем ALL@XDiary: каждый ход будит только свой product. | PASS |
+| M5 | Кросс-продуктовые лимиты per `(from,(product,role))`; эскалация координатору product получателя. | PASS |
+| M6 | XD `@LM` → `@LM@Chat`: push только Chat; filtered XDiary пуст, Chat содержит, ручной inbox без product содержит. | PASS |
 | M7 | Перерегистрация сессии в другой продукт меняет маршрут. | PASS |
 
 ## M6: два независимых поведения
 
 - **Push:** фильтруется по `addressee.product`; XD-отправитель не получает уведомление о
-  собственной отправке в Chat.
-- **Inbox:** ручной `ReadInbox` без product на уровне query handler остаётся кросс-проектным;
+  собственной отправке `@LM@Chat`.
+- **Inbox:** filtered `(XDiary,@LM)` пуст, `(Chat,@LM)` содержит сообщение, а ручной
+  `ReadInbox` без product на уровне query handler остаётся кросс-проектным и тоже его содержит.
   HTTP/MCP требуют явный product. Само наличие сообщения в ручном мета-канале не расширяет push.
 
 ## Живой аудит модуля
