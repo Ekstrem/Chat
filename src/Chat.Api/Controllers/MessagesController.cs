@@ -91,6 +91,11 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(new { reasons = new[] { "role: обязателен и не может быть пустым" } });
         }
 
+        if (string.IsNullOrWhiteSpace(product))
+        {
+            return BadRequest(new { reasons = new[] { "product: обязателен и не может быть пустым" } });
+        }
+
         return Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
     }
 

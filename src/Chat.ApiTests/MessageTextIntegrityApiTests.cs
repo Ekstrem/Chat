@@ -66,7 +66,7 @@ public sealed class MessageTextIntegrityApiTests : IClassFixture<ChatApiFactory>
 
         var stored = await WaitAsync(async () =>
         {
-            using var payload = JsonDocument.Parse(await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}"));
+            using var payload = JsonDocument.Parse(await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
             return payload.RootElement.GetProperty("messages").EnumerateArray()
                 .Where(item => item.GetProperty("messageId").GetGuid() == messageId)
                 .Select(item => item.GetProperty("text").GetString())

@@ -70,11 +70,11 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         await SendAsync(client, "Chat", "@BE", role, "из Chat");
         await SendAsync(client, "XDiary", "@AR", role, "из XDiary");
 
-        // Без фильтра — оба сообщения, курсор авто-сдвинут.
+        // product обязателен, но cross-product сообщения адресату остаются видимыми.
         var all = await WaitForAnyAsync(async () =>
         {
             using var payload = JsonDocument.Parse(
-                await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}"));
+                await client.GetStringAsync($"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
             var messages = payload.RootElement.GetProperty("messages").EnumerateArray().ToList();
             if (messages.Count < 2) return null;
             return messages.Select(item => new
@@ -88,16 +88,11 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         Assert.Contains(all, item => item.Product == "Chat");
         Assert.Contains(all, item => item.Product == "XDiary");
 
-        // Независимые курсоры не скрывают cross-product сообщения адресату.
+        // Повторное чтение того же product-курсора уже пусто; XDiary-курсор независим.
         var after = await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat");
         using var afterDoc = JsonDocument.Parse(after);
-        var afterMessages = afterDoc.RootElement.GetProperty("messages").EnumerateArray().ToList();
-        Assert.Equal(2, afterMessages.Count);
-
-        var secondChat = JsonDocument.Parse(await client.GetStringAsync(
-            $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
-        Assert.Empty(secondChat.RootElement.GetProperty("messages").EnumerateArray());
+        Assert.Empty(afterDoc.RootElement.GetProperty("messages").EnumerateArray());
 
         var xdiary = JsonDocument.Parse(await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=XDiary"));

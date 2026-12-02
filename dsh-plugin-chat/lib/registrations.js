@@ -66,6 +66,30 @@ export class RegistrationStore {
       .sort((left, right) => right.updatedAt - left.updatedAt);
   }
 
+  async current(role, sessionId) {
+    await this.ready;
+    if (!sessionId) return undefined;
+    const normalized = normalizeRole(role);
+    return this.entries.find((item) => item.sessionId === sessionId && normalizeRole(item.role) === normalized);
+  }
+
+  async recordSent(sessionId, messageId) {
+    await this.ready;
+    if (!sessionId || !messageId) return;
+    const entry = this.entries.find((item) => item.sessionId === sessionId);
+    if (!entry) return;
+    entry.sentMessageIds = [...new Set([...(entry.sentMessageIds ?? []), String(messageId)])].slice(-1000);
+    entry.updatedAt = Date.now();
+    await this.flush();
+  }
+
+  async list(product) {
+    await this.ready;
+    return product
+      ? this.entries.filter((item) => item.product === product)
+      : [...this.entries];
+  }
+
   async flush() {
     await this.fs.mkdir(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;

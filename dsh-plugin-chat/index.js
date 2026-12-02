@@ -1,7 +1,7 @@
 // @local/chat-loop — чат петли поверх HTTP API Chat-микросервиса.
 //
 // Две части:
-//   1. Инструменты (chat_send / chat_inbox / chat_recent / chat_register) — pull: роль сама
+//   1. Инструменты (chat_send / chat_inbox / chat_recent / chat_register / chat_roles) — pull: роль сама
 //      читает и пишет, когда ей нужно.
 //   2. Push-мост — модель dsh-loopmaker: плагин сам следит за лентой Chat MS
 //      и будит сессию адресата (`agent.followup`), если тред открыт. Роли не
@@ -84,6 +84,22 @@ function requiredProduct(args) {
   return product
 }
 
+function filterSelfEcho(raw, registration) {
+  if (!registration || !Array.isArray(registration.sentMessageIds) || registration.sentMessageIds.length === 0) return raw
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return raw
+  }
+  if (!Array.isArray(parsed?.messages)) return raw
+  const own = new Set(registration.sentMessageIds)
+  return JSON.stringify({
+    ...parsed,
+    messages: parsed.messages.filter((message) => !own.has(String(message.messageId ?? message.id))),
+  })
+}
+
 function buildTools(config, registrations) {
   return [
     {
@@ -123,6 +139,7 @@ function buildTools(config, registrations) {
         })
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
+          await registrations.recordSent(exec?.agent?.session?.id, parsed.messageId)
           return { sent: true, messageId: parsed.messageId, detail: `отправлено как ${args.role} → ${args.to} (messageId ${parsed.messageId})` }
         }
         const reasons = Array.isArray(parsed?.reasons) ? parsed.reasons.join('; ') : truncate(raw)
@@ -151,11 +168,12 @@ function buildTools(config, registrations) {
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      async execute(args) {
+      async execute(args, exec) {
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
+        const registration = await registrations.current(args.role, exec?.agent?.session?.id)
         const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' })
-        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 12000) }
+        return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(filterSelfEcho(raw, registration))}`, 12000) }
       },
     },
     {
@@ -218,6 +236,31 @@ function buildTools(config, registrations) {
         const sessionId = exec?.agent?.session?.id ?? session
         await registrations.register({ role, product, session, sessionId })
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
+      },
+    },
+    {
+      name: 'chat_roles',
+      description: 'Показать зарегистрированные роли и проекты, чтобы понять, кто кому может писать.',
+      parameters: {
+        type: 'object',
+        properties: {
+          product: { type: 'string', description: 'Опциональный фильтр по проекту.' },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { detail: { type: 'string' } },
+        },
+        render: (_args, value) => [{ type: 'text', text: value.detail }],
+      },
+      async execute(args) {
+        const entries = await registrations.list(args.product)
+        if (entries.length === 0) return { detail: 'регистраций нет' }
+        const lines = entries.map((entry) => `${entry.role} → ${entry.product} (${entry.session})`)
+        return { detail: lines.join('\n') }
       },
     },
   ]

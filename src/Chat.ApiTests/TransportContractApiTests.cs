@@ -44,6 +44,17 @@ public sealed class TransportContractApiTests : IClassFixture<ChatApiFactory>
     }
 
     [Fact]
+    public async Task Inbox_When_ProductMissing_Should_Return400()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/messages/inbox?role=%40BE");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("product", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Send_When_CorrelationTokenMissing_Should_Return400()
     {
         using var client = _factory.CreateClient();

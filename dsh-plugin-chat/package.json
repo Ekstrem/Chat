@@ -2,7 +2,7 @@
   "name": "@local/chat-loop",
   "version": "0.2.0",
   "private": true,
-  "description": "Loop chat: chat_send / chat_inbox / chat_recent / chat_register plus a push bridge that wakes the addressee's session",
+  "description": "Loop chat: chat_send / chat_inbox / chat_recent / chat_register / chat_roles plus a push bridge",
   "type": "module",
   "exports": { ".": "./index.js" },
   "files": ["index.js", "lib", "cordis.patch.yml", "locale/en.json", "locale/ru.json", "icon.svg", "README.md"],

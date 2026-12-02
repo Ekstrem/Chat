@@ -105,7 +105,7 @@ test('плагин объявляет имя и сервисы, регистри
   assert.deepEqual(plugin.inject, ['tools', 'agents', 'workspaceRegistry'])
   assert.deepEqual(
     ctx.tools.registered.map((tool) => tool.name),
-    ['chat_send', 'chat_inbox', 'chat_recent', 'chat_register'],
+    ['chat_send', 'chat_inbox', 'chat_recent', 'chat_register', 'chat_roles'],
   )
   dispose()
   plugin.restore()
@@ -231,6 +231,52 @@ test('chat_register сохраняет биндинги; product обязате�
     assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40LM&product=XDiary')))
     assert.ok(calls.some((call) => call.body?.product === 'Chat' && call.body?.text === 'из Chat'))
     await assert.rejects(() => inbox.execute({ role: '@LM' }), /product обязателен/)
+
+    const roles = restarted.tools.registered.find((tool) => tool.name === 'chat_roles')
+    const all = await roles.execute({})
+    const xdiaryOnly = await roles.execute({ product: 'XDiary' })
+    assert.ok(all.detail.includes('@LM → Chat'))
+    assert.ok(all.detail.includes('@LM → XDiary'))
+    assert.ok(xdiaryOnly.detail.includes('@LM → XDiary'))
+    assert.ok(!xdiaryOnly.detail.includes('@LM → Chat'))
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
+test('chat_inbox подавляет только self-echo текущей сессии, чужая same-tag видит всё', async () => {
+  const registrationFile = await tmpState()
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock } = fakeFetch([
+    ['/messages/send', () => ({ success: true, messageId: 'own-1' })],
+    ['/messages/inbox', () => ({ messages: [
+      { messageId: 'own-1', from: '@LM', product: 'Chat', text: 'своё', timestamp: 100 },
+      { messageId: 'other-2', from: '@LM', product: 'Chat', text: 'другой сессии', timestamp: 101 },
+      { messageId: 'other-product-3', from: '@LM', product: 'XDiary', text: 'другого проекта', timestamp: 102 },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+  const exec = (id) => ({ agent: { session: { id } } })
+
+  try {
+    plugin.apply(ctx, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const register = ctx.tools.registered.find((tool) => tool.name === 'chat_register')
+    await register.execute({ role: '@LM', product: 'Chat', session: 'Chat | LoopMaster' }, exec('session-chat'))
+    const send = ctx.tools.registered.find((tool) => tool.name === 'chat_send')
+    await send.execute({ role: '@LM', to: '@LM', text: 'своё', product: 'Chat' }, exec('session-chat'))
+    const inbox = ctx.tools.registered.find((tool) => tool.name === 'chat_inbox')
+
+    const own = await inbox.execute({ role: '@LM', product: 'Chat' }, exec('session-chat'))
+    assert.ok(!own.detail.includes('own-1'))
+    assert.ok(own.detail.includes('other-2'))
+    assert.ok(own.detail.includes('other-product-3'))
+
+    const otherCtx = fakeContext()
+    plugin.apply(otherCtx, { product: 'Chat', registrationFile, push: { enabled: false } })
+    const otherInbox = otherCtx.tools.registered.find((tool) => tool.name === 'chat_inbox')
+    const other = await otherInbox.execute({ role: '@LM', product: 'Chat' }, exec('session-other'))
+    assert.ok(other.detail.includes('own-1'))
   } finally {
     await cleanup(plugin, registrationFile)
   }
@@ -456,7 +502,7 @@ test('push: ошибка запуска моста не мешает инстр�
 
   try {
     const dispose = plugin.apply(ctx, { push: { enabled: true } })
-    assert.equal(ctx.tools.registered.length, 4)
+    assert.equal(ctx.tools.registered.length, 5)
     assert.ok(dispose instanceof Function)
     dispose()
   } finally {

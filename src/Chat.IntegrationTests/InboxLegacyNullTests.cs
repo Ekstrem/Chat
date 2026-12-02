@@ -29,7 +29,7 @@ public sealed class InboxLegacyNullTests
                 ({Guid.NewGuid()}, NULL, {"@BE"}, {messageId}, {"@LM"}, {"legacy-null-product"}, {timestamp});");
 
         using var client = factory.CreateClient();
-        var response = await client.GetAsync("/messages/inbox?role=%40BE");
+        var response = await client.GetAsync("/messages/inbox?role=%40BE&product=Chat");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var view = await response.Content.ReadFromJsonAsync<InboxView>();
@@ -38,7 +38,7 @@ public sealed class InboxLegacyNullTests
         Assert.Equal(string.Empty, item.Product);
 
         var filtered = await client.GetFromJsonAsync<InboxView>(
-            "/messages/inbox?role=%40BE&product=Chat");
+            "/messages/inbox?role=%40BE&product=XDiary");
         var legacy = Assert.Single(filtered!.Messages);
         Assert.Equal(messageId, legacy.MessageId);
         Assert.Equal(string.Empty, legacy.Product);

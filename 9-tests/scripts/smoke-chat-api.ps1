@@ -257,7 +257,7 @@ function Test-Inbox {
     param([string]$MsgText, [string]$MsgId)
     $q = [uri]::EscapeDataString($To)
     $found = Wait-Until -What 'inbox' -Condition {
-        $r = Invoke-Api 'GET' ('/messages/inbox?role=' + $q)
+        $r = Invoke-Api 'GET' ('/messages/inbox?role=' + $q + '&product=' + [uri]::EscapeDataString($Product))
         ($r.Code -eq 200) -and (Test-MarkerInBody $r.Body $MsgText)
     }
     Add-Result 'S4' 'inbox: адресат видит сообщение (только адресованное и новое, F-12)' $found ('inbox?role=' + $To)

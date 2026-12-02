@@ -100,7 +100,7 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
     {
         using var client = _factory.CreateClient();
 
-        var response = await client.GetAsync("/messages/inbox?role=%40DO");
+        var response = await client.GetAsync("/messages/inbox?role=%40DO&product=Chat");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
