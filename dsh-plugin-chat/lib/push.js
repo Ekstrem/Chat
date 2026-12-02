@@ -111,7 +111,7 @@ export class ChatPush {
     for (const row of rows) {
       stats.fresh += 1;
       for (const role of this.targetsFor(row.to, row.from)) {
-        for (const target of await this.expandTarget(role)) {
+        for (const target of await this.expandTarget(role, row)) {
           if (await this.suppressDelivery(target, row)) continue;
           if (
             this.state.enqueue({

@@ -406,13 +406,13 @@ test('push: одинаковый тег отправителя и адресат
   }
 })
 
-test('push fanout: одинаковый тег доставляется во все зарегистрированные сессии', async () => {
+test('push fanout: same-product сессии получают сообщение', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
   const { RegistrationStore } = await import('../lib/registrations.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@LM', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
-  await registrations.register({ role: '@LM', product: 'XDiary', session: 'XDiary', sessionId: 'other' })
+  await registrations.register({ role: '@LM', product: 'Chat', session: 'Chat second', sessionId: 'other' })
   const plugin = await loadPlugin()
   const calls = []
   const agent = (id) => ({ followup: (message) => calls.push({ id, message }) })
@@ -443,13 +443,49 @@ test('push fanout: одинаковый тег доставляется во в�
   }
 })
 
-test('push same-tag: отправителю тихо, чужая сессия получает уведомление', async () => {
+test('push product filter: Chat не будит XDiary-сессию', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
   const { RegistrationStore } = await import('../lib/registrations.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
   await registrations.register({ role: '@DO', product: 'XDiary', session: 'XDiary', sessionId: 'other' })
+  const plugin = await loadPlugin()
+  const calls = []
+  const agent = (id) => ({ followup: (message) => calls.push({ id, message }) })
+  const ctx = fakeContext({
+    agents: new Map([['session-do', agent('session-do')], ['other', agent('other')]]),
+  })
+  let feed = []
+  const { fetchMock } = fakeFetch([
+    ['/messages/last-timestamp', () => '500'],
+    ['/messages/recent', () => ({ since: 0, messages: feed })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
+    provideSessions(ctx)
+    await bridge.start()
+    feed = [{ messageId: 'm-chat-only', from: '@BE', to: ['@DO'], text: 'только Chat', timestamp: 501, product: 'Chat' }]
+    await bridge.poll()
+    await bridge.poll()
+    bridge.stop()
+
+    assert.deepEqual(calls.map((call) => call.id), ['session-do'])
+    assert.ok(calls[0].message.content[0].text.includes('product=Chat'))
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
+test('push same-tag: отправителю тихо, чужая сессия получает уведомление', async () => {
+  const stateFile = await tmpState()
+  const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
+  const { RegistrationStore } = await import('../lib/registrations.js')
+  const registrations = new RegistrationStore({ file: registrationFile, fs })
+  await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
+  await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat second', sessionId: 'other' })
   await registrations.recordSent('session-do', 'm-own')
   const plugin = await loadPlugin()
   const calls = []
@@ -468,7 +504,7 @@ test('push same-tag: отправителю тихо, чужая сессия п
     const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
     provideSessions(ctx)
     await bridge.start()
-    feed = [{ messageId: 'm-own', from: '@DO', to: ['@DO'], text: 'cross same-tag', timestamp: 501, product: 'XDiary' }]
+    feed = [{ messageId: 'm-own', from: '@DO', to: ['@DO'], text: 'cross same-tag', timestamp: 501, product: 'Chat' }]
     await bridge.poll()
     await bridge.poll()
     bridge.stop()
@@ -501,7 +537,7 @@ test('push использует sessionId из chat_register для role→sessi
   try {
     const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
     provideSessions(ctx, 'Заголовок без совпадений')
-    feed = [{ messageId: 'm-registered', from: '@BE', to: ['@DO'], text: 'по регистрации', timestamp: 501 }]
+    feed = [{ messageId: 'm-registered', from: '@BE', to: ['@DO'], text: 'по регистрации', timestamp: 501, product: 'Chat' }]
     await bridge.start()
     bridge.stop()
 

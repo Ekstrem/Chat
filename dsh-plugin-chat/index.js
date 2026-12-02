@@ -441,15 +441,17 @@ export function createPush(ctx, raw, transport, registrations) {
   /** Привязка «роль → id сессии»: переименование треда не сбивает адресацию. */
   const bindings = new Map()
 
-  const expandTarget = async (tag) => {
+  const expandTarget = async (tag, row) => {
     if (!registrations) return [tag]
     const entries = await registrations.sessionsForRole(tag)
     if (entries.length === 0) return [tag]
+    // Push только в свой product. Cross-product meta-канал читается вручную через inbox.
+    const matching = entries.filter((entry) => entry.product === row.product)
+    if (matching.length === 0) return []
     const rows = await liveSessions()
-    const expanded = entries
+    return matching
       .filter((entry) => rows.some((row) => row.id === entry.sessionId))
       .map((entry) => `${tag}#${entry.sessionId}`)
-    return expanded.length > 0 ? expanded : [tag]
   }
 
   const resolveSession = async (tag) => {
