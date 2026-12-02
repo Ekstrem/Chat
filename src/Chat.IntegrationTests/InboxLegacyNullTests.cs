@@ -39,7 +39,9 @@ public sealed class InboxLegacyNullTests
 
         var filtered = await client.GetFromJsonAsync<InboxView>(
             "/messages/inbox?role=%40BE&product=Chat");
-        Assert.Empty(filtered!.Messages);
+        var legacy = Assert.Single(filtered!.Messages);
+        Assert.Equal(messageId, legacy.MessageId);
+        Assert.Equal(string.Empty, legacy.Product);
     }
 
     [Fact]

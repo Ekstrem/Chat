@@ -62,7 +62,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
     }
 
     [Fact]
-    public async Task Inbox_Returns_Product_Field_And_Filters_By_Product()
+    public async Task Inbox_Returns_Product_Field_And_Keeps_CrossProduct_Messages()
     {
         using var client = _factory.CreateClient();
         var role = $"@r{Guid.NewGuid():N}";
@@ -88,13 +88,12 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
         Assert.Contains(all, item => item.Product == "Chat");
         Assert.Contains(all, item => item.Product == "XDiary");
 
-        // Курсоры независимы: global-чтение не съедает product-инбоксы.
+        // Независимые курсоры не скрывают cross-product сообщения адресату.
         var after = await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat");
         using var afterDoc = JsonDocument.Parse(after);
         var afterMessages = afterDoc.RootElement.GetProperty("messages").EnumerateArray().ToList();
-        var chat = Assert.Single(afterMessages);
-        Assert.Equal("Chat", chat.GetProperty("product").GetString());
+        Assert.Equal(2, afterMessages.Count);
 
         var secondChat = JsonDocument.Parse(await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=Chat"));
@@ -102,8 +101,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
 
         var xdiary = JsonDocument.Parse(await client.GetStringAsync(
             $"/messages/inbox?role={Uri.EscapeDataString(role)}&product=XDiary"));
-        Assert.Equal("XDiary", Assert.Single(xdiary.RootElement.GetProperty("messages").EnumerateArray())
-            .GetProperty("product").GetString());
+        Assert.Equal(2, xdiary.RootElement.GetProperty("messages").EnumerateArray().Count());
     }
 
     [Fact]

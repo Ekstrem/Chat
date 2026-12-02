@@ -27,7 +27,7 @@ public sealed class ReadInboxHandlerTests
 
         var filtered = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
 
-        Assert.Equal(xdiaryId, Assert.Single(filtered.Messages).MessageId);
+        Assert.Equal(new[] { chatId, xdiaryId }, filtered.Messages.Select(row => row.MessageId).ToArray());
         Assert.Null(filtered.Since);
         Assert.Equal(200, filtered.ReadUpTo);
         Assert.Equal(200, await db.LastRead
@@ -64,13 +64,32 @@ public sealed class ReadInboxHandlerTests
         var secondXdiary = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
         var secondChat = await handler.Handle(new ReadInboxQuery(role, "Chat"), CancellationToken.None);
 
-        Assert.Equal(new[] { oldChat, newChat }, firstChat.Messages.Select(row => row.MessageId).ToArray());
-        Assert.Equal(xdiary, Assert.Single(firstXdiary.Messages).MessageId);
+        Assert.Equal(new[] { oldChat, xdiary, newChat }, firstChat.Messages.Select(row => row.MessageId).ToArray());
+        Assert.Equal(new[] { oldChat, xdiary, newChat }, firstXdiary.Messages.Select(row => row.MessageId).ToArray());
         Assert.Empty(secondXdiary.Messages);
         Assert.Empty(secondChat.Messages);
         Assert.Equal(300, secondChat.ReadUpTo);
-        Assert.Equal(200, secondXdiary.ReadUpTo);
+        Assert.Equal(300, secondXdiary.ReadUpTo);
         Assert.Equal(2, await db.LastRead.CountAsync(row => row.Role == role));
+    }
+
+    [Fact]
+    public async Task ReadInbox_When_ChatMessageReadByChatLm_Should_RemainAvailableToXdiaryLm()
+    {
+        await using var db = CreateDb();
+        const string role = "@LM";
+        var messageId = Guid.NewGuid();
+        db.Inbox.Add(InboxRow(role, messageId, "Chat", 100, "Chat LM → XDiary LM"));
+        await db.SaveChangesAsync();
+        var handler = CreateHandler(db);
+
+        var chat = await handler.Handle(new ReadInboxQuery(role, "Chat"), CancellationToken.None);
+        var xdiary = await handler.Handle(new ReadInboxQuery(role, "XDiary"), CancellationToken.None);
+
+        Assert.Equal(messageId, Assert.Single(chat.Messages).MessageId);
+        Assert.Equal(messageId, Assert.Single(xdiary.Messages).MessageId);
+        Assert.Equal("Chat", Assert.Single(xdiary.Messages).Product);
+        Assert.Equal(100, xdiary.ReadUpTo);
     }
 
     [Fact]
