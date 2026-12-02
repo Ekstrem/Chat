@@ -29,14 +29,10 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         @"\bAKIA[0-9A-Z]{16}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // JWT: сегменты ≥1 (base64url может быть очень коротким)
     private static readonly Regex JwtToken = new(
         @"\beyJ[A-Za-z0-9_-]{1,}\.[A-Za-z0-9_-]{1,}\.[A-Za-z0-9_-]{1,}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // Ключевые слова: = или : с непустым значением.
-    // Значение: кавычки или до первого пробела, за которым идёт ' and '/' then '/';'/конец строки.
-    // Это предотвращает over-mask контекста ("password=Short1 then deploy finished").
     private static readonly Regex KeywordSecret = new(
         @"(?<![A-Za-z])(token|password|passwd|secret|api_key|apikey|api\.key)""?\s*[=:]\s*(?:""[^""]*""|[^;\s]+(?:\s+(?!\s*(?:and|then)\b)[^;\s]+)*)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -45,8 +41,10 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         @"\bBearer\s+[A-Za-z0-9_\-\.]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // ConnectionString: только URI-ветка (postgres://..., mongodb+srv://...).
+    // Password= убран — остаётся только в KeywordSecret, чтобы не было двойного матча.
     private static readonly Regex ConnectionString = new(
-        @"(postgres|mongodb\+srv)://[^\s]+:[^\s]+@|Password\s*[=:]\s*[^\s;]+",
+        @"(postgres|mongodb\+srv)://[^\s]+:[^\s]+@",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private readonly IQueryableReadRepository<IChat, MessageReadModel> _messages;
@@ -77,13 +75,17 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
             if (string.IsNullOrWhiteSpace(row.Text)) continue;
             var text = row.Text;
 
-            CheckPattern(text, GitHubToken, "format.ghp", "high", "ротировать GitHub-токен", row, findings);
-            CheckPattern(text, SshPrivateKey, "format.ssh_key", "high", "ротировать приватный ключ", row, findings);
-            CheckPattern(text, AwsAccessKey, "format.aws", "high", "ротировать AWS access key", row, findings);
-            CheckPattern(text, JwtToken, "format.jwt", "high", "ротировать JWT-токен", row, findings);
-            CheckPattern(text, KeywordSecret, "keyword.secret", "medium", "проверить и ротировать секрет", row, findings);
-            CheckPattern(text, BearerToken, "keyword.bearer", "medium", "проверить и ротировать Bearer-токен", row, findings);
-            CheckPattern(text, ConnectionString, "format.connection_string", "medium", "ротировать учётные данные подключения", row, findings);
+            // Собираем ВСЕ позиции значений ВСЕХ паттернов в общий список.
+            // Это закрывает кросс-паттерновые утечки: password=... and ghp_...
+            var allValueRanges = CollectAllValueRanges(text);
+
+            CheckPattern(text, GitHubToken, "format.ghp", "high", "ротировать GitHub-токен", row, findings, allValueRanges);
+            CheckPattern(text, SshPrivateKey, "format.ssh_key", "high", "ротировать приватный ключ", row, findings, allValueRanges);
+            CheckPattern(text, AwsAccessKey, "format.aws", "high", "ротировать AWS access key", row, findings, allValueRanges);
+            CheckPattern(text, JwtToken, "format.jwt", "high", "ротировать JWT-токен", row, findings, allValueRanges);
+            CheckPattern(text, KeywordSecret, "keyword.secret", "medium", "проверить и ротировать секрет", row, findings, allValueRanges);
+            CheckPattern(text, BearerToken, "keyword.bearer", "medium", "проверить и ротировать Bearer-токен", row, findings, allValueRanges);
+            CheckPattern(text, ConnectionString, "format.connection_string", "medium", "ротировать учётные данные подключения", row, findings, allValueRanges);
         }
 
         return Task.FromResult(new SecretScanReport
@@ -101,11 +103,47 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         });
     }
 
+    /// <summary>Собрать (start, end) всех значений всех паттернов.</summary>
+    private static List<(int Start, int End)> CollectAllValueRanges(string text)
+    {
+        var ranges = new List<(int Start, int End)>();
+
+        void AddMatches(Regex pattern, bool isKeyword)
+        {
+            foreach (Match m in pattern.Matches(text))
+            {
+                if (!m.Success) continue;
+                var start = m.Index;
+                var end = m.Index + m.Length;
+                if (isKeyword)
+                {
+                    var sepIdx = m.Value.IndexOfAny(new[] { '=', ':' });
+                    if (sepIdx >= 0)
+                    {
+                        start = m.Index + sepIdx + 1;
+                        while (start < end && char.IsWhiteSpace(text[start])) start++;
+                    }
+                }
+                ranges.Add((start, end));
+            }
+        }
+
+        AddMatches(GitHubToken, false);
+        AddMatches(SshPrivateKey, false);
+        AddMatches(AwsAccessKey, false);
+        AddMatches(JwtToken, false);
+        AddMatches(KeywordSecret, true);
+        AddMatches(BearerToken, false);
+        AddMatches(ConnectionString, false);
+
+        return ranges;
+    }
+
     private static void CheckPattern(
         string text, Regex pattern, string patternId, string severity, string action,
-        MessageReadModel row, List<SecretFinding> findings)
+        MessageReadModel row, List<SecretFinding> findings,
+        List<(int Start, int End)> allValueRanges)
     {
-        // Собираем все совпадения заранее — для маскирования ВСЕХ значений в каждом excerpt.
         var matches = pattern.Matches(text).Where(m => m.Success).ToList();
         if (matches.Count == 0) return;
 
@@ -113,52 +151,28 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         {
             var matchStart = match.Index;
             var matchEnd = match.Index + match.Length;
-            var matchText = match.Value;
-
-            var valueStart = matchStart;
-
-            if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
-                patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
-            {
-                var separatorIndex = matchText.IndexOfAny(new[] { '=', ':' });
-                if (separatorIndex >= 0)
-                {
-                    valueStart = matchStart + separatorIndex + 1;
-                    while (valueStart < matchEnd && char.IsWhiteSpace(text[valueStart])) valueStart++;
-                }
-            }
 
             // Контекст: 20 символов до match, 20 после matchEnd
             var contextStart = Math.Max(0, matchStart - 20);
             var contextEnd = Math.Min(text.Length, matchEnd + 20);
 
-            // Маскируем ВСЕ значения всех совпадений данного паттерна в окне excerpt.
+            // Маскируем ВСЕ значения ВСЕХ паттернов, пересекающиеся с окном excerpt.
             // Идём с конца (reverse), чтобы позиции не сдвигались после замены.
             var excerpt = text.Substring(contextStart, contextEnd - contextStart);
-            for (var mi = matches.Count - 1; mi >= 0; mi--)
+
+            var overlapping = allValueRanges
+                .Where(r => r.Start < contextEnd && r.End > contextStart)
+                .OrderByDescending(r => r.Start)
+                .ToList();
+
+            foreach (var (vStart, vEnd) in overlapping)
             {
-                var m = matches[mi];
-                var mStart = m.Index;
-                var mEnd = m.Index + m.Length;
-
-                var vStart = mStart;
-                if (patternId.StartsWith("keyword", StringComparison.Ordinal) ||
-                    patternId.StartsWith("format.connection_string", StringComparison.Ordinal))
+                var relStart = Math.Max(0, vStart - contextStart);
+                var relEnd = Math.Min(excerpt.Length, vEnd - contextStart);
+                if (relStart < relEnd && relStart < excerpt.Length)
                 {
-                    var sepIdx = m.Value.IndexOfAny(new[] { '=', ':' });
-                    if (sepIdx >= 0)
-                    {
-                        vStart = mStart + sepIdx + 1;
-                        while (vStart < mEnd && char.IsWhiteSpace(text[vStart])) vStart++;
-                    }
-                }
-
-                var relVStart = Math.Max(0, vStart - contextStart);
-                var relVEnd = Math.Min(excerpt.Length, mEnd - contextStart);
-                if (relVStart < relVEnd && relVStart < excerpt.Length)
-                {
-                    var before = excerpt.Substring(0, relVStart);
-                    var after = relVEnd < excerpt.Length ? excerpt.Substring(relVEnd) : string.Empty;
+                    var before = excerpt.Substring(0, relStart);
+                    var after = relEnd < excerpt.Length ? excerpt.Substring(relEnd) : string.Empty;
                     excerpt = before + "••••" + after;
                 }
             }

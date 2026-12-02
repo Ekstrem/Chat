@@ -255,4 +255,46 @@ public sealed class ScanSecretsTests
             Assert.DoesNotContain("C3", finding.Excerpt);
         }
     }
+
+    [Fact]
+    public async Task ScanSecrets_When_CrossPatternSecrets_Should_MaskAllInAllExcerpts()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "password=KwSecret1 and ghp_abc123def456ghi789jkl012mno345pqr678stu", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        // В КАЖДОМ excerpt (всех паттернов) не должно быть ни KwSecret1, ни ghp_...
+        foreach (var finding in report.Findings)
+        {
+            Assert.DoesNotContain("KwSecret1", finding.Excerpt);
+            Assert.DoesNotContain("ghp_abc123", finding.Excerpt);
+        }
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_BearerAndPassword_Should_MaskAll()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc password=PwSecret3", null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        foreach (var finding in report.Findings)
+        {
+            Assert.DoesNotContain("PwSecret3", finding.Excerpt);
+        }
+    }
 }
