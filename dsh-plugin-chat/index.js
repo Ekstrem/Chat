@@ -78,6 +78,12 @@ function parseMessages(raw, maxItems = 20) {
   return lines.join('\n')
 }
 
+function requiredProduct(args) {
+  const product = String(args?.product ?? '').trim()
+  if (!product) throw new Error('product обязателен: укажите явно Chat или XDiary')
+  return product
+}
+
 function buildTools(config, registrations) {
   return [
     {
@@ -92,9 +98,9 @@ function buildTools(config, registrations) {
           role: { type: 'string', description: 'Твоя роль-отправитель в петле, например "@DO" или "@LM".' },
           to: { type: 'string', description: 'Адресат: "@BE" или несколько через " + ": "@DO + @TE".' },
           text: { type: 'string', description: 'Текст сообщения (UTF-8). Одна строка без переносов.' },
-          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
+          product: { type: 'string', description: 'Проект обязательно и явно: Chat или XDiary.' },
         },
-        required: ['role', 'to', 'text'],
+        required: ['role', 'to', 'text', 'product'],
         additionalProperties: false,
       },
       output: {
@@ -110,7 +116,7 @@ function buildTools(config, registrations) {
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
       async execute(args, exec) {
-        const product = args.product || await registrations.resolve(args.role, exec?.agent?.session?.id).then((entry) => entry?.product) || config.product
+        const product = requiredProduct(args)
         const raw = await chatFetch(config, '/messages/send', {
           method: 'POST',
           body: JSON.stringify({ correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text }),
@@ -132,9 +138,9 @@ function buildTools(config, registrations) {
         type: 'object',
         properties: {
           role: { type: 'string', description: 'Твоя роль-получатель, например "@LM". Возвращается только адресованное этой роли.' },
-          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
+          product: { type: 'string', description: 'Проект обязательно и явно: Chat или XDiary.' },
         },
-        required: ['role'],
+        required: ['role', 'product'],
         additionalProperties: false,
       },
       output: {
@@ -145,8 +151,8 @@ function buildTools(config, registrations) {
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      async execute(args, exec) {
-        const productName = args.product || await registrations.resolve(args.role, exec?.agent?.session?.id).then((entry) => entry?.product) || config.product
+      async execute(args) {
+        const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
         const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' })
         return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(raw)}`, 12000) }
@@ -161,8 +167,9 @@ function buildTools(config, registrations) {
         type: 'object',
         properties: {
           limit: { type: 'number', description: 'Сколько последних сообщений вернуть (по умолчанию 10).' },
-          product: { type: 'string', description: 'Проект (Chat/XDiary). По умолчанию из конфига бандла.' },
+          product: { type: 'string', description: 'Проект обязательно и явно: Chat или XDiary.' },
         },
+        required: ['product'],
         additionalProperties: false,
       },
       output: {
@@ -175,14 +182,14 @@ function buildTools(config, registrations) {
       },
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
-        const product = encodeURIComponent(args.product || config.product)
+        const product = encodeURIComponent(requiredProduct(args))
         const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' })
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
       },
     },
     {
       name: 'chat_register',
-      description: 'Зарегистрировать роль текущей сессии в проекте. После этого chat_send/chat_inbox выбирают product автоматически.',
+      description: 'Зарегистрировать роль текущей сессии для role→session/push. Product в chat_send/chat_inbox/chat_recent указывается явно.',
       parameters: {
         type: 'object',
         properties: {

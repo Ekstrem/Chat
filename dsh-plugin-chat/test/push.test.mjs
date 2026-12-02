@@ -109,7 +109,7 @@ test('сообщение адресату доставляется в его с�
   assert.equal(harness.push.state.pendingList().length, 0);
 });
 
-test('несколько адресатов получают каждый своё; автора не будим', async () => {
+test('несколько адресатов получают каждый своё, включая одинаковый тег', async () => {
   const harness = makeHarness({
     feed: [message('m1', '@BE', ['@DO', '@BE', '@TL'], 'привет', 100)],
     sessions: { DO: 's-do', BE: 's-be', TL: 's-tl' },
@@ -117,7 +117,7 @@ test('несколько адресатов получают каждый сво
 
   await harness.push.poll();
 
-  assert.deepEqual(harness.sent.map((item) => item.sessionId).sort(), ['s-do', 's-tl']);
+  assert.deepEqual(harness.sent.map((item) => item.sessionId).sort(), ['s-be', 's-do', 's-tl']);
 });
 
 test('роль вне карты roles не получает ничего', async () => {

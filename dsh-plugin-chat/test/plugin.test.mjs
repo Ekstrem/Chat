@@ -149,7 +149,7 @@ test('chat_recent возвращает последние сообщения ч�
   try {
     plugin.apply(ctx, { push: { enabled: false } })
     const recent = ctx.tools.registered.find((tool) => tool.name === 'chat_recent')
-    const result = await recent.execute({ limit: 2 })
+    const result = await recent.execute({ limit: 2, product: 'Chat' })
 
     assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=2')))
     assert.ok(result.detail.includes('старое'))
@@ -162,7 +162,7 @@ test('chat_recent возвращает последние сообщения ч�
   }
 })
 
-test('MCP read tools передают product по умолчанию и per-call', async () => {
+test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()
   const ctx = fakeContext()
@@ -176,9 +176,10 @@ test('MCP read tools передают product по умолчанию и per-cal
     plugin.apply(ctx, { product: 'Chat', registrationFile, push: { enabled: false } })
     const inbox = ctx.tools.registered.find((tool) => tool.name === 'chat_inbox')
     const recent = ctx.tools.registered.find((tool) => tool.name === 'chat_recent')
+    const send = ctx.tools.registered.find((tool) => tool.name === 'chat_send')
 
-    await inbox.execute({ role: '@BE' })
-    await recent.execute({ limit: 3 })
+    await inbox.execute({ role: '@BE', product: 'Chat' })
+    await recent.execute({ limit: 3, product: 'Chat' })
     await inbox.execute({ role: '@BE', product: 'XDiary' })
     await recent.execute({ limit: 4, product: 'XDiary' })
 
@@ -186,12 +187,15 @@ test('MCP read tools передают product по умолчанию и per-cal
     assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=3&product=Chat')))
     assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40BE&product=XDiary')))
     assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=4&product=XDiary')))
+    await assert.rejects(() => inbox.execute({ role: '@BE' }), /product обязателен/)
+    await assert.rejects(() => recent.execute({ limit: 2 }), /product обязателен/)
+    await assert.rejects(() => send.execute({ role: '@BE', to: '@DO', text: 'без продукта' }), /product обязателен/)
   } finally {
     await cleanup(plugin, registrationFile)
   }
 })
 
-test('chat_register сохраняет биндинги и разрешает product по текущей сессии', async () => {
+test('chat_register сохраняет биндинги; product обязателен в вызовах', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()
   const ctx = fakeContext()
@@ -221,12 +225,12 @@ test('chat_register сохраняет биндинги и разрешает pr
     plugin.apply(restarted, { product: 'Chat', registrationFile, push: { enabled: false } })
     const inbox = restarted.tools.registered.find((tool) => tool.name === 'chat_inbox')
     const send = restarted.tools.registered.find((tool) => tool.name === 'chat_send')
-    await inbox.execute({ role: '@LM' }, exec('session-xdiary'))
-    await send.execute({ role: '@LM', to: '@BE', text: 'из Chat' }, exec('session-chat'))
+    await inbox.execute({ role: '@LM', product: 'XDiary' }, exec('session-xdiary'))
+    await send.execute({ role: '@LM', to: '@BE', text: 'из Chat', product: 'Chat' }, exec('session-chat'))
 
     assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40LM&product=XDiary')))
     assert.ok(calls.some((call) => call.body?.product === 'Chat' && call.body?.text === 'из Chat'))
-    await assert.rejects(() => inbox.execute({ role: '@LM' }), /нескольких продуктах/)
+    await assert.rejects(() => inbox.execute({ role: '@LM' }), /product обязателен/)
   } finally {
     await cleanup(plugin, registrationFile)
   }
@@ -282,6 +286,36 @@ test('push: новое сообщение будит сессию адресат
     assert.ok(followups[0].content[0].text.includes(longText))
     assert.ok(followups[0].content[0].text.includes('messageId m-1'))
     assert.ok(followups[0].content[0].text.includes('от BE'))
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
+test('push: одинаковый тег отправителя и адресата не блокирует доставку', async () => {
+  const stateFile = await tmpState()
+  const plugin = await loadPlugin()
+  const followups = []
+  const ctx = fakeContext({
+    agents: new Map([['session-do', { followup: (message) => followups.push(message) }]]),
+  })
+  let feed = []
+  const { fetchMock } = fakeFetch([
+    ['/messages/last-timestamp', () => '500'],
+    ['/messages/recent', () => ({ since: 0, messages: feed })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    provideSessions(ctx)
+    await bridge.start()
+    // @LM XDiary → @LM Chat и обычный self-send имеют одинаковый tag: оба доставляются.
+    feed = [{ messageId: 'm-same-tag', from: '@DO', to: ['@DO'], text: 'другой сессии того же тега', timestamp: 501 }]
+    await bridge.poll()
+    bridge.stop()
+
+    assert.equal(followups.length, 1)
+    assert.ok(followups[0].content[0].text.includes('другой сессии того же тега'))
   } finally {
     await cleanup(plugin, stateFile)
   }

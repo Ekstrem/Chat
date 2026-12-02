@@ -215,8 +215,8 @@ export class ChatPush {
         }
         continue;
       }
-      // Себя не будим: автор и так знает, что написал.
-      if (tag === sender) continue;
+      // Одинаковый тег может означать разные сессии/проекты (@LM XDiary → @LM Chat).
+      // Такие сообщения доставляем: адресат определяется регистрацией и заголовком сессии.
       if (!this.options.roles?.[tag]) continue;
       targets.add(tag);
     }
