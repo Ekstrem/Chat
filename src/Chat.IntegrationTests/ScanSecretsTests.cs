@@ -336,6 +336,43 @@ public sealed class ScanSecretsTests
     }
 
     [Fact]
+    public async Task ScanSecrets_When_Sha256Hex_Should_NotDetect()
+    {
+        // sha256-hex — не base64, не секрет. Negative lookahead исключает чисто-hex.
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", sha256, null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.DoesNotContain(report.Findings, f => f.PatternId == "format.base64");
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_RealBase64WithPlusSlash_Should_Detect()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var base64 = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcnNhAAAADwAAAAZ3NzaC1yc2E+";
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", base64, null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Single(report.Findings, f => f.PatternId == "format.base64");
+    }
+
+    [Fact]
     public async Task ScanSecrets_When_LongPrefixBeforePassword_Should_NotDetect()
     {
         // Осознанный пропуск: XXXpassword= — не отдельное ключевое слово (mypassword= не секрет).

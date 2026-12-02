@@ -28,8 +28,9 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // Base64-блок ≥64 символов (тело PEM без заголовка).
+    // Negative lookahead: чисто-hex (sha256, md5) — не base64, не находка.
     private static readonly Regex Base64Block = new(
-        @"\b[A-Za-z0-9+/]{64,}={0,2}\b",
+        @"\b(?![0-9a-fA-F]+\b)[A-Za-z0-9+/]{64,}={0,2}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex AwsAccessKey = new(
