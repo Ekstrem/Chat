@@ -28,6 +28,7 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // Base64-блок ≥64 символов (тело PEM без заголовка).
+    // Блоки короче 64 намеренно пропускаются: короткий base64 неотличим от обычного текста.
     // Явные границы: + / = внутри блока валидны, \b их разрывал.
     // Чисто-hex (sha256/md5) исключается кодом, чтобы не отбрасывать base64 с hex-префиксом.
     private static readonly Regex Base64Block = new(
