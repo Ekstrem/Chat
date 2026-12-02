@@ -101,13 +101,40 @@ public sealed class ReadInboxHandlerTests
         await db.SaveChangesAsync();
         var handler = CreateHandler(db);
 
-        var first = await handler.Handle(new ReadInboxQuery("@DO"), CancellationToken.None);
-        var second = await handler.Handle(new ReadInboxQuery("@TE"), CancellationToken.None);
+        var first = await handler.Handle(new ReadInboxQuery("@DO", "Chat"), CancellationToken.None);
+        var second = await handler.Handle(new ReadInboxQuery("@TE", "Chat"), CancellationToken.None);
+        var crossProduct = await handler.Handle(new ReadInboxQuery("@DO"), CancellationToken.None);
 
         Assert.Equal(messageId, Assert.Single(first.Messages).MessageId);
         Assert.Equal(messageId, Assert.Single(second.Messages).MessageId);
+        Assert.Empty(crossProduct.Messages);
         Assert.Equal(300, first.ReadUpTo);
         Assert.Equal(300, second.ReadUpTo);
+    }
+
+    [Fact]
+    public async Task ReadInbox_When_AllTargetsXDiary_Should_IsolateProductsAndCrossMode()
+    {
+        await using var db = CreateDb();
+        var allXd = Guid.NewGuid();
+        var allChat = Guid.NewGuid();
+        var directXd = Guid.NewGuid();
+        db.Inbox.AddRange(
+            InboxRow("ALL", allXd, "XDiary", 300, "всем XDiary"),
+            InboxRow("ALL", allChat, "Chat", 400, "всем Chat"),
+            InboxRow("@DO", directXd, "XDiary", 250, "прямой DO XDiary"));
+        await db.SaveChangesAsync();
+        var handler = CreateHandler(db);
+
+        var xdDo = await handler.Handle(new ReadInboxQuery("@DO", "XDiary"), CancellationToken.None);
+        var xdTe = await handler.Handle(new ReadInboxQuery("@TE", "XDiary"), CancellationToken.None);
+        var chatDo = await handler.Handle(new ReadInboxQuery("@DO", "Chat"), CancellationToken.None);
+        var crossDo = await handler.Handle(new ReadInboxQuery("@DO"), CancellationToken.None);
+
+        Assert.Equal(new[] { directXd, allXd }, xdDo.Messages.Select(row => row.MessageId).ToArray());
+        Assert.Equal(allXd, Assert.Single(xdTe.Messages).MessageId);
+        Assert.Equal(allChat, Assert.Single(chatDo.Messages).MessageId);
+        Assert.Equal(directXd, Assert.Single(crossDo.Messages).MessageId);
     }
 
     private static ReadDbContext CreateDb()

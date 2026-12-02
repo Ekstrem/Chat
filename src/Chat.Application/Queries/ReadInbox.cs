@@ -38,7 +38,8 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .FirstOrDefault();
 
         var query = _inbox.GetQueryable()
-            .Where(row => (row.Role == request.Role || row.Role == "ALL")
+            .Where(row => (row.Role == request.Role ||
+                           (hasProductFilter && row.Role == "ALL" && row.Product == productKey))
                           && (cursor == null || row.Timestamp > cursor));
 
         if (hasProductFilter)
