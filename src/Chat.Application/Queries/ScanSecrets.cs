@@ -28,9 +28,10 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // Base64-блок ≥64 символов (тело PEM без заголовка).
-    // Negative lookahead: чисто-hex (sha256, md5) — не base64, не находка.
+    // Явные границы: + / = внутри блока валидны, \b их разрывал.
+    // Чисто-hex (sha256/md5) исключается кодом, чтобы не отбрасывать base64 с hex-префиксом.
     private static readonly Regex Base64Block = new(
-        @"\b(?![0-9a-fA-F]+\b)[A-Za-z0-9+/]{64,}={0,2}\b",
+        @"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex AwsAccessKey = new(
@@ -117,11 +118,11 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
     {
         var ranges = new List<(int Start, int End)>();
 
-        void AddMatches(Regex pattern, bool isKeyword)
+        void AddMatches(Regex pattern, bool isKeyword, bool excludeHex = false)
         {
             foreach (Match m in pattern.Matches(text))
             {
-                if (!m.Success) continue;
+                if (!m.Success || (excludeHex && IsHexOnly(m.Value))) continue;
                 var start = m.Index;
                 var end = m.Index + m.Length;
                 if (isKeyword)
@@ -144,17 +145,22 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         AddMatches(KeywordSecret, true);
         AddMatches(BearerToken, false);
         AddMatches(ConnectionString, false);
-        AddMatches(Base64Block, false);
+        AddMatches(Base64Block, false, excludeHex: true);
 
         return ranges;
     }
+
+    private static bool IsHexOnly(string value)
+        => value.TrimEnd('=').All(Uri.IsHexDigit);
 
     private static void CheckPattern(
         string text, Regex pattern, string patternId, string severity, string action,
         MessageReadModel row, List<SecretFinding> findings,
         List<(int Start, int End)> allValueRanges)
     {
-        var matches = pattern.Matches(text).Where(m => m.Success).ToList();
+        var matches = pattern.Matches(text)
+            .Where(m => m.Success && (patternId != "format.base64" || !IsHexOnly(m.Value)))
+            .ToList();
         if (matches.Count == 0) return;
 
         foreach (var match in matches)

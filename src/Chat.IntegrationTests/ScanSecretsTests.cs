@@ -355,21 +355,33 @@ public sealed class ScanSecretsTests
     }
 
     [Fact]
-    public async Task ScanSecrets_When_RealBase64WithPlusSlash_Should_Detect()
+    public async Task ScanSecrets_When_Base64ContainsPlusSlashOrPadding_Should_Detect()
     {
         await using var harness = await PostgresHarness.CreateAsync();
-        var messageId = Guid.NewGuid();
-        var base64 = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcnNhAAAADwAAAAZ3NzaC1yc2E+";
-        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
-            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
-            "Chat", "@BE", "@DO", base64, null, null, null);
-        await harness.Handler.ProjectAsync(result.Event);
-
         var handler = new ScanSecretsHandler(
             new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
-        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+        var cases = new[]
+        {
+            string.Concat(Enumerable.Repeat("Q+", 32)),       // ровно 64, '+' внутри
+            string.Concat(Enumerable.Repeat("a/", 32)),       // ровно 64, '/' после hex-символа
+            "xyz" + new string('D', 61) + "==",             // padding
+            new string('A', 62) + "+/"                       // hex-префикс, затем '+'
+        };
 
-        Assert.Single(report.Findings, f => f.PatternId == "format.base64");
+        for (var index = 0; index < cases.Length; index++)
+        {
+            var base64 = cases[index];
+            var product = $"Chat-{index}";
+            var result = PostgresHarness.EmptyAggregate(Guid.NewGuid()).SendMessage(
+                CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+                product, "@BE", "@DO", base64, null, null, null);
+            await harness.Handler.ProjectAsync(result.Event);
+
+            var report = await handler.Handle(new ScanSecretsQuery(Product: product), CancellationToken.None);
+
+            var finding = Assert.Single(report.Findings, f => f.PatternId == "format.base64");
+            Assert.DoesNotContain(base64, finding.Excerpt);
+        }
     }
 
     [Fact]
