@@ -58,6 +58,14 @@ export class RegistrationStore {
       .sort((left, right) => right.updatedAt - left.updatedAt)[0];
   }
 
+  async sessionsForRole(role) {
+    await this.ready;
+    const normalized = normalizeRole(role);
+    return this.entries
+      .filter((item) => normalizeRole(item.role) === normalized)
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+
   async flush() {
     await this.fs.mkdir(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;

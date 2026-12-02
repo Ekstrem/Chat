@@ -53,6 +53,7 @@ export class ChatPush {
     this.escalate = deps.escalate;
     /** Опционально: проверка серверного inbox (п.4 требований плагина). */
     this.fetchInbox = deps.fetchInbox;
+    this.expandTarget = deps.expandTarget ?? (async (tag) => [tag]);
     this.now = deps.now ?? (() => Date.now());
     this.timer = undefined;
     this.stopped = true;
@@ -108,18 +109,20 @@ export class ChatPush {
 
     for (const row of rows) {
       stats.fresh += 1;
-      for (const target of this.targetsFor(row.to, row.from)) {
-        if (
-          this.state.enqueue({
-            key: String(row.messageId),
-            target,
-            from: tagOf(row.from),
-            text: String(row.text ?? ''),
-            ts: Number(row.timestamp) || 0,
-            firstAt: this.now(),
-          })
-        ) {
-          stats.enqueued += 1;
+      for (const role of this.targetsFor(row.to, row.from)) {
+        for (const target of await this.expandTarget(role)) {
+          if (
+            this.state.enqueue({
+              key: String(row.messageId),
+              target,
+              from: tagOf(row.from),
+              text: String(row.text ?? ''),
+              ts: Number(row.timestamp) || 0,
+              firstAt: this.now(),
+            })
+          ) {
+            stats.enqueued += 1;
+          }
         }
       }
     }
@@ -369,7 +372,7 @@ export class ChatPush {
 
     // Двойная модель: перед доставкой проверяем, не прочитала ли роль через MCP.
     if (this.options.deduplicateWithInbox && typeof this.fetchInbox === 'function') {
-      const alreadyRead = await this.wasReadViaInbox(target, items);
+      const alreadyRead = await this.wasReadViaInbox(roleOfTarget(target), items);
       if (alreadyRead) {
         this.closeItems(items);
         this.logger.info?.(`[chat-push] → ${target}: роль уже прочитала через MCP, доставка пропущена`);
@@ -408,7 +411,7 @@ export class ChatPush {
 
   /** Текст, который увидит адресат. В pointer-режиме — только факт, не текст. */
   buildText(target, items) {
-    const code = String(target).toUpperCase();
+    const code = roleOfTarget(target);
     const last = items[items.length - 1];
     const ts = new Date(last.ts || 0).toISOString().replace('T', ' ').slice(0, 16);
 
@@ -443,7 +446,7 @@ export class ChatPush {
   }
 
   titleOf(tag) {
-    return wantedLabel(tag, this.options);
+    return wantedLabel(roleOfTarget(tag), this.options);
   }
 
   /** Проверка: прочитала ли роль эти сообщения через MCP-инбокс. */
@@ -475,6 +478,11 @@ export class ChatPush {
     this.loggedAt.set(key, now);
     write();
   }
+}
+
+/** Роль цели без суффикса конкретной сессии (`LM#session-id` → `LM`). */
+function roleOfTarget(target) {
+  return String(target).split('#')[0].toUpperCase();
 }
 
 /** Человекочитаемое имя роли для лога. */

@@ -381,7 +381,20 @@ export function createPush(ctx, raw, transport, registrations) {
   /** Привязка «роль → id сессии»: переименование треда не сбивает адресацию. */
   const bindings = new Map()
 
+  const expandTarget = async (tag) => {
+    if (!registrations) return [tag]
+    const entries = await registrations.sessionsForRole(tag)
+    if (entries.length < 2) return [tag]
+    const rows = await liveSessions()
+    const expanded = entries
+      .filter((entry) => rows.some((row) => row.id === entry.sessionId))
+      .map((entry) => `${tag}#${entry.sessionId}`)
+    return expanded.length > 0 ? expanded : [tag]
+  }
+
   const resolveSession = async (tag) => {
+    // Формат role#sessionId: отдельная очередь на каждую сессию одного тега.
+    if (tag.includes('#')) return tag.slice(tag.indexOf('#') + 1)
     const rows = await liveSessions()
     const registered = await registrations?.sessionForRole(tag, transport.product)
     if (registered?.sessionId && rows.some((row) => row.id === registered.sessionId)) {
@@ -412,6 +425,7 @@ export function createPush(ctx, raw, transport, registrations) {
     logger,
     state,
     resolveSession,
+    expandTarget,
     send,
     fetchRecent: async (since, limit) => {
       const product = encodeURIComponent(transport.product)

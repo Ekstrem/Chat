@@ -321,6 +321,42 @@ test('push: одинаковый тег отправителя и адресат
   }
 })
 
+test('push fanout: одинаковый тег доставляется во все зарегистрированные сессии', async () => {
+  const stateFile = await tmpState()
+  const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
+  const { RegistrationStore } = await import('../lib/registrations.js')
+  const registrations = new RegistrationStore({ file: registrationFile, fs })
+  await registrations.register({ role: '@LM', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
+  await registrations.register({ role: '@LM', product: 'XDiary', session: 'XDiary', sessionId: 'other' })
+  const plugin = await loadPlugin()
+  const calls = []
+  const agent = (id) => ({ followup: (message) => calls.push({ id, message }) })
+  const ctx = fakeContext({
+    agents: new Map([['session-do', agent('session-do')], ['other', agent('other')]]),
+  })
+  let feed = []
+  const { fetchMock } = fakeFetch([
+    ['/messages/last-timestamp', () => '500'],
+    ['/messages/recent', () => ({ since: 0, messages: feed })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport(), registrations)
+    provideSessions(ctx)
+    await bridge.start()
+    feed = [{ messageId: 'm-fanout', from: '@LM', to: ['@LM'], text: 'обеим LM', timestamp: 501 }]
+    await bridge.poll()
+    await bridge.poll()
+    bridge.stop()
+
+    assert.deepEqual(calls.map((call) => call.id).sort(), ['other', 'session-do'])
+    assert.ok(calls.every((call) => call.message.content[0].text.includes('обеим LM')))
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
 test('push использует sessionId из chat_register для role→session', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
