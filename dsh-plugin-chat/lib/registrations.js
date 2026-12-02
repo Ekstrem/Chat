@@ -90,6 +90,12 @@ export class RegistrationStore {
       : [...this.entries];
   }
 
+  async ownsMessage(sessionId, messageId) {
+    await this.ready;
+    const entry = this.entries.find((item) => item.sessionId === sessionId);
+    return entry?.sentMessageIds?.includes(String(messageId)) === true;
+  }
+
   async flush() {
     await this.fs.mkdir(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;

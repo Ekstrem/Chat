@@ -54,6 +54,7 @@ export class ChatPush {
     /** Опционально: проверка серверного inbox (п.4 требований плагина). */
     this.fetchInbox = deps.fetchInbox;
     this.expandTarget = deps.expandTarget ?? (async (tag) => [tag]);
+    this.suppressDelivery = deps.suppressDelivery ?? (async () => false);
     this.now = deps.now ?? (() => Date.now());
     this.timer = undefined;
     this.stopped = true;
@@ -111,6 +112,7 @@ export class ChatPush {
       stats.fresh += 1;
       for (const role of this.targetsFor(row.to, row.from)) {
         for (const target of await this.expandTarget(role)) {
+          if (await this.suppressDelivery(target, row)) continue;
           if (
             this.state.enqueue({
               key: String(row.messageId),

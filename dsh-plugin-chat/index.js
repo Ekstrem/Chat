@@ -427,7 +427,7 @@ export function createPush(ctx, raw, transport, registrations) {
   const expandTarget = async (tag) => {
     if (!registrations) return [tag]
     const entries = await registrations.sessionsForRole(tag)
-    if (entries.length < 2) return [tag]
+    if (entries.length === 0) return [tag]
     const rows = await liveSessions()
     const expanded = entries
       .filter((entry) => rows.some((row) => row.id === entry.sessionId))
@@ -469,6 +469,11 @@ export function createPush(ctx, raw, transport, registrations) {
     state,
     resolveSession,
     expandTarget,
+    suppressDelivery: async (target, row) => {
+      if (!registrations || !target.includes('#')) return false
+      const sessionId = target.slice(target.indexOf('#') + 1)
+      return registrations.ownsMessage(sessionId, row.messageId)
+    },
     send,
     fetchRecent: async (since, limit) => {
       const product = encodeURIComponent(transport.product)
