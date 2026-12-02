@@ -61,6 +61,8 @@ public sealed class ReadInboxHandlerTests
     private static ReadDbContext CreateDb()
         => new(new DbContextOptionsBuilder<ReadDbContext>()
             .UseInMemoryDatabase($"read-inbox-{Guid.NewGuid():N}")
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))
             .Options);
 
     private static ReadInboxHandler CreateHandler(ReadDbContext db)

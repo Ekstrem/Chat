@@ -16,6 +16,8 @@ public sealed class SearchHandlerTests
     {
         await using var db = new ReadDbContext(new DbContextOptionsBuilder<ReadDbContext>()
             .UseInMemoryDatabase($"search-{Guid.NewGuid():N}")
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))
             .Options);
         var expectedId = Guid.NewGuid();
         db.Messages.AddRange(

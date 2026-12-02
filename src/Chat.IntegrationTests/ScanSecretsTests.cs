@@ -297,4 +297,62 @@ public sealed class ScanSecretsTests
             Assert.DoesNotContain("PwSecret3", finding.Excerpt);
         }
     }
+
+    [Fact]
+    public async Task ScanSecrets_When_PemKeyWithBody_Should_MaskEntireBody()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----";
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", pemKey, null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        var finding = Assert.Single(report.Findings, f => f.PatternId == "format.ssh_key");
+        Assert.DoesNotContain("b3BlbnNzaC1rZXktdjE", finding.Excerpt);
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_Base64BlockWithoutHeader_Should_Detect()
+    {
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var base64 = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcnNhAAAADwAAAAZ3NzaC1yc2E=";
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", base64, null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        Assert.Single(report.Findings, f => f.PatternId == "format.base64");
+    }
+
+    [Fact]
+    public async Task ScanSecrets_When_LongPrefixBeforePassword_Should_NotDetect()
+    {
+        // Осознанный пропуск: XXXpassword= — не отдельное ключевое слово (mypassword= не секрет).
+        // lookbehind (?<![A-Za-z]) корректно отклоняет буквенный префикс.
+        await using var harness = await PostgresHarness.CreateAsync();
+        var messageId = Guid.NewGuid();
+        var text = new string('X', 60) + "password=mySecret123";
+        var result = PostgresHarness.EmptyAggregate(messageId).SendMessage(
+            CommandToAggregate.Commit(Guid.NewGuid(), "SendMessage", "@BE", 1000),
+            "Chat", "@BE", "@DO", text, null, null, null);
+        await harness.Handler.ProjectAsync(result.Event);
+
+        var handler = new ScanSecretsHandler(
+            new PostgresReadRepository<IChat, MessageReadModel>(harness.ReadDb));
+        var report = await handler.Handle(new ScanSecretsQuery(), CancellationToken.None);
+
+        // keyword.secret НЕ должен срабатывать — буквенный префикс перед password.
+        Assert.DoesNotContain(report.Findings, f => f.PatternId == "keyword.secret");
+    }
 }

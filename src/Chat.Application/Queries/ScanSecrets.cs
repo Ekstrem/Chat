@@ -21,8 +21,15 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         @"\bghp_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // SSH: заголовок + тело до закрывающего маркера (или до конца текста).
+    // Это закрывает LEAK тела ключа: раньше матчился только заголовок.
     private static readonly Regex SshPrivateKey = new(
-        @"-----BEGIN (OPENSSH|RSA|DSA|EC|PGP) PRIVATE KEY-----",
+        @"-----BEGIN (OPENSSH|RSA|DSA|EC|PGP) PRIVATE KEY-----[\s\S]*?(?:-----END (?:OPENSSH|RSA|DSA|EC|PGP) PRIVATE KEY-----|$)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // Base64-блок ≥64 символов (тело PEM без заголовка).
+    private static readonly Regex Base64Block = new(
+        @"\b[A-Za-z0-9+/]{64,}={0,2}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex AwsAccessKey = new(
@@ -86,6 +93,7 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
             CheckPattern(text, KeywordSecret, "keyword.secret", "medium", "проверить и ротировать секрет", row, findings, allValueRanges);
             CheckPattern(text, BearerToken, "keyword.bearer", "medium", "проверить и ротировать Bearer-токен", row, findings, allValueRanges);
             CheckPattern(text, ConnectionString, "format.connection_string", "medium", "ротировать учётные данные подключения", row, findings, allValueRanges);
+            CheckPattern(text, Base64Block, "format.base64", "high", "проверить: возможно тело приватного ключа", row, findings, allValueRanges);
         }
 
         return Task.FromResult(new SecretScanReport
@@ -135,6 +143,7 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         AddMatches(KeywordSecret, true);
         AddMatches(BearerToken, false);
         AddMatches(ConnectionString, false);
+        AddMatches(Base64Block, false);
 
         return ranges;
     }
