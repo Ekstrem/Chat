@@ -257,6 +257,8 @@ function buildTools(config, registrations) {
           throw new Error('chat_register: role=@тег, product и однострочный session обязательны')
         }
         const sessionId = exec?.agent?.session?.id ?? session
+        const body = JSON.stringify({ correlationToken: randomUUID(), product, role, sessionId })
+        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body })
         await registrations.register({ role, product, session, sessionId })
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },

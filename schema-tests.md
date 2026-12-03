@@ -133,8 +133,9 @@
 
 ## Авторизация (ADR-003, P0) — критерии приёмки
 
-> Статус: ADR-003 принят (по @LM a9c89f5a), реализация @BE (JWT/AddJwtBearer,
-> Access-Control: Grant/Delegation) + @DO (ключи/конфиг dev/prod), **приёмка @TE**.
+> Статус: ADR-003 принят; реализация @BE завершена (JWT/AddJwtBearer,
+> Access-Control: Grant/Delegation, Agent sessions), автоматические A-1..A-10 и PostgreSQL
+> regressions зелёные. @DO настраивает ключи/конфиг dev/prod, **live-приёмка @TE**.
 > Пометки «в работе» снимаются после зелёного прогона по этим критериям.
 > Идентичность — из claims токена (`product`+`role`); параметры `role`/`product`
 > в запросах — только цель, не идентичность; несовпадение → 403. deny-by-default;

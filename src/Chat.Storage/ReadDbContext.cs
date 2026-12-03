@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Chat.InternalContracts;
 using Chat.InternalContracts.Agents;
+using Chat.InternalContracts.Access;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chat.Storage;
@@ -29,6 +30,9 @@ public sealed class ReadDbContext : DbContext
 
     /// <summary>MV agents.</summary>
     public DbSet<AgentReadModel> Agents => Set<AgentReadModel>();
+
+    public DbSet<AgentAccessReadModel> AgentAccess => Set<AgentAccessReadModel>();
+    public DbSet<DelegationAuditReadModel> DelegationAudit => Set<DelegationAuditReadModel>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -115,6 +119,54 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.Property(model => model.State).HasMaxLength(16).IsRequired();
             entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
+        });
+
+        modelBuilder.Entity<AgentAccessReadModel>(entity =>
+        {
+            entity.ToTable("agent_access");
+            entity.HasKey(model => model.Id);
+            entity.Property(model => model.Product).HasMaxLength(64).IsRequired();
+            entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
+            entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
+            if (isNpgsql)
+            {
+                entity.Property(model => model.WriteTargets).HasColumnType("jsonb");
+                entity.Property(model => model.ReadTargets).HasColumnType("jsonb");
+                entity.Property(model => model.Delegations).HasColumnType("jsonb");
+                entity.Property(model => model.Managers).HasColumnType("jsonb");
+            }
+            else
+            {
+                entity.Property(model => model.WriteTargets).HasConversion(
+                    value => JsonSerializer.Serialize(value, JsonOptions),
+                    value => JsonSerializer.Deserialize<List<AccessTargetReadModel>>(value, JsonOptions) ?? new());
+                entity.Property(model => model.ReadTargets).HasConversion(
+                    value => JsonSerializer.Serialize(value, JsonOptions),
+                    value => JsonSerializer.Deserialize<List<AccessTargetReadModel>>(value, JsonOptions) ?? new());
+                entity.Property(model => model.Delegations).HasConversion(
+                    value => JsonSerializer.Serialize(value, JsonOptions),
+                    value => JsonSerializer.Deserialize<List<DelegationReadModel>>(value, JsonOptions) ?? new());
+                entity.Property(model => model.Managers).HasConversion(
+                    value => JsonSerializer.Serialize(value, JsonOptions),
+                    value => JsonSerializer.Deserialize<List<string>>(value, JsonOptions) ?? new());
+            }
+        });
+
+        modelBuilder.Entity<DelegationAuditReadModel>(entity =>
+        {
+            entity.ToTable("delegation_audit");
+            entity.HasKey(model => model.Id);
+            entity.HasIndex(model => model.At);
+            if (isNpgsql)
+            {
+                entity.Property(model => model.Delegation).HasColumnType("jsonb");
+            }
+            else
+            {
+                entity.Property(model => model.Delegation).HasConversion(
+                    value => JsonSerializer.Serialize(value, JsonOptions),
+                    value => JsonSerializer.Deserialize<DelegationAuditEntry>(value, JsonOptions) ?? new());
+            }
         });
 
         modelBuilder.Entity<IntegrationEventEntry>(entity =>

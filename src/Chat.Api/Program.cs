@@ -1,5 +1,7 @@
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
+using Chat.AccessControl.Domain;
+using Chat.AccessControl.Domain.Abstraction;
 using Chat.Agents.Domain;
 using Chat.Agents.Domain.Abstraction;
 using Chat.Api.Observability;
@@ -10,9 +12,12 @@ using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.DomainServices;
 using Chat.DomainServices.Agents;
+using Chat.DomainServices.Access;
 using Chat.InternalContracts;
 using Chat.Storage;
 using Chat.Storage.Agents;
+using Chat.Storage.Access;
+using Chat.InternalContracts.Access;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Configuration;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Extensions;
@@ -33,6 +38,7 @@ builder.Host.ConfigureContainer<ContainerBuilder>(container =>
 {
     container.RegisterModule<RegisterDependencies>();
     container.RegisterModule<RegisterAgentsDependencies>();
+    container.RegisterModule<RegisterAccessDependencies>();
 });
 
 var deploymentProfile = builder.Configuration["DeploymentProfile"];
@@ -56,6 +62,7 @@ var voRegistry = ChatValueObjectRegistry.Build();
 builder.Services.AddSingleton(voRegistry);
 builder.Services.AddSingleton(ChatValueObjectRegistry.CreateSerializer());
 builder.Services.AddSingleton<AgentsValueObjectSerializer>();
+builder.Services.AddSingleton<AccessValueObjectSerializer>();
 
 // Npgsql: EnableDynamicJson — обработка CLR-типов (List<T>, Dictionary<K,V>) как jsonb
 // без ручного HasConversion. Нужно для обоих контекстов: EventStore (чтение событий)
@@ -70,6 +77,7 @@ var readDataSource = new Npgsql.NpgsqlDataSourceBuilder(readDb)
 // Библиотечные extension-методы регистрируют репозитории и контексты.
 builder.Services.AddScoped<IEventStreamRehydrator<IChat, IChatAnemicModel>, MessageEventStreamRehydrator>();
 builder.Services.AddScoped<IEventStreamRehydrator<IAgents, IAgentAnemicModel>, AgentEventStreamRehydrator>();
+builder.Services.AddScoped<IEventStreamRehydrator<IAccessControl, IAgentAccessAnemicModel>, AccessEventStreamRehydrator>();
 builder.Services.AddEventStorePostgres<IChat, IChatAnemicModel>(commandDb, options =>
 {
     options.Strategy = EventStoreStrategy.FullEventSourcing;
@@ -77,6 +85,12 @@ builder.Services.AddEventStorePostgres<IChat, IChatAnemicModel>(commandDb, optio
 });
 
 builder.Services.AddEventBusInMemory();
+
+builder.Services.AddEventStorePostgres<IAccessControl, IAgentAccessAnemicModel>(commandDb, options =>
+{
+    options.Strategy = EventStoreStrategy.FullEventSourcing;
+    options.SchemaName = eventStoreSchema;
+});
 
 builder.Services.AddEventStorePostgres<IAgents, IAgentAnemicModel>(commandDb, options =>
 {
@@ -88,6 +102,8 @@ builder.Services.AddReadStorePostgres<IChat, MessageReadModel, ReadDbContext>(re
 builder.Services.AddReadStorePostgres<IChat, InboxRowReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IChat, LastReadReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 builder.Services.AddReadStorePostgres<IAgents, AgentReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+builder.Services.AddReadStorePostgres<IAccessControl, AgentAccessReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+builder.Services.AddReadStorePostgres<IAccessControl, DelegationAuditReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 
 // Add*StorePostgres создают контексты из строки подключения. Переопределяем ПОСЛЕ них,
 // чтобы и Event Store, и Read Store использовали data source с EnableDynamicJson.
@@ -114,6 +130,9 @@ builder.Services.AddSingleton<MessageEventStoreHandler>();
 builder.Services.AddSingleton<AgentEventStoreHandler>();
 builder.Services.AddSingleton<AgentEventHandler>();
 builder.Services.AddScoped<AgentProjectionWriter>();
+builder.Services.AddSingleton<AccessEventStoreHandler>();
+builder.Services.AddSingleton<AccessEventHandler>();
+builder.Services.AddScoped<AccessProjectionWriter>();
 builder.Services.AddSingleton<IntegrationEventHub>();
 builder.Services.AddScoped<IntegrationEventLog>();
 builder.Services.AddSingleton<MessageEventHandler>();
@@ -152,6 +171,8 @@ eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventStoreHandl
 eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventHandler>());
 eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventStoreHandler>());
 eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>());
+eventBus.Subscribe<IAccessControl>(app.Services.GetRequiredService<AccessEventStoreHandler>());
+eventBus.Subscribe<IAccessControl>(app.Services.GetRequiredService<AccessEventHandler>());
 
 // 5xx → X-Correlation-Id (trace_rule, 03-command-api шапка).
 app.Use(async (context, next) =>

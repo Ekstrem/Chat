@@ -50,6 +50,9 @@ function fakeFetch(routes) {
           : new Response(JSON.stringify(result), { status: 200 });
       }
     }
+    if (url.includes('/agents/register')) {
+      return new Response(JSON.stringify({ success: true, agentId: '00000000-0000-0000-0000-000000000001' }), { status: 200 })
+    }
     if (url.includes('/messages/read-cursor')) {
       return new Response(JSON.stringify({ product: 'Chat', role: '@DO', lastReadAt: null }), { status: 200 })
     }

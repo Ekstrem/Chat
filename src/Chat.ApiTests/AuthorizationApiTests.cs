@@ -98,6 +98,21 @@ public sealed class AuthorizationApiTests
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
 
+    [Fact]
+    public async Task Agents_When_RegisterForeignOrCurrentSessionWithoutService_Should_Return403()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+        using var foreign = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@AR", sessionId = "foreign"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var session = await client.GetAsync("/agents/current-session?product=Chat&role=%40AR");
+        Assert.Equal(HttpStatusCode.Forbidden, session.StatusCode);
+    }
+
     private static object Request(string role, string text) => new
     {
         correlationToken = Guid.NewGuid(), product = "Chat", role, to = "@DO", text,

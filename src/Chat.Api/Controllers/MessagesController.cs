@@ -2,6 +2,8 @@ using Chat.Application;
 using Chat.Api.Security;
 using Chat.Application.Commands;
 using Chat.Application.Queries;
+using Chat.Application.Access;
+using Chat.AccessControl.Domain.Abstraction;
 using Chat.InternalContracts.Views;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -27,17 +29,20 @@ public sealed class MessagesController : ControllerBase
             ? null
             : StatusCode(StatusCodes.Status403Forbidden, new { reasons = new[] { "identity: claim не соответствует цели" } });
 
-    private ActionResult? RequireProduct(string? product)
-        => string.IsNullOrWhiteSpace(product) || Identity.CanUseProduct(product)
-            ? null
-            : StatusCode(StatusCodes.Status403Forbidden, new { reasons = new[] { "product: нет права на ленту" } });
+    private async Task<ActionResult?> RequireProduct(string? product)
+    {
+        if (string.IsNullOrWhiteSpace(product) || Identity.IsBypass || Identity.IsService || Identity.IsLm ||
+            string.Equals(Identity.Product, product, StringComparison.Ordinal)) return null;
+        var verdict = await _mediator.Send(new CanReadQuery(Identity.Product, Identity.Role, product));
+        return verdict.Allowed ? null : StatusCode(403, new { reasons = new[] { verdict.Reason } });
+    }
 
     private string? EffectiveProduct(string? product)
         => Identity.IsBypass || Identity.IsService || Identity.IsLm || !string.IsNullOrWhiteSpace(product)
             ? product
             : Identity.Product;
 
-    private ActionResult? RequireWriteTargets(string senderProduct, string to)
+    private async Task<ActionResult?> RequireWriteTargets(string senderProduct, string to)
     {
         if (Identity.IsBypass) return null;
         foreach (var token in to.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -46,13 +51,14 @@ public sealed class MessagesController : ControllerBase
             var targetProduct = parts.Length >= 3 ? parts[^1]
                 : token.StartsWith("ALL@", StringComparison.OrdinalIgnoreCase) ? token[4..]
                 : senderProduct;
-            var targetRole = token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase) ? "ALL" : "@" + parts.ElementAtOrDefault(1);
-            var sameProduct = string.Equals(targetProduct, Identity.Product, StringComparison.Ordinal);
-            var lmBridge = Identity.IsLm && string.Equals(targetRole, "@LM", StringComparison.OrdinalIgnoreCase);
-            if (!sameProduct && !lmBridge)
+            var target = token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase)
+                ? targetProduct
+                : $"@{parts.ElementAtOrDefault(1)}@{targetProduct}";
+            var verdict = await _mediator.Send(new CanWriteQuery(Identity.Product, Identity.Role, target));
+            if (!verdict.Allowed)
             {
                 return StatusCode(StatusCodes.Status403Forbidden,
-                    new { reasons = new[] { $"to: нет права на адресат {token}" } });
+                    new { reasons = new[] { verdict.Reason }, escalationRole = verdict.EscalationRole });
             }
         }
         return null;
@@ -79,7 +85,8 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
         }
 
-        var denied = RequireSelf(request.Product, request.Role) ?? RequireWriteTargets(request.Product, request.To);
+        var denied = RequireSelf(request.Product, request.Role);
+        denied ??= await RequireWriteTargets(request.Product, request.To);
         if (denied is not null) return denied;
 
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
@@ -198,7 +205,7 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] string? product = null,
         CancellationToken cancellationToken = default)
     {
-        var denied = RequireProduct(product);
+        var denied = await RequireProduct(product);
         if (denied is not null) return denied;
         return Ok(await _mediator.Send(new RecentQuery(since, limit, EffectiveProduct(product)), cancellationToken).ConfigureAwait(false));
     }
@@ -214,7 +221,7 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] long? timestamp = null,
         CancellationToken cancellationToken = default)
     {
-        var denied = RequireProduct(product);
+        var denied = await RequireProduct(product);
         if (denied is not null) return denied;
         return Ok(await _mediator.Send(new SearchQuery(text, to, from, EffectiveProduct(product), limit, timestamp), cancellationToken).ConfigureAwait(false));
     }
@@ -233,7 +240,7 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] int limit = 1000,
         CancellationToken cancellationToken = default)
     {
-        var denied = RequireProduct(product);
+        var denied = await RequireProduct(product);
         if (denied is not null) return denied;
         return Ok(await _mediator.Send(new ScanSecretsQuery(EffectiveProduct(product), since, role, limit), cancellationToken).ConfigureAwait(false));
     }
