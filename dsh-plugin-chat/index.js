@@ -387,6 +387,7 @@ function normalizeOptions(raw = {}) {
     sessionId: String(raw.sessionId ?? ''),
     role: String(raw.role ?? ''),
     product: String(raw.product ?? ''),
+    allowUnscoped: raw.allowUnscoped === undefined ? Boolean(raw.stateFile) : raw.allowUnscoped === true,
     stateDirectory: String(raw.stateDirectory ?? path.join(os.homedir(), '.dsh', 'chat-loop')),
     // Только для изолированных тестов legacy-конфигов; production использует stateDirectory/sessionId.
     stateFile: raw.stateFile ? String(raw.stateFile) : '',
@@ -424,7 +425,13 @@ export function createPush(ctx, raw, transport, registrations) {
     }
   })
 
-  const ownerSessionId = options.sessionId || globalThis.exec?.agent?.session?.id || ''
+  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || ''
+  // Явный stateFile используется только изолированными legacy-тестами: процессный env там не применяем.
+  const ownerSessionId = options.sessionId || (options.stateFile ? '' : runtimeSessionId)
+  if (!ownerSessionId && !options.allowUnscoped) {
+    logger.warn('[chat-push] sessionId не определён; мост остановлен, чтобы не обслуживать чужие сессии')
+    return undefined
+  }
   const safeSessionId = ownerSessionId.replace(/[^A-Za-z0-9_-]/g, '_')
   const stateFile = ownerSessionId
     ? path.join(options.stateDirectory, `${safeSessionId}.json`)

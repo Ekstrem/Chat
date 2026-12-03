@@ -700,6 +700,63 @@ test('push: чистый старт без состояния — мост за�
     await cleanup(plugin, stateFile)
   }
 })
+test('push: без sessionId production не включает unscoped fallback', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-no-scope-'))
+  const plugin = await loadPlugin()
+  const previous = process.env.DSH_AGENT_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  try {
+    const bridge = plugin.createPush(fakeContext(), { stateDirectory: directory }, defaultTransport())
+    assert.equal(bridge, undefined)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_AGENT_SESSION_ID
+    else process.env.DSH_AGENT_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('push: DSH_AGENT_SESSION_ID изолирует state и доставку в свою сессию', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-env-scope-'))
+  const plugin = await loadPlugin()
+  const previous = process.env.DSH_AGENT_SESSION_ID
+  process.env.DSH_AGENT_SESSION_ID = 'session-do'
+  const followups = []
+  const ctx = fakeContext({
+    agents: new Map([
+      ['session-do', { followup: (message) => followups.push(message) }],
+      ['other', { followup: () => assert.fail('чужая сессия не должна просыпаться') }],
+    ]),
+  })
+  const { fetchMock } = fakeFetch([
+    ['/messages/recent', () => ({ since: 0, messages: [
+      { messageId: 'm-env', from: '@BE', to: [{ product: 'Chat', role: '@DO' }], text: 'env scope', timestamp: 501, product: 'Chat' },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, {
+      stateDirectory: directory, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    }, defaultTransport())
+    provideSessions(ctx)
+    await bridge.start()
+    bridge.stop()
+
+    assert.equal(followups.length, 1)
+    const state = JSON.parse(await fs.readFile(path.join(directory, 'session-do.json'), 'utf8'))
+    assert.equal(state.role, '@DO')
+    assert.equal(state.product, 'Chat')
+    assert.equal('cursor' in state, false)
+    await assert.rejects(fs.stat(path.join(directory, 'unscoped.json')), { code: 'ENOENT' })
+  } finally {
+    if (previous === undefined) delete process.env.DSH_AGENT_SESSION_ID
+    else process.env.DSH_AGENT_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
   function defaultTransport() {
   return { baseUrl: 'http://chat.test', product: 'Chat', timeoutMs: 5000 }
 }
