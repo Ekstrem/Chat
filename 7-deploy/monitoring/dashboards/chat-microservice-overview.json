@@ -610,7 +610,7 @@
       },
       "targets": [
         {
-          "expr": "rate(xdiary_process_cpu_time_seconds_total{service=~\"$service\"}[5m]) * 100",
+          "expr": "rate(chat_process_cpu_time_seconds_total{service=~\"$service\"}[5m]) * 100",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -649,7 +649,7 @@
       },
       "targets": [
         {
-          "expr": "xdiary_process_memory_working_set_bytes{service=~\"$service\"}",
+          "expr": "chat_process_memory_working_set_bytes{service=~\"$service\"}",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
