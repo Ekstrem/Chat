@@ -46,7 +46,11 @@ async function chatFetch(config, path, init) {
   const response = await fetch(config.baseUrl + path, {
     ...init,
     signal: AbortSignal.timeout(config.timeoutMs),
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}),
+      ...(init?.headers ?? {})
+    },
   })
   const body = await response.text()
   if (!response.ok) {
@@ -302,6 +306,7 @@ export function apply(ctx, config) {
     baseUrl: config?.baseUrl ?? 'http://127.0.0.1:18090',
     product: config?.product ?? 'Chat',
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : 15000,
+    token: config?.token ?? '',
   }
   const registrations = new RegistrationStore({
     file: config?.registrationFile ?? path.join(os.homedir(), '.dsh', 'chat-registrations.json'),
@@ -315,7 +320,8 @@ export function apply(ctx, config) {
     if (!sessionId || bridges.has(sessionId)) return
     let push
     try {
-      push = createPush(ctx, { ...config?.push, sessionId }, transport, registrations)
+      push = createPush(ctx, { ...config?.push, sessionId },
+      { ...transport, token: config?.push?.serviceToken ?? transport.token }, registrations)
     } catch (error) {
       console.error('[chat-push] мост не запустился:', error?.stack ?? error)
       return

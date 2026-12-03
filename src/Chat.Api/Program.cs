@@ -2,6 +2,7 @@ using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Chat.Api.Observability;
 using Chat.Api.Notifications;
+using Chat.Api.Security;
 using Chat.Application.Commands;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
@@ -109,6 +110,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHealthChecks();
 builder.Services.AddChatMetrics(typeof(Program).Assembly);
+builder.Services.AddChatAuthentication(builder.Environment, builder.Configuration);
+builder.Services.AddTransient<ChatAuthenticationMiddleware>();
 
 var app = builder.Build();
 
@@ -119,6 +122,9 @@ if (!app.Environment.IsEnvironment("Testing"))
     scope.ServiceProvider.GetRequiredService<EventStoreDbContext>().Database.Migrate();
     scope.ServiceProvider.GetRequiredService<ReadDbContext>().Database.Migrate();
 }
+
+app.UseAuthentication();
+app.UseMiddleware<ChatAuthenticationMiddleware>();
 
 var eventBus = app.Services.GetRequiredService<IEventBus>();
 eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventStoreHandler>());

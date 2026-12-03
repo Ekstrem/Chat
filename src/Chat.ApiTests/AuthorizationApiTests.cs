@@ -1,0 +1,120 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.IdentityModel.Tokens;
+using Xunit;
+
+namespace Chat.ApiTests;
+
+/// <summary>BE-003 A-1..A-4: JWT identity, 401/403 и service-token.</summary>
+public sealed class AuthorizationApiTests
+{
+    private const string SigningKey = "chat-test-signing-key-32-bytes-minimum";
+
+    [Fact]
+    public async Task Messages_When_NoToken_Should_Return401()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Inbox_When_LmRequestsForeignRole_Should_Return403_OwnReturns200()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@LM"));
+        using var foreign = await client.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@AR"));
+        using var own = await client.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+    }
+
+    [Fact]
+    public async Task Send_When_BodyRoleDiffersFromClaim_Should_Return403_OwnReturns200()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+
+        using var foreign = await client.PostAsJsonAsync("/messages/send", Request("@DO", "foreign"));
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var own = await client.PostAsJsonAsync("/messages/send", Request("@BE", "own"));
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeedsAndCursor_When_ServiceToken_Should_ReadOnly()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", Token("Chat", "@poller", "service"));
+
+        using var foreignFeed = await client.GetAsync("/messages/recent?product=XDiary");
+        Assert.Equal(HttpStatusCode.OK, foreignFeed.StatusCode);
+        using var cursor = await client.GetAsync("/messages/read-cursor?role=%40AR&product=XDiary");
+        Assert.Equal(HttpStatusCode.OK, cursor.StatusCode);
+        using var write = await client.PostAsJsonAsync("/messages/send", Request("@poller", "service write"));
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+    }
+
+    [Fact]
+    public async Task Recent_When_AgentReadsForeignProduct_Should_Return403()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+        using var response = await client.GetAsync("/messages/recent?product=XDiary");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Send_When_CrossTeamWithoutGrant_Should_Return403_LmToLmAlwaysAllowed()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+        using var denied = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "@LM@XDiary", text = "denied",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@LM"));
+        using var allowed = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@LM", to = "@LM@XDiary", text = "lm bridge",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+    }
+
+    private static object Request(string role, string text) => new
+    {
+        correlationToken = Guid.NewGuid(), product = "Chat", role, to = "@DO", text,
+        attachments = Array.Empty<Guid>(), replyTo = (Guid?)null,
+        extendedFields = new Dictionary<string, string>()
+    };
+
+    internal static string Token(string product, string role, string kind = "agent")
+    {
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey)), SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(
+            issuer: "chat",
+            audience: "chat",
+            claims: new[] { new Claim("product", product), new Claim("role", role), new Claim("kind", kind) },
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: credentials);
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+}

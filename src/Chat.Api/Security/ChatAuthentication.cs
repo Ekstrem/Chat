@@ -1,0 +1,72 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Chat.Api.Security;
+
+/// <summary>JWT HS256 и явный trusted dev bypass (ADR-002).</summary>
+public static class ChatAuthentication
+{
+    public static bool BypassRequested(IHostEnvironment environment, IConfiguration configuration)
+    {
+        if (configuration.GetValue<bool>("BypassAuth")) return true;
+        return string.IsNullOrWhiteSpace(configuration["Jwt:SigningKey"])
+               && (environment.IsDevelopment() || environment.IsEnvironment("Testing"));
+    }
+
+    public static void AddChatAuthentication(
+        this IServiceCollection services,
+        IHostEnvironment environment,
+        IConfiguration configuration)
+    {
+        var signingKey = configuration["Jwt:SigningKey"];
+        if (!string.IsNullOrWhiteSpace(signingKey))
+        {
+            services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+                .AddJwtBearer(options =>
+                {
+                    options.MapInboundClaims = false;
+                    options.TokenValidationParameters = new TokenValidationParameters
+                    {
+                        ValidateIssuer = true,
+                        ValidIssuer = "chat",
+                        ValidateAudience = true,
+                        ValidAudience = "chat",
+                        ValidateIssuerSigningKey = true,
+                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
+                        ValidateLifetime = true,
+                        ClockSkew = TimeSpan.FromSeconds(30)
+                    };
+                });
+        }
+        else
+        {
+            services.AddAuthentication();
+        }
+        services.AddSingleton(new ChatAuthenticationState(BypassRequested(environment, configuration)));
+    }
+}
+
+public sealed record ChatAuthenticationState(bool Bypass);
+
+/// <summary>401 до входа в защищённые маршруты; /hc, /metrics и swagger остаются инфраструктурными.</summary>
+public sealed class ChatAuthenticationMiddleware : IMiddleware
+{
+    private readonly ChatAuthenticationState _state;
+
+    public ChatAuthenticationMiddleware(ChatAuthenticationState state) => _state = state;
+
+    public async Task InvokeAsync(HttpContext context, RequestDelegate next)
+    {
+        var path = context.Request.Path;
+        if (_state.Bypass ||
+            (context.User.Identity?.IsAuthenticated == true && ChatIdentity.FromPrincipal(context.User, false) is not null) ||
+            path.StartsWithSegments("/hc") || path.StartsWithSegments("/metrics") ||
+            path.StartsWithSegments("/swagger"))
+        {
+            await next(context);
+            return;
+        }
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+    }
+}

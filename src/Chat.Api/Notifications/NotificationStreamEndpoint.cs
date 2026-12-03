@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using Chat.Storage;
+using Chat.Api.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Chat.Api.Notifications;
@@ -23,6 +24,14 @@ public static class NotificationStreamEndpoint
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsync("product: обязателен", context.RequestAborted);
+            return;
+        }
+
+        var authState = context.RequestServices.GetRequiredService<ChatAuthenticationState>();
+        var identity = ChatIdentity.FromPrincipal(context.User, authState.Bypass);
+        if (identity is null || !identity.CanUseProduct(product))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
 

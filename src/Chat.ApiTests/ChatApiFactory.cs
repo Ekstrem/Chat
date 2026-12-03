@@ -29,6 +29,16 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
 {
     private static readonly InMemoryDatabaseRoot InMemoryRoot = new();
     private readonly ListLoggerProvider _logProvider = new();
+    private readonly string? _signingKey;
+    private readonly bool _bypassAuth;
+
+    public ChatApiFactory() : this(null, true) { }
+
+    internal ChatApiFactory(string? signingKey = null, bool bypassAuth = true)
+    {
+        _signingKey = signingKey;
+        _bypassAuth = bypassAuth;
+    }
 
     internal bool FailEventStore { get; set; }
 
@@ -55,6 +65,11 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
     {
         builder.UseContentRoot(ResolveApiContentRoot());
         builder.UseEnvironment("Testing");
+        builder.UseSetting("BypassAuth", _bypassAuth ? "true" : "false");
+        if (_signingKey is not null)
+        {
+            builder.UseSetting("Jwt:SigningKey", _signingKey);
+        }
         builder.ConfigureLogging(logging =>
         {
             logging.ClearProviders();

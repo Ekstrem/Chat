@@ -1,4 +1,5 @@
 using Chat.Application;
+using Chat.Api.Security;
 using Chat.Application.Commands;
 using Chat.Application.Queries;
 using Chat.InternalContracts.Views;
@@ -16,6 +17,59 @@ public sealed class MessagesController : ControllerBase
 
     public MessagesController(IMediator mediator) => _mediator = mediator;
 
+    private ChatIdentity Identity => ChatIdentity.FromPrincipal(
+        User,
+        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().Bypass)
+        ?? new ChatIdentity(string.Empty, string.Empty, "anonymous");
+
+    private ActionResult? RequireSelf(string product, string role)
+        => Identity.IsSameAgent(product, role)
+            ? null
+            : StatusCode(StatusCodes.Status403Forbidden, new { reasons = new[] { "identity: claim не соответствует цели" } });
+
+    private ActionResult? RequireProduct(string? product)
+        => string.IsNullOrWhiteSpace(product) || Identity.CanUseProduct(product)
+            ? null
+            : StatusCode(StatusCodes.Status403Forbidden, new { reasons = new[] { "product: нет права на ленту" } });
+
+    private string? EffectiveProduct(string? product)
+        => Identity.IsBypass || Identity.IsService || Identity.IsLm || !string.IsNullOrWhiteSpace(product)
+            ? product
+            : Identity.Product;
+
+    private ActionResult? RequireWriteTargets(string senderProduct, string to)
+    {
+        if (Identity.IsBypass) return null;
+        foreach (var token in to.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = token.Split('@');
+            var targetProduct = parts.Length >= 3 ? parts[^1]
+                : token.StartsWith("ALL@", StringComparison.OrdinalIgnoreCase) ? token[4..]
+                : senderProduct;
+            var targetRole = token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase) ? "ALL" : "@" + parts.ElementAtOrDefault(1);
+            var sameProduct = string.Equals(targetProduct, Identity.Product, StringComparison.Ordinal);
+            var lmBridge = Identity.IsLm && string.Equals(targetRole, "@LM", StringComparison.OrdinalIgnoreCase);
+            if (!sameProduct && !lmBridge)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new { reasons = new[] { $"to: нет права на адресат {token}" } });
+            }
+        }
+        return null;
+    }
+
+    private static string ReaderRole(string addressee)
+    {
+        var separator = addressee.LastIndexOf('@');
+        return separator > 0 ? addressee[..separator] : addressee;
+    }
+
+    private static string? ReaderProduct(string addressee)
+    {
+        var separator = addressee.LastIndexOf('@');
+        return separator > 0 ? addressee[(separator + 1)..] : null;
+    }
+
     /// <summary>Messages.SendMessage — создать сообщение.</summary>
     [HttpPost("send")]
     public async Task<ActionResult<ChatOperationResult>> Send([FromBody] SendMessageRequest request, CancellationToken cancellationToken)
@@ -24,6 +78,9 @@ public sealed class MessagesController : ControllerBase
         {
             return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
         }
+
+        var denied = RequireSelf(request.Product, request.Role) ?? RequireWriteTargets(request.Product, request.To);
+        if (denied is not null) return denied;
 
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
@@ -50,6 +107,9 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
         }
 
+        var denied = RequireSelf(string.Empty, request.Role);
+        if (denied is not null) return denied;
+
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
             .Send(new AddAttachmentCommand(
@@ -70,6 +130,9 @@ public sealed class MessagesController : ControllerBase
         {
             return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
         }
+
+        var denied = RequireSelf(ReaderProduct(request.Addressee) ?? string.Empty, ReaderRole(request.Addressee));
+        if (denied is not null) return denied;
 
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
         var result = await _mediator
@@ -96,6 +159,9 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(new { reasons = new[] { "product: обязателен и не может быть пустым" } });
         }
 
+        var denied = RequireSelf(product, role);
+        if (denied is not null) return denied;
+
         return Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
     }
 
@@ -115,6 +181,12 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(new { reasons = new[] { "product: обязателен и не может быть пустым" } });
         }
 
+        if (!Identity.IsService)
+        {
+            var denied = RequireSelf(product, role);
+            if (denied is not null) return denied;
+        }
+
         return Ok(await _mediator.Send(new ReadCursorQuery(role, product), cancellationToken).ConfigureAwait(false));
     }
 
@@ -125,7 +197,11 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] int limit = 200,
         [FromQuery] string? product = null,
         CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new RecentQuery(since, limit, product), cancellationToken).ConfigureAwait(false));
+    {
+        var denied = RequireProduct(product);
+        if (denied is not null) return denied;
+        return Ok(await _mediator.Send(new RecentQuery(since, limit, EffectiveProduct(product)), cancellationToken).ConfigureAwait(false));
+    }
 
     /// <summary>Messages.Search — поиск по истории.</summary>
     [HttpGet("search")]
@@ -137,7 +213,11 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] int limit = 100,
         [FromQuery] long? timestamp = null,
         CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new SearchQuery(text, to, from, product, limit, timestamp), cancellationToken).ConfigureAwait(false));
+    {
+        var denied = RequireProduct(product);
+        if (denied is not null) return denied;
+        return Ok(await _mediator.Send(new SearchQuery(text, to, from, EffectiveProduct(product), limit, timestamp), cancellationToken).ConfigureAwait(false));
+    }
 
     /// <summary>Messages.LastTimestamp — последняя метка чата.</summary>
     [HttpGet("last-timestamp")]
@@ -152,7 +232,11 @@ public sealed class MessagesController : ControllerBase
         [FromQuery] string? role = null,
         [FromQuery] int limit = 1000,
         CancellationToken cancellationToken = default)
-        => Ok(await _mediator.Send(new ScanSecretsQuery(product, since, role, limit), cancellationToken).ConfigureAwait(false));
+    {
+        var denied = RequireProduct(product);
+        if (denied is not null) return denied;
+        return Ok(await _mediator.Send(new ScanSecretsQuery(EffectiveProduct(product), since, role, limit), cancellationToken).ConfigureAwait(false));
+    }
 
     private ActionResult<ChatOperationResult> ToActionResult(ChatOperationResult result)
     {

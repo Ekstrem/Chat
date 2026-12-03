@@ -65,6 +65,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
         });
         builder.UseSetting("ConnectionStrings:CommandDb", _database.ConnectionString);
         builder.UseSetting("ConnectionStrings:ReadDb", _database.ConnectionString);
+        builder.UseSetting("BypassAuth", "true");
         if (_heartbeatMs.HasValue)
         {
             builder.UseSetting("Sse:HeartbeatMs", _heartbeatMs.Value.ToString());
