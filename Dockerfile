@@ -13,6 +13,8 @@ COPY Directory.Build.props .
 COPY src/Chat.Api/Chat.Api.csproj Chat.Api/
 COPY src/Chat.Application/Chat.Application.csproj Chat.Application/
 COPY src/Chat.Domain/Chat.Domain.csproj Chat.Domain/
+COPY src/Chat.Agents.Domain/Chat.Agents.Domain.csproj Chat.Agents.Domain/
+COPY src/Chat.AccessControl.Domain/Chat.AccessControl.Domain.csproj Chat.AccessControl.Domain/
 COPY src/Chat.DomainServices/Chat.DomainServices.csproj Chat.DomainServices/
 COPY src/Chat.InternalContracts/Chat.InternalContracts.csproj Chat.InternalContracts/
 COPY src/Chat.Storage/Chat.Storage.csproj Chat.Storage/

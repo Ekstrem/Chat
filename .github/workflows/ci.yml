@@ -85,6 +85,12 @@ jobs:
     - name: Unit tests (Domain)
       run: dotnet test src/Chat.Domain.Tests/Chat.Domain.Tests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=domain.trx" --results-directory TestResults
 
+    - name: Unit tests (AgentAccess Domain)
+      run: dotnet run --project src/Chat.AccessControl.Domain.Tests/Chat.AccessControl.Domain.Tests.csproj --no-build --configuration Release
+
+    - name: Unit tests (Agent Domain)
+      run: dotnet run --project src/Chat.Agents.Domain.Tests/Chat.Agents.Domain.Tests.csproj --no-build --configuration Release
+
     - name: Integration tests (PostgreSQL + Rebuild)
       run: dotnet test src/Chat.IntegrationTests/Chat.IntegrationTests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=integration.trx" --results-directory TestResults
 
