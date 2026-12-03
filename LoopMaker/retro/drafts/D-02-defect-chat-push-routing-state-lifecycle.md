@@ -41,6 +41,7 @@
 | Общий state | Несколько DSH-процессов писали один `chat-push-state.json`, `EPERM` | `7b5bfac` — серверный `read-cursor`, per-session pending, удалены `cursor/edge/seen` | Нужна была ещё настоящая per-agent изоляция моста |
 | `unscoped.json` | `apply` не дал sessionId; fallback снова обслуживал всех | `685707d` — env-fallback и запрет unscoped production | Env есть только в tool-shell; мост корректно остановился, но не доставлял |
 | DSH lifecycle | Plugin host не имеет ambient session identity в `apply` | **`f2f1217`** — запуск через `agent/created` + `agent.ctx.effect` | Финальная рабочая модель per-agent |
+| Незарегистрированные сессии | Per-agent мост без `chat_register` молчал даже при корректном заголовке | **`bd0caa7`** — scope только по `(product, role)` заголовка текущего агента | Нет fanout по чужим сессиям; role/product сохраняются в state |
 
 ## 3. Финальный дефект: почему push «опять не работал»
 
@@ -166,7 +167,7 @@ agent.ctx.effect(async () => {
 3. `DSH_AGENT_SESSION_ID` в тестовом окружении изолирует state только своей сессии.
 4. Reload обрабатывает уже существующих агентов, не только будущий `agent/created`.
 
-Текущий набор: **82/82 plugin**, CI `47080017720` зелёный.
+Текущий набор: **83/83 plugin**, CI `47080017720` и `47094012212` зелёные.
 
 ## 6. Live-evidence финального исправления
 
@@ -183,6 +184,10 @@ agent.ctx.effect(async () => {
 - следующий poll не создал повтор;
 - новых `EPERM` после reload нет;
 - отчёт команде: `11aeb52c-3ed1-4a91-8ec5-b9c182c11d42`.
+
+Дополнительный кейс `bd0caa7`: probe `2f0e2d68-1aa2-40b6-a9ab-09e14ead6115` доставлен в
+`@AR@Chat#session-edc0a604-a602-4e23-8c34-55bde1012f74` **без `chat_register`** — scope
+получен из заголовка только этой сессии. Следующий poll не создал повтор.
 
 Это принципиально отличается от утверждения «коммит в main значит исправлено»: проверены
 **активный bundle, per-agent файлы и фактическая доставка**.
