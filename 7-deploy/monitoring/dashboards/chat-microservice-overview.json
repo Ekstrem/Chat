@@ -1139,7 +1139,7 @@
         "multi": false,
         "name": "service",
         "query": {
-          "query": "label_values(http_server_request_duration_seconds_count, service)",
+          "query": "label_values(http_server_request_duration_seconds_count{product=\"chat\"}, service)",
           "refId": "q1"
         },
         "refresh": 1,
