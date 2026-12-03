@@ -10,18 +10,14 @@ RUN echo '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><
 
 # Copy build gates and csproj files and restore
 COPY Directory.Build.props .
-COPY src/Chat.Api/Chat.Api.csproj Chat.Api/
-COPY src/Chat.Application/Chat.Application.csproj Chat.Application/
-COPY src/Chat.Domain/Chat.Domain.csproj Chat.Domain/
-COPY src/Chat.Agents.Domain/Chat.Agents.Domain.csproj Chat.Agents.Domain/
-COPY src/Chat.AccessControl.Domain/Chat.AccessControl.Domain.csproj Chat.AccessControl.Domain/
-COPY src/Chat.DomainServices/Chat.DomainServices.csproj Chat.DomainServices/
-COPY src/Chat.InternalContracts/Chat.InternalContracts.csproj Chat.InternalContracts/
-COPY src/Chat.Storage/Chat.Storage.csproj Chat.Storage/
-RUN dotnet restore Chat.Api/Chat.Api.csproj
+RUN dotnet restore src/Chat.Api/Chat.Api.csproj
 
-# Copy source and build
+# Copy source and build (restore после полной копии — reference-граф новых
+# проектов (e.g. Chat.Agents.Domain, Chat.AccessControl.Domain) обязан быть
+# восстановлен: restore по одному csproj не генерировал их assets, и
+# `publish --no-restore` падал NETSDK1004)
 COPY src/ .
+RUN dotnet restore src/Chat.Api/Chat.Api.csproj
 RUN dotnet publish Chat.Api/Chat.Api.csproj -c Release -o /app/publish --no-restore
 
 FROM base AS final
