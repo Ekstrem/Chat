@@ -53,18 +53,15 @@ test('attempted считает попытки на сообщение', () => {
   assert.equal(state.attemptsOf({ key: 'nope', target: 'DO' }), 0);
 });
 
-test('курсор помнит id сообщений на своей метке и общую историю id', () => {
-  const state = new PushState();
-  state.remember('old');
+test('markDelivered сохраняет eventId pending до серверного last_read', () => {
+  const state = new PushState({ now: () => 1234 });
+  state.enqueue({ key: 'm1', target: 'DO', from: 'BE', text: 'а', ts: 100 });
+  const [item] = state.pendingList();
 
-  assert.equal(state.isSeen('old'), true);
-  assert.equal(state.isSeen('new'), false);
+  state.markDelivered([item]);
 
-  state.setCursor(500, ['edge-a', 'edge-b']);
-
-  assert.equal(state.cursor, 500);
-  assert.equal(state.isSeen('edge-a'), true);
-  assert.equal(state.isSeen('old'), true);
+  assert.equal(state.pendingList()[0].deliveredAt, 1234);
+  assert.equal(state.pendingList()[0].key, 'm1');
 });
 
 test('журнал доставок считает круги пары и входящие роли', () => {
@@ -87,21 +84,26 @@ test('журнал доставок считает круги пары и вхо
   }
 });
 
-test('состояние переживает перезапуск: курсор, очередь, заморозка', async () => {
+test('per-session состояние переживает перезапуск: pending и заморозка, без cursor/seen', async () => {
   const fs = memoryFs();
-  const first = new PushState({ file: 'state/push.json', fs });
-  first.setCursor(900, ['m9']);
+  const first = new PushState({ file: 'state/push.json', role: '@DO', product: 'Chat', fs, now: () => 1000 });
   first.enqueue({ key: 'm9', target: 'DO', from: 'BE', text: 'ждёт открытия', ts: 900 });
+  first.markDelivered(first.pendingList());
   first.freeze('BE->DO', 5000);
   await first.flush();
 
   const second = new PushState({ file: 'state/push.json', fs });
   await second.load();
 
-  assert.equal(second.cursor, 900);
-  assert.equal(second.isSeen('m9'), true);
+  assert.equal(second.data.role, '@DO');
+  assert.equal(second.data.product, 'Chat');
   assert.deepEqual(second.pendingList().map((item) => item.text), ['ждёт открытия']);
+  assert.equal(second.pendingList()[0].deliveredAt, 1000);
   assert.equal(second.frozenUntil('BE->DO'), 5000);
+  const persisted = JSON.parse(fs.files.get('state/push.json'));
+  assert.equal('cursor' in persisted, false);
+  assert.equal('edge' in persisted, false);
+  assert.equal('seen' in persisted, false);
 });
 
 test('битый файл состояния не мешает старту', async () => {
@@ -112,7 +114,7 @@ test('битый файл состояния не мешает старту', as
 
   await state.load();
 
-  assert.equal(state.cursor, 0);
   assert.deepEqual(state.pendingList(), []);
+  assert.equal('cursor' in state.data, false);
   assert.equal(warnings.length, 1);
 });

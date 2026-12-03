@@ -55,6 +55,9 @@ async function harness({ registrations, sessions, options = {} }) {
     if (url.includes('/messages/recent')) {
       return new Response(JSON.stringify({ messages: feed }), { status: 200 });
     }
+    if (url.includes('/messages/read-cursor')) {
+      return new Response(JSON.stringify({ lastReadAt: null }), { status: 200 })
+    }
     if (url.includes('/messages/last-timestamp')) return new Response('0', { status: 200 });
     return new Response(JSON.stringify({ messages: [] }), { status: 200 });
   };
@@ -62,7 +65,6 @@ async function harness({ registrations, sessions, options = {} }) {
     stateFile: path.join(directory, 'state.json'),
     batchWindowMs: 0,
     history: 'deliver',
-    deduplicateWithInbox: false,
     broadcast: true,
     maxHops: 1000,
     maxPerHour: 1000,

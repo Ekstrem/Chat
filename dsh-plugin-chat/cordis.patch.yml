@@ -58,9 +58,7 @@
           notifyStyle: pointer
           pointerTemplate: 'в чате есть сообщение от {from} ({ts}, product={product}) — прочитай в инбоксе'
           pointerBatchTemplate: 'в чате {count} сообщений от {from} ({product}, последнее {ts}) — прочитай в инбоксе'
-          # Сверять курсор с серверным inbox перед push-доставкой.
-          # Если роль уже прочитала сообщения через MCP — не доставлять повторно.
-          deduplicateWithInbox: false
+          # Курсор прочитанного — только Chat MS read-cursor; локального cursor/seen нет.
           batchHeader: 'сообщения из чата петли ({product}, {count}, авторы: {from}):'
 
           # ---------------- тормоза против пинг-понга ----------------
@@ -83,7 +81,7 @@
           # TTL очереди должен быть больше freezeMs.
           pendingTtlMs: 7200000
           maxAttempts: 20
-          # Файл состояния (курсор, очередь): по умолчанию ~/.dsh/chat-push-state.json.
-          stateFile: 'C:\Users\About\.dsh\chat-push-state.json'
+          # Per-session pending: ~/.dsh/chat-loop/<sessionId>.json; один процесс = один писатель.
+          stateDirectory: 'C:\Users\About\.dsh\chat-loop'
           # Дублировать лог моста в файл.
           logFile: 'C:\Users\About\.dsh\chat-push.log'

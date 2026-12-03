@@ -7,7 +7,7 @@ import { PushState } from '../lib/state.js';
 const silent = { info() {}, warn() {}, error() {}, debug() {} };
 
 /** Стенд: лента в памяти, сессии по тегу, доставка в массив. */
-function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}, live = true, logger = silent } = {}) {
+function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}, live = true, logger = silent, autoRead = true } = {}) {
   const clock = { now: 1_000_000 };
   const sent = [];
   const escalations = [];
@@ -20,6 +20,8 @@ function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}
     lastTimestamp,
     live,
     fetchCalls: [],
+    cursors: new Map(),
+    autoRead,
   };
   const state = new PushState();
   const push = new ChatPush({
@@ -45,14 +47,16 @@ function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}
     logger,
     state,
     now: () => clock.now,
+    getScope: async () => ({ role: '@DO', product: 'Chat' }),
     fetchRecent: async (since, limit) => {
       harness.fetchCalls.push({ since, limit });
       return feed.filter((row) => row.timestamp > since).sort((a, b) => a.timestamp - b.timestamp).slice(0, limit);
     },
-    fetchLastTimestamp: async () => {
-      if (harness.fetchLastError) throw harness.fetchLastError;
-      return harness.lastTimestamp;
-    },
+    fetchReadCursor: async (role, product = 'Chat') => ({
+      product,
+      role,
+      lastReadAt: harness.cursors.get(`${product}|${tagOf(role)}`) ?? null,
+    }),
     resolveSession: async (tag) => {
       resolved.push(tag);
       return sessions[roleOfTarget(tag)];
@@ -62,6 +66,17 @@ function makeHarness({ feed = [], lastTimestamp = 0, options = {}, sessions = {}
         throw Object.assign(new Error('сессия закрыта'), { code: 'NOT_LIVE' });
       }
       sent.push({ sessionId, text });
+      if (harness.autoRead) {
+        const role = Object.entries(sessions).find(([, id]) => id === sessionId)?.[0];
+        if (role) {
+          let latest = harness.cursors.get(`Chat|${role}`) ?? 0;
+          for (const match of text.matchAll(/messageId\s+([A-Za-z0-9_-]+)/g)) {
+            const row = feed.find((item) => item.messageId === match[1]);
+            if (row) latest = Math.max(latest, row.timestamp);
+          }
+          harness.cursors.set(`Chat|${role}`, latest);
+        }
+      }
     },
     escalate: async (text, to) => {
       escalations.push({ text, to });
@@ -167,7 +182,7 @@ test('два сообщения с одной меткой времени не �
   assert.equal(harness.sent.length, 1);
   assert.match(harness.sent[0].text, /первое/);
   assert.match(harness.sent[0].text, /второе/);
-  assert.equal(harness.push.state.cursor, 500);
+  assert.equal(harness.cursors.get('Chat|DO'), 500);
 });
 
 test('пачка сообщений одному адресату уходит одним ходом', async () => {
@@ -282,19 +297,18 @@ test('устаревшее сообщение снимается с очеред
   assert.ok(warnings.some((line) => line.includes('устарело')));
 });
 
-test('history skip: первый запуск ставит курсор на последнюю метку и не будит историей', async () => {
+test('read-cursor: прочитанная история не будится, новое после lastReadAt доставляется', async () => {
   const harness = makeHarness({
     feed: [message('old-1', '@BE', ['@DO'], 'старое', 10), message('old-2', '@BE', ['@DO'], 'свежее', 50)],
-    lastTimestamp: 50,
     sessions: { DO: 's-do' },
-    options: { history: 'skip' },
   });
+  harness.cursors.set('Chat|DO', 50);
 
   await harness.push.start();
   harness.push.stop();
 
   assert.equal(harness.sent.length, 0);
-  assert.equal(harness.push.state.cursor, 50);
+  assert.equal(harness.push.state.pendingList().length, 0);
 
   harness.feed.push(message('new', '@BE', ['@DO'], 'новое', 60));
   await harness.push.poll();
@@ -302,30 +316,18 @@ test('history skip: первый запуск ставит курсор на п�
   assert.match(harness.sent[0].text, /новое/);
 });
 
-test('history skip: пока метка недоступна, лента не читается — история не уйдёт после сбоя', async () => {
-  const warnings = [];
+test('read-cursor: ошибка query не останавливает доставку и не создаёт локальный cursor', async () => {
   const harness = makeHarness({
-    feed: [message('old-1', '@BE', ['@DO'], 'старое', 10)],
+    feed: [message('m1', '@BE', ['@DO'], 'непрочитанное', 10)],
     sessions: { DO: 's-do' },
-    options: { history: 'skip' },
-    logger: { ...silent, warn: (line) => warnings.push(line) },
   });
-  harness.fetchLastError = new Error('туннель лежит');
+  harness.push.fetchReadCursor = async () => { throw new Error('туннель лежит'); };
 
   await harness.push.start();
   harness.push.stop();
-  await harness.push.poll();
 
-  assert.equal(harness.sent.length, 0);
-  assert.equal(harness.fetchCalls.length, 0);
-  assert.equal(harness.push.state.cursor, 0);
-  assert.ok(warnings.some((line) => line.includes('последняя метка')));
-
-  delete harness.fetchLastError;
-  harness.lastTimestamp = 10;
-  await harness.push.poll();
-  assert.equal(harness.sent.length, 0);
-  assert.equal(harness.push.state.cursor, 10);
+  assert.equal(harness.sent.length, 1);
+  assert.equal('cursor' in harness.push.state.data, false);
 });
 
 test('history deliver: на первом запуске уходит вся лента', async () => {
@@ -368,7 +370,7 @@ test('dryRun: доставка только логируется, сессия �
 
   assert.equal(stats.delivered, 1);
   assert.equal(harness.sent.length, 0);
-  assert.equal(harness.push.state.pendingList().length, 0);
+  assert.equal(harness.push.state.pendingList()[0].deliveredAt > 0, true);
   assert.ok(lines.some((line) => line.includes('dry-run') && line.includes('s-do')));
 });
 
@@ -509,6 +511,7 @@ test('safePoll не заходит в новый проход, пока идёт
 
   const first = harness.push.safePoll();
   const second = await harness.push.safePoll();
+  await new Promise((resolve) => setImmediate(resolve));
   release();
 
   assert.equal(second.skipped, true);

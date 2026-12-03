@@ -33,7 +33,8 @@ export class ChatPush {
    * @param {{info: Function, warn: Function, error: Function, debug?: Function}} deps.logger
    * @param {import('./state.js').PushState} deps.state
    * @param {(since: number, limit: number) => Promise<Array<object>>} deps.fetchRecent
-   * @param {() => Promise<number>} deps.fetchLastTimestamp
+   * @param {(role: string, product: string) => Promise<{lastReadAt?: number | null}>} deps.fetchReadCursor
+   * @param {() => Promise<{role: string, product: string} | undefined>} [deps.getScope]
    * @param {(tag: string) => Promise<string | undefined>} deps.resolveSession
    * @param {(sessionId: string, text: string) => Promise<void>} deps.send
    * @param {(text: string, to: string) => Promise<void>} deps.escalate
@@ -47,12 +48,12 @@ export class ChatPush {
     // Журнал доставки и очередь считают время теми же часами, что и мост.
     this.state.now = this.now;
     this.fetchRecent = deps.fetchRecent;
-    this.fetchLastTimestamp = deps.fetchLastTimestamp;
+    this.fetchReadCursor = deps.fetchReadCursor;
+    this.getScope = deps.getScope ?? (async () => undefined);
     this.resolveSession = deps.resolveSession;
     this.send = deps.send;
     this.escalate = deps.escalate;
-    /** Опционально: проверка серверного inbox (п.4 требований плагина). */
-    this.fetchInbox = deps.fetchInbox;
+    /** Канонический серверный маркер last_read; inbox здесь запрещён. */
     this.expandTarget = deps.expandTarget ?? (async (tag) => [tag]);
     this.suppressDelivery = deps.suppressDelivery ?? (async () => false);
     this.now = deps.now ?? (() => Date.now());
@@ -141,70 +142,26 @@ export class ChatPush {
   }
 
   /**
-   * Новые сообщения ленты после курсора.
-   *
-   * Сервис читает строго `timestamp > since`, а две команды могут получить одну
-   * метку (миллисекунда). Поэтому спрашиваем на единицу раньше и отбрасываем
-   * уже виденное по id — иначе второе сообщение той же метки терялось бы.
+   * Непрочитанные сообщения для текущей (product, role) сессии.
+   * Маркер всегда приходит из Chat MS; локального cursor/edge/seen нет.
    */
   async readFresh() {
-    if (this.state.cursor <= 0 && this.options.history === 'skip') {
-      // История в ленте — «что уже было», а не «что случилось»: иначе первый запуск
-      // будил бы роли всей прошлой перепиской. Пока метка не получена (туннель лежит),
-      // ленту не читаем — иначе после подъёма сервиса ушла бы вся история. Этот
-      // проход пропускаем целиком, а сообщения на самой метке курсора считаем
-      // историей и в следующем (их id мосту ещё не известны).
-      if (!(await this.armCursor())) return [];
-      this.justArmed = true;
+    const scope = await this.getScope();
+    let lastReadAt = 0;
+    if (scope && typeof this.fetchReadCursor === 'function') {
+      try {
+        const cursor = await this.fetchReadCursor(scope.role, scope.product);
+        lastReadAt = Number(cursor?.lastReadAt) || 0;
+      } catch {
+        // Маркер временно недоступен: читаем ленту и не создаём локальный заменитель.
+        lastReadAt = 0;
+      }
     }
-    const cursor = this.state.cursor;
-    const since = cursor > 0 ? cursor - 1 : 0;
+    const since = Math.max(0, lastReadAt - 1);
     const rows = await this.fetchRecent(since, this.options.limit);
-    const ordered = [...(rows ?? [])]
-      .filter((row) => row && row.messageId != null)
+    return [...(rows ?? [])]
+      .filter((row) => row && row.messageId != null && (Number(row.timestamp) || 0) > lastReadAt)
       .sort((left, right) => (Number(left.timestamp) || 0) - (Number(right.timestamp) || 0));
-    const edge = [];
-    const fresh = [];
-    let latest = cursor;
-
-    for (const row of ordered) {
-      const id = String(row.messageId);
-      const timestamp = Number(row.timestamp) || 0;
-      if (this.state.isSeen(id)) {
-        if (timestamp > latest) latest = timestamp;
-        if (timestamp === latest) edge.push(id);
-        continue;
-      }
-      if (this.justArmed && timestamp <= cursor) {
-        this.state.remember(id);
-        continue;
-      }
-      this.state.remember(id);
-      if (timestamp > latest) {
-        latest = timestamp;
-        edge.length = 0;
-      }
-      if (timestamp === latest) edge.push(id);
-      fresh.push(row);
-    }
-
-    if (latest !== cursor || edge.length > 0) this.state.setCursor(latest, edge);
-    this.justArmed = false;
-    return fresh;
-  }
-
-  /** Установить курсор на последнюю метку ленты. `false` — метка недоступна. */
-  async armCursor() {
-    try {
-      const latest = Number(await this.fetchLastTimestamp()) || 0;
-      this.state.setCursor(latest, []);
-      return true;
-    } catch (error) {
-      this.logOnce('arm', 60000, () =>
-        this.logger.warn?.('[chat-push] последняя метка ленты не получена — история пропущена не будет', String(error?.message ?? error)),
-      );
-      return false;
-    }
   }
 
   /** Адресаты (product, role); legacy строки раскрываются в product сообщения. */
@@ -254,6 +211,12 @@ export class ChatPush {
     const byTarget = new Map();
 
     for (const item of this.state.pendingList()) {
+      if (item.deliveredAt) {
+        const delivered = byTarget.get(item.target) ?? [];
+        delivered.push(item);
+        byTarget.set(item.target, delivered);
+        continue;
+      }
       if (now - (item.firstAt ?? now) > this.options.pendingTtlMs) {
         this.logger.warn?.(
           `[chat-push] сообщение для ${item.target} устарело за ${Math.round(this.options.pendingTtlMs / 60000)} мин: ${preview(item.text)}`,
@@ -283,17 +246,25 @@ export class ChatPush {
         if (now - freshest < this.options.batchWindowMs) continue;
       }
 
-      // Пара уже отправлена координатору — не подливаем масла, пока идёт разбор.
-      if (this.isFrozen(items, target, now)) continue;
+      const unread = await this.filterUnread(target, items);
+      const undelivered = unread.filter((item) => !item.deliveredAt);
+      if (undelivered.length === 0) continue;
 
-      const reason = this.overLimit(items, target, now);
+      // Пара уже отправлена координатору — не подливаем масла, пока идёт разбор.
+      if (this.isFrozen(undelivered, target, now)) continue;
+
+      const reason = this.overLimit(undelivered, target, now);
       if (reason) {
-        await this.escalatePair(target, items, reason);
+        await this.escalatePair(target, undelivered, reason);
         escalated += 1;
         continue;
       }
 
-      if (await this.deliverBatch(target, items)) delivered += 1;
+      if (await this.deliverBatch(target, undelivered)) {
+        delivered += 1;
+        // Если followup уже привёл к chat_inbox, серверный маркер успел вырасти.
+        await this.filterUnread(target, undelivered);
+      }
     }
 
     return { delivered, escalated, left: this.state.pendingList().length };
@@ -396,20 +367,9 @@ export class ChatPush {
 
     const text = this.buildText(target, items);
 
-    // Двойная модель: перед доставкой проверяем, не прочитала ли роль через MCP.
-    if (this.options.deduplicateWithInbox && typeof this.fetchInbox === 'function') {
-      const alreadyRead = await this.wasReadViaInbox(
-        roleOfTarget(target), productOfTarget(target), items);
-      if (alreadyRead) {
-        this.closeItems(items);
-        this.logger.info?.(`[chat-push] → ${target}: роль уже прочитала через MCP, доставка пропущена`);
-        return true;
-      }
-    }
-
     if (this.options.dryRun) {
       this.logger.info?.(`[chat-push][dry-run] → ${target} (${sessionId}): ${preview(text)}`);
-      this.closeItems(items);
+      this.state.markDelivered(items);
       return true;
     }
 
@@ -429,7 +389,7 @@ export class ChatPush {
       return false;
     }
 
-    this.closeItems(items);
+    this.state.markDelivered(items);
     this.logger.info?.(
       `[chat-push] → ${target}${items.length > 1 ? ` (${items.length} сообщ.)` : ''}: ${preview(text)}`,
     );
@@ -479,26 +439,20 @@ export class ChatPush {
     return wantedLabel(roleOfTarget(tag), this.options);
   }
 
-  /** Проверка: прочитала ли роль эти сообщения через MCP-инбокс. */
-  async wasReadViaInbox(role, product, items) {
+  /** Отбросить прочитанное по серверному last_read; при ошибке query доставку не блокируем. */
+  async filterUnread(target, items) {
+    if (typeof this.fetchReadCursor !== 'function') return items;
     try {
-      const inbox = await this.fetchInbox(role, product);
-      if (!inbox || !Array.isArray(inbox) || inbox.length === 0) {
-        return true; // инбокс пуст — роль всё прочитала
+      const cursor = await this.fetchReadCursor(roleOfTarget(target), productOfTarget(target));
+      const lastReadAt = Number(cursor?.lastReadAt) || 0;
+      const unread = [];
+      for (const item of items) {
+        if ((Number(item.ts) || 0) <= lastReadAt) this.state.drop(item.key, item.target);
+        else unread.push(item);
       }
-      const pendingIds = new Set(items.map((item) => item.key));
-      const inInbox = inbox.some((msg) => pendingIds.has(String(msg.messageId)));
-      return !inInbox; // если наших сообщений нет в инбоксе — уже прочитаны
+      return unread;
     } catch {
-      // Ошибка проверки не должна блокировать доставку — пропускаем.
-      return false;
-    }
-  }
-
-  closeItems(items) {
-    for (const item of items) {
-      this.state.drop(item.key, item.target);
-      this.state.recordDelivery(item.from || 'unknown', item.target);
+      return items;
     }
   }
 

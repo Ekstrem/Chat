@@ -99,6 +99,25 @@ public sealed class MessagesController : ControllerBase
         return Ok(await _mediator.Send(new ReadInboxQuery(role, product), cancellationToken).ConfigureAwait(false));
     }
 
+    /// <summary>Messages.ReadCursor — только маркер last_read; не двигает курсор.</summary>
+    [HttpGet("read-cursor")]
+    public async Task<ActionResult<ReadCursorView>> ReadCursor(
+        [FromQuery] string role,
+        [FromQuery] string product,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(role))
+        {
+            return BadRequest(new { reasons = new[] { "role: обязателен и не может быть пустым" } });
+        }
+        if (string.IsNullOrWhiteSpace(product))
+        {
+            return BadRequest(new { reasons = new[] { "product: обязателен и не может быть пустым" } });
+        }
+
+        return Ok(await _mediator.Send(new ReadCursorQuery(role, product), cancellationToken).ConfigureAwait(false));
+    }
+
     /// <summary>Messages.Recent — сводка «что нового» после метки.</summary>
     [HttpGet("recent")]
     public async Task<ActionResult<SummaryView>> Recent(

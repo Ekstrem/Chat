@@ -47,6 +47,9 @@ function fakeFetch(routes) {
           : new Response(JSON.stringify(result), { status: 200 });
       }
     }
+    if (url.includes('/messages/read-cursor')) {
+      return new Response(JSON.stringify({ product: 'Chat', role: '@DO', lastReadAt: null }), { status: 200 })
+    }
     return new Response('not found', { status: 404 });
   };
   return { fetchMock, calls };
@@ -354,13 +357,13 @@ test('push: новое сообщение будит сессию адресат
     const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
     provideSessions(ctx)
     await bridge.start()
-    assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
     assert.ok(calls.some((call) => call.url.includes('/messages/recent') && !call.url.includes('product=')))
 
     // Сервисная шина: адресату DO пришло сообщение. Сессия найдена по заголовку,
     // архив и чужой тред не задеты.
     feed = [{ messageId: 'm-1', from: '@BE', to: ['@DO'], text: longText, timestamp: 501, product: 'Chat' }]
     await bridge.poll()
+    assert.ok(calls.some((call) => call.url.includes('/messages/read-cursor')))
     bridge.stop()
 
     assert.equal(followups.length, 1)
@@ -692,7 +695,7 @@ test('push: чистый старт без состояния — мост за�
 
     assert.equal(followups.length, 1)
     assert.ok(followups[0].content[0].text.includes('холодный старт'))
-    assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/read-cursor')))
   } finally {
     await cleanup(plugin, stateFile)
   }
