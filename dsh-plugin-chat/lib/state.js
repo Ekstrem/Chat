@@ -1,28 +1,23 @@
 /**
- * Состояние push-моста: курсор ленты, очередь недоставленного и журнал доставок.
- *
- * Хранится в одном JSON-файле, чтобы пережить перезапуск DSH: без файла каждый
- * старт заново будил бы роли уже доставленными сообщениями.
+ * Per-session состояние push-моста: только обвязка сессии и pending доставки.
+ * Прочитанное хранится исключительно в Chat MS (MV last_read); cursor/edge/seen запрещены.
  *
  * @typedef {{ key: string, target: string, from: string, text: string, ts: number,
- *            firstAt?: number, attempts?: number, raw?: boolean }} PendingItem
+ *            firstAt?: number, attempts?: number, deliveredAt?: number,
+ *            product?: string, targetProduct?: string, raw?: boolean }} PendingItem
  */
 
-const MAX_SEEN = 10000;
 const MAX_LOG = 5000;
 
 export class PushState {
-  /**
-   * @param {object} deps
-   * @param {string} deps.file путь к JSON-файлу состояния
-   * @param {{ warn?: Function, debug?: Function }} [deps.logger]
-   */
-  constructor({ file, logger = {}, fs, now } = {}) {
+  constructor({ file, role = '', product = '', logger = {}, fs, now } = {}) {
     this.file = file;
+    this.role = role;
+    this.product = product;
     this.logger = logger;
     this.fs = fs ?? null;
     this.now = now ?? (() => Date.now());
-    this.data = emptyData();
+    this.data = emptyData(role, product);
     this.dirty = false;
   }
 
@@ -31,20 +26,22 @@ export class PushState {
     try {
       const raw = await this.fs.readFile(this.file, 'utf8');
       const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
-      this.data = { ...emptyData(), ...(parsed ?? {}) };
-      for (const key of ['edge', 'seen', 'pending', 'log']) {
-        if (!Array.isArray(this.data[key])) this.data[key] = [];
-      }
-      if (this.data.frozen && typeof this.data.frozen !== 'object') this.data.frozen = {};
+      this.data = {
+        role: String(parsed?.role ?? this.role),
+        product: String(parsed?.product ?? this.product),
+        pending: Array.isArray(parsed?.pending) ? parsed.pending : [],
+        log: Array.isArray(parsed?.log) ? parsed.log : [],
+        frozen: parsed?.frozen && typeof parsed.frozen === 'object' ? parsed.frozen : {},
+      };
     } catch (error) {
       if (error?.code !== 'ENOENT') {
         this.logger.warn?.('[chat-push] состояние не прочитано, начинаю с пустого', String(error?.message ?? error));
       }
-      this.data = emptyData();
+      this.data = emptyData(this.role, this.product);
     }
   }
 
-  /** Атомарная запись: временный файл + переименование, чтобы сбой не оставил половину JSON. */
+  /** Атомарная запись только в файл этой сессии: один процесс = один писатель. */
   async flush() {
     if (!this.fs || !this.file || !this.dirty) return;
     this.dirty = false;
@@ -59,33 +56,10 @@ export class PushState {
     }
   }
 
-  get cursor() {
-    return Number(this.data.cursor) || 0;
-  }
-
-  setCursor(timestamp, edgeIds) {
-    this.data.cursor = Number(timestamp) || 0;
-    this.data.edge = [...(edgeIds ?? [])];
-    this.dirty = true;
-  }
-
-  isSeen(id) {
-    return this.data.edge.includes(id) || this.data.seen.includes(id);
-  }
-
-  remember(id) {
-    if (this.isSeen(id)) return;
-    this.data.seen.push(id);
-    if (this.data.seen.length > MAX_SEEN) this.data.seen.splice(0, this.data.seen.length - MAX_SEEN);
-    this.dirty = true;
-  }
-
-  /** @returns {PendingItem[]} */
   pendingList() {
     return this.data.pending;
   }
 
-  /** Поставить сообщение в очередь адресату. `false`, если оно уже там. */
   enqueue(item) {
     const exists = this.data.pending.some(
       (pending) => pending.key === item.key && pending.target === item.target,
@@ -124,13 +98,24 @@ export class PushState {
     return found?.attempts ?? 0;
   }
 
+  /** Followup доставлен, но pending остаётся, пока серверный last_read не подтвердит чтение. */
+  markDelivered(items) {
+    for (const item of items) {
+      const found = this.data.pending.find(
+        (pending) => pending.key === item.key && pending.target === item.target,
+      );
+      if (found) found.deliveredAt = this.now();
+      this.recordDelivery(item.from || 'unknown', item.target);
+    }
+    this.dirty = true;
+  }
+
   recordDelivery(from, target) {
     this.data.log.push({ from, target, at: this.now() });
     if (this.data.log.length > MAX_LOG) this.data.log.splice(0, this.data.log.length - MAX_LOG);
     this.dirty = true;
   }
 
-  /** Сколько раз пара «от кого → кому» доставлялась начиная с `since`. */
   countDeliveries(from, target, since) {
     let count = 0;
     for (const entry of this.data.log) {
@@ -139,7 +124,6 @@ export class PushState {
     return count;
   }
 
-  /** Сколько реплик роль получила начиная с `since`. */
   countIncoming(target, since) {
     let count = 0;
     for (const entry of this.data.log) {
@@ -158,8 +142,8 @@ export class PushState {
   }
 }
 
-function emptyData() {
-  return { cursor: 0, edge: [], seen: [], pending: [], log: [], frozen: {} };
+function emptyData(role = '', product = '') {
+  return { role, product, pending: [], log: [], frozen: {} };
 }
 
 function dirname(file) {

@@ -370,7 +370,6 @@ function normalizeOptions(raw = {}) {
     pointerBatchTemplate: String(
       raw.pointerBatchTemplate ?? 'в чате {count} сообщений от {from} ({product}, последнее {ts}) — прочитай в инбоксе',
     ),
-    deduplicateWithInbox: raw.deduplicateWithInbox !== false,
     batchHeader: String(raw.batchHeader ?? 'сообщения из чата петли ({product}, {count}, авторы: {from}):'),
     batchWindowMs: num(raw.batchWindowMs, 8000),
     maxHops: num(raw.maxHops, 4, 1),
@@ -385,7 +384,12 @@ function normalizeOptions(raw = {}) {
     freezeMs: num(raw.freezeMs, 3600000, 1),
     pendingTtlMs: num(raw.pendingTtlMs, 7200000, 1),
     maxAttempts: num(raw.maxAttempts, 20, 1),
-    stateFile: String(raw.stateFile ?? path.join(os.homedir(), '.dsh', 'chat-push-state.json')),
+    sessionId: String(raw.sessionId ?? ''),
+    role: String(raw.role ?? ''),
+    product: String(raw.product ?? ''),
+    stateDirectory: String(raw.stateDirectory ?? path.join(os.homedir(), '.dsh', 'chat-loop')),
+    // Только для изолированных тестов legacy-конфигов; production использует stateDirectory/sessionId.
+    stateFile: raw.stateFile ? String(raw.stateFile) : '',
     logFile: String(raw.logFile ?? ''),
     systemRole: String(raw.systemRole ?? 'chat-loop'),
   }
@@ -420,7 +424,37 @@ export function createPush(ctx, raw, transport, registrations) {
     }
   })
 
-  const state = new PushState({ file: options.stateFile, logger, fs })
+  const ownerSessionId = options.sessionId || globalThis.exec?.agent?.session?.id || ''
+  const safeSessionId = ownerSessionId.replace(/[^A-Za-z0-9_-]/g, '_')
+  const stateFile = ownerSessionId
+    ? path.join(options.stateDirectory, `${safeSessionId}.json`)
+    : options.stateFile || path.join(options.stateDirectory, 'unscoped.json')
+  const getScope = async () => {
+    let scope
+    if (ownerSessionId && registrations) {
+      const entries = await registrations.list()
+      scope = entries.find((entry) => entry.sessionId === ownerSessionId)
+    }
+    if (!scope && options.role) {
+      scope = {
+        role: options.role,
+        product: options.product || transport.product,
+        sessionId: ownerSessionId,
+      }
+    }
+    if (scope) {
+      state.role = scope.role
+      state.product = scope.product
+    }
+    return scope
+  }
+  const state = new PushState({
+    file: stateFile,
+    role: options.role,
+    product: options.product || transport.product,
+    logger,
+    fs,
+  })
 
   const sessionCache = { at: 0, rows: [] }
   const cacheTtlMs = Math.min(Math.max(options.pollMs, 500), 2000)
@@ -444,6 +478,14 @@ export function createPush(ctx, raw, transport, registrations) {
   const bindings = new Map()
 
   const expandTarget = async (tag, row) => {
+    if (ownerSessionId) {
+      const scope = await getScope()
+      if (!scope) return []
+      const targetProduct = productOfTarget(tag) || String(row.product ?? transport.product)
+      if (roleOfTarget(tag) !== roleOfTarget(scope.role) || scope.product !== targetProduct) return []
+      const rows = await liveSessions()
+      return rows.some((entry) => entry.id === ownerSessionId) ? [`${tag}#${ownerSessionId}`] : []
+    }
     if (!registrations) return [tag]
     const entries = await registrations.sessionsForRole(roleOfTarget(tag))
     if (entries.length === 0) return [tag]
@@ -491,6 +533,7 @@ export function createPush(ctx, raw, transport, registrations) {
     options,
     logger,
     state,
+    getScope,
     resolveSession,
     expandTarget,
     suppressDelivery: async (target, row) => {
@@ -504,21 +547,20 @@ export function createPush(ctx, raw, transport, registrations) {
       const parsed = JSON.parse(raw)
       return Array.isArray(parsed?.messages) ? parsed.messages : []
     },
-    fetchLastTimestamp: async () =>
-      Number(await chatFetch(transport, '/messages/last-timestamp', { method: 'GET' })) || 0,
+    fetchReadCursor: async (role, product = transport.product) => {
+      const raw = await chatFetch(
+        transport,
+        `/messages/read-cursor?role=${encodeURIComponent(role)}&product=${encodeURIComponent(product || transport.product)}`,
+        { method: 'GET' },
+      )
+      return JSON.parse(raw)
+    },
     escalate: async (text, coordinator, product = transport.product) => {
       await chatFetch(transport, '/messages/send', {
         method: 'POST',
         body: JSON.stringify({ correlationToken: randomUUID(), product, role: options.systemRole, to: `@${coordinator}@${product}`, text }),
       })
     },
-    fetchInbox: options.deduplicateWithInbox
-      ? async (role, product = transport.product) => {
-          const raw = await chatFetch(transport, `/messages/inbox?role=${encodeURIComponent(role)}&product=${encodeURIComponent(product)}`, { method: 'GET' });
-          const parsed = JSON.parse(raw);
-          return parsed?.messages ?? [];
-        }
-      : undefined,
   })
 
   return push
