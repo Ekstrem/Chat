@@ -25,7 +25,7 @@ param(
     [string]$BaseUrl = 'http://127.0.0.1:18090',
     [string]$Product = 'Chat',
     [string]$Role = '@TE',
-    [string]$To = '@LM',
+    [string]$To = '@TE',                      # норма AGENTS.md п.4: доставка на себя; чужой инbox не читается
     [string]$Marker = '',                     # авто: TE-SMOKE-<8 hex>
     [switch]$Selftest,                        # только самопроверка детекторов
     [switch]$NoReplyTo,                       # не создавать сообщение с replyTo (D3)
@@ -255,12 +255,18 @@ function Test-SearchByText {
 
 function Test-Inbox {
     param([string]$MsgText, [string]$MsgId)
-    $q = [uri]::EscapeDataString($To)
+    if ($To -ne $Role) {
+        # Норма AGENTS.md п.4: чужой инbox не читается (двигает чужой курсор).
+        # Доставка иному адресату проверяется по публичной ленте (S2 recent, S3 search/to[]).
+        Add-Result 'S4' 'inbox: доставка иному адресату — по публичной ленте (S2/S3)' $true ('to=' + $To + ' — self-check по своему инboxу пропущен (чужой не читается)')
+        return
+    }
+    $q = [uri]::EscapeDataString($Role)
     $found = Wait-Until -What 'inbox' -Condition {
         $r = Invoke-Api 'GET' ('/messages/inbox?role=' + $q + '&product=' + [uri]::EscapeDataString($Product))
         ($r.Code -eq 200) -and (Test-MarkerInBody $r.Body $MsgText)
     }
-    Add-Result 'S4' 'inbox: адресат видит сообщение (только адресованное и новое, F-12)' $found ('inbox?role=' + $To)
+    Add-Result 'S4' 'inbox: собственный (адресованное+новое, F-12; чужой инbox не читается)' $found ('inbox?role=' + $Role)
 }
 
 function Test-LastTimestamp {
