@@ -53,18 +53,30 @@ test('attempted считает попытки на сообщение', () => {
   assert.equal(state.attemptsOf({ key: 'nope', target: 'DO' }), 0);
 });
 
-test('курсор помнит id сообщений на своей метке и общую историю id', () => {
-  const state = new PushState();
-  state.remember('old');
+test('legacy cursor/edge/seen не загружаются и не сохраняются в state', async () => {
+  const fs = memoryFs();
+  fs.files.set('push.json', JSON.stringify({
+    role: '@DO',
+    product: 'Chat',
+    cursor: 500,
+    edge: ['edge-a', 'edge-b'],
+    seen: ['old'],
+    pending: [],
+    log: [],
+    frozen: {},
+  }));
+  const state = new PushState({ file: 'push.json', fs });
 
-  assert.equal(state.isSeen('old'), true);
-  assert.equal(state.isSeen('new'), false);
+  await state.load();
+  state.enqueue({ key: 'new', target: '@DO@Chat#session-a', from: 'BE', text: 'новое', ts: 501 });
+  await state.flush();
 
-  state.setCursor(500, ['edge-a', 'edge-b']);
-
-  assert.equal(state.cursor, 500);
-  assert.equal(state.isSeen('edge-a'), true);
-  assert.equal(state.isSeen('old'), true);
+  assert.deepEqual(Object.keys(state.data).sort(), ['frozen', 'log', 'pending', 'product', 'role']);
+  const persisted = JSON.parse(fs.files.get('push.json'));
+  assert.equal('cursor' in persisted, false);
+  assert.equal('edge' in persisted, false);
+  assert.equal('seen' in persisted, false);
+  assert.deepEqual(persisted.pending.map((item) => item.key), ['new']);
 });
 
 test('журнал доставок считает круги пары и входящие роли', () => {
@@ -87,32 +99,55 @@ test('журнал доставок считает круги пары и вхо
   }
 });
 
-test('состояние переживает перезапуск: курсор, очередь, заморозка', async () => {
+test('состояние переживает перезапуск: pending, журнал и заморозка per-session', async () => {
   const fs = memoryFs();
-  const first = new PushState({ file: 'state/push.json', fs });
-  first.setCursor(900, ['m9']);
-  first.enqueue({ key: 'm9', target: 'DO', from: 'BE', text: 'ждёт открытия', ts: 900 });
-  first.freeze('BE->DO', 5000);
+  const first = new PushState({
+    file: 'state/session-a.json',
+    role: '@DO',
+    product: 'Chat',
+    fs,
+    now: () => 1000,
+  });
+  first.enqueue({ key: 'm9', target: '@DO@Chat#session-a', from: 'BE', text: 'ждёт открытия', ts: 900 });
+  first.markDelivered(first.pendingList());
+  first.freeze('BE->@DO@Chat#session-a', 5000);
   await first.flush();
 
-  const second = new PushState({ file: 'state/push.json', fs });
+  const second = new PushState({ file: 'state/session-a.json', fs, now: () => 1000 });
   await second.load();
 
-  assert.equal(second.cursor, 900);
-  assert.equal(second.isSeen('m9'), true);
+  assert.equal(second.data.role, '@DO');
+  assert.equal(second.data.product, 'Chat');
   assert.deepEqual(second.pendingList().map((item) => item.text), ['ждёт открытия']);
-  assert.equal(second.frozenUntil('BE->DO'), 5000);
+  assert.equal(second.pendingList()[0].deliveredAt, 1000);
+  assert.equal(second.countDeliveries('BE', '@DO@Chat#session-a', 0), 1);
+  assert.equal(second.frozenUntil('BE->@DO@Chat#session-a'), 5000);
+  assert.deepEqual(Object.keys(second.data).sort(), ['frozen', 'log', 'pending', 'product', 'role']);
+
+  const otherSession = new PushState({ file: 'state/session-b.json', role: '@DO', product: 'XDiary', fs });
+  await otherSession.load();
+  assert.deepEqual(otherSession.pendingList(), []);
+  assert.equal(otherSession.countIncoming('@DO@Chat#session-a', 0), 0);
+  assert.equal(otherSession.frozenUntil('BE->@DO@Chat#session-a'), 0);
+  assert.deepEqual([...fs.files.keys()], ['state/session-a.json']);
 });
 
 test('битый файл состояния не мешает старту', async () => {
   const fs = memoryFs();
   fs.files.set('push.json', '{ это не json');
   const warnings = [];
-  const state = new PushState({ file: 'push.json', fs, logger: { warn: (message) => warnings.push(message) } });
+  const state = new PushState({
+    file: 'push.json',
+    role: '@DO',
+    product: 'Chat',
+    fs,
+    logger: { warn: (message) => warnings.push(message) },
+  });
 
   await state.load();
 
-  assert.equal(state.cursor, 0);
-  assert.deepEqual(state.pendingList(), []);
+  assert.deepEqual(state.data, { role: '@DO', product: 'Chat', pending: [], log: [], frozen: {} });
+  assert.equal('cursor' in state.data, false);
+  assert.equal('seen' in state.data, false);
   assert.equal(warnings.length, 1);
 });

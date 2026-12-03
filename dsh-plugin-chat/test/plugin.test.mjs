@@ -345,16 +345,16 @@ test('push: новое сообщение будит сессию адресат
   const longText = 'сообщение, которое дойдёт целиком. '.repeat(60)
   let feed = []
   const { fetchMock, calls } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
 
   try {
-    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    const bridge = plugin.createPush(ctx, { stateFile, role: '@DO', product: 'Chat', batchWindowMs: 0, history: 'skip' }, defaultTransport())
     provideSessions(ctx)
     await bridge.start()
-    assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/read-cursor?role=%40DO&product=Chat')))
     assert.ok(calls.some((call) => call.url.includes('/messages/recent') && !call.url.includes('product=')))
 
     // Сервисная шина: адресату DO пришло сообщение. Сессия найдена по заголовку,
@@ -385,13 +385,13 @@ test('push: одинаковый тег отправителя и адресат
   })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
 
   try {
-    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    const bridge = plugin.createPush(ctx, { stateFile, role: '@DO', product: 'Chat', batchWindowMs: 0, history: 'skip' }, defaultTransport())
     provideSessions(ctx)
     await bridge.start()
     // @LM XDiary → @LM Chat и обычный self-send имеют одинаковый tag: оба доставляются.
@@ -421,7 +421,7 @@ test('push fanout: same-product сессии получают сообщение
   })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
@@ -458,7 +458,7 @@ test('push product filter: Chat не будит XDiary-сессию', async () =
   })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
@@ -495,7 +495,7 @@ test('push same-tag: отправителю тихо, чужая сессия п
   })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
@@ -529,7 +529,7 @@ test('push использует sessionId из chat_register для role→sessi
   })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
@@ -553,7 +553,7 @@ test('apply: push стартует в эффекте и останавливае
   const plugin = await loadPlugin()
   const ctx = fakeContext()
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 500, messages: [] })],
   ])
   globalThis.fetch = fetchMock
@@ -578,13 +578,13 @@ test('push: тред адресата закрыт — сообщение ждё
   const ctx = fakeContext({ agents })
   let feed = []
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
 
   try {
-    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    const bridge = plugin.createPush(ctx, { stateFile, role: '@DO', product: 'Chat', batchWindowMs: 0, history: 'skip' }, defaultTransport())
     provideSessions(ctx)
     feed = [{ messageId: 'm-1', from: '@BE', to: ['@DO'], text: 'жди меня', timestamp: 501 }]
     await bridge.start()
@@ -624,7 +624,7 @@ test('push: ошибка запуска моста не мешает инстр�
   assert.ok(errors.some((line) => line.includes('мост не запустился')))
 })
 
-test('push: состояние переживает перезапуск — прочитанное не будит повторно', async () => {
+test('push: состояние переживает перезапуск — server last_read не будит прочитанное повторно', async () => {
   const stateFile = await tmpState()
   const plugin = await loadPlugin()
   const followups = []
@@ -632,15 +632,16 @@ test('push: состояние переживает перезапуск — п�
     agents: new Map([['session-do', { followup: (message) => followups.push(message) }]]),
   })
   let feed = []
+  let lastReadAt = 0
   const { fetchMock } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt })],
     ['/messages/recent', () => ({ since: 0, messages: feed })],
   ])
   globalThis.fetch = fetchMock
 
   try {
     const build = () => {
-      const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+      const bridge = plugin.createPush(ctx, { stateFile, role: '@DO', product: 'Chat', batchWindowMs: 0, history: 'skip' }, defaultTransport())
       provideSessions(ctx)
       return bridge
     }
@@ -650,16 +651,21 @@ test('push: состояние переживает перезапуск — п�
     await first.start()
     first.stop()
     assert.equal(followups.length, 1)
+    const persisted = JSON.parse(await fs.readFile(stateFile, 'utf8'))
+    assert.deepEqual(Object.keys(persisted).sort(), ['frozen', 'log', 'pending', 'product', 'role'])
 
-    // Перезапуск DSH: то же сообщение в ленте, но курсор и seen взяты из файла.
+    // chat_inbox обновил серверный last_read; локальных cursor/seen при рестарте нет.
+    lastReadAt = 501
     const second = build()
     await second.start()
     second.stop()
     assert.equal(followups.length, 1)
+    assert.equal(second.state.pendingList().length, 0)
 
     feed = [...feed, { messageId: 'm-2', from: '@BE', to: ['@DO'], text: 'второе', timestamp: 502 }]
     const third = build()
-    await third.poll()
+    await third.start()
+    third.stop()
     assert.equal(followups.length, 2)
     assert.ok(followups[1].content[0].text.includes('второе'))
   } finally {
@@ -677,7 +683,7 @@ test('push: чистый старт без состояния — мост за�
     ]),
   })
   const { fetchMock, calls } = fakeFetch([
-    ['/messages/last-timestamp', () => '500'],
+    ['/messages/read-cursor', () => ({ lastReadAt: 0 })],
     ['/messages/recent', () => ({ since: 0, messages: [
       { messageId: 'm-cold', from: '@BE', to: ['@DO'], text: 'холодный старт', timestamp: 501 },
     ] })],
@@ -685,14 +691,14 @@ test('push: чистый старт без состояния — мост за�
   globalThis.fetch = fetchMock
 
   try {
-    const bridge = plugin.createPush(ctx, { stateFile, batchWindowMs: 0, history: 'skip' }, defaultTransport())
+    const bridge = plugin.createPush(ctx, { stateFile, role: '@DO', product: 'Chat', batchWindowMs: 0, history: 'skip' }, defaultTransport())
     provideSessions(ctx)
     await bridge.start()
     bridge.stop()
 
     assert.equal(followups.length, 1)
     assert.ok(followups[0].content[0].text.includes('холодный старт'))
-    assert.ok(calls.some((call) => call.url.includes('/messages/last-timestamp')))
+    assert.ok(calls.some((call) => call.url.includes('/messages/read-cursor?role=%40DO&product=Chat')))
   } finally {
     await cleanup(plugin, stateFile)
   }

@@ -539,12 +539,16 @@ test('ошибка источника в одном проходе не оста
 test('safePoll не заходит в новый проход, пока идёт предыдущий', async () => {
   const harness = makeHarness({ feed: [], sessions: {} });
   let release;
+  let markFetchStarted;
+  const fetchStarted = new Promise((resolve) => { markFetchStarted = resolve; });
   harness.push.fetchRecent = () => new Promise((resolve) => {
     release = () => resolve([]);
+    markFetchStarted();
   });
 
   const first = harness.push.safePoll();
   const second = await harness.push.safePoll();
+  await fetchStarted;
   release();
 
   assert.equal(second.skipped, true);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ChatPush } from '../lib/push.js';
+import { ChatPush, roleOfTarget } from '../lib/push.js';
 import { PushState } from '../lib/state.js';
 
 const silent = { info() {}, warn() {}, error() {}, debug() {} };
@@ -10,7 +10,6 @@ function harness(overrides = {}) {
   const clock = { now: 1_000_000 };
   const sent = [];
   const state = new PushState();
-  const inboxCache = {};
   const push = new ChatPush({
     options: {
       roles: { BE: 'BackEnd', DO: 'DevOps', TL: 'TechLead' },
@@ -21,7 +20,6 @@ function harness(overrides = {}) {
       pointerBatchTemplate: 'в чате {count} сообщений от {from} (последнее {ts}) — прочитай в инбоксе',
       batchHeader: 'пачка:',
       escalationTemplate: 'лимит',
-      deduplicateWithInbox: false,
       maxHops: 1000, maxPerHour: 10000, freezeMs: 1, pendingTtlMs: 100000, maxAttempts: 20,
       batchWindowMs: 0, history: 'deliver', pollMs: 500, limit: 100, broadcast: false,
       ...overrides.options,
@@ -30,11 +28,10 @@ function harness(overrides = {}) {
     state,
     now: () => clock.now,
     fetchRecent: async () => [],
-    fetchLastTimestamp: async () => 0,
-    resolveSession: async (tag) => overrides.sessions?.[tag],
+    fetchReadCursor: overrides.fetchReadCursor ?? (async () => ({ lastReadAt: 0 })),
+    resolveSession: async (tag) => overrides.sessions?.[roleOfTarget(tag)],
     send: async (sessionId, text) => { sent.push({ sessionId, text }); },
     escalate: async () => {},
-    fetchInbox: overrides.fetchInbox,
   });
   return { push, state, sent, clock };
 }
@@ -65,45 +62,58 @@ test('notifyStyle copy — полный текст', () => {
   assert.ok(text.includes('привет'));
 });
 
-test('deduplicateWithInbox: пропускает доставку если сообщений нет в серверном inbox', async () => {
-  let inboxCall = null;
-  const { push, sent } = harness({
-    options: { deduplicateWithInbox: true },
+test('server last_read: lastReadAt > timestamp блокирует доставку и снимает pending', async () => {
+  const cursorCalls = [];
+  const { push, state, sent } = harness({
     sessions: { DO: 's-do' },
-    fetchInbox: async (role) => { inboxCall = role; return []; }, // inbox пуст
+    fetchReadCursor: async (role, product) => {
+      cursorCalls.push({ role, product });
+      return { lastReadAt: 101 };
+    },
   });
-  push.state.enqueue({ key: 'm1', target: 'DO', from: 'BE', text: 'привет', ts: 100 });
+  state.enqueue({ key: 'm1', target: '@DO@Chat', from: 'BE', text: 'уже прочитано', ts: 100 });
 
   const result = await push.retryPending();
 
-  assert.equal(result.delivered, 1); // доставка ЗАСЧИТАНА (сообщение снято)
-  assert.equal(sent.length, 0);       // но НЕ ОТПРАВЛЕНО — уже прочитано
-  assert.equal(inboxCall, 'DO');
+  assert.equal(result.delivered, 0);
+  assert.equal(sent.length, 0);
+  assert.equal(state.pendingList().length, 0);
+  assert.deepEqual(cursorCalls, [{ role: 'DO', product: 'Chat' }]);
 });
 
-test('deduplicateWithInbox: доставляет если сообщение есть в серверном inbox', async () => {
-  const { push, sent } = harness({
-    options: { deduplicateWithInbox: true },
+test('server last_read: lastReadAt=0 доставляет; pending ждёт подтверждения чтения', async () => {
+  let lastReadAt = 0;
+  const { push, state, sent, clock } = harness({
     sessions: { DO: 's-do' },
-    fetchInbox: async () => [{ messageId: 'm1' }], // сообщение ещё в inbox
+    fetchReadCursor: async () => ({ lastReadAt }),
   });
-  push.state.enqueue({ key: 'm1', target: 'DO', from: 'BE', text: 'привет', ts: 100 });
+  state.enqueue({ key: 'm1', target: '@DO@Chat', from: 'BE', text: 'привет', ts: 100 });
 
-  await push.retryPending();
+  const result = await push.retryPending();
 
+  assert.equal(result.delivered, 1);
   assert.equal(sent.length, 1);
   assert.ok(sent[0].text.includes('привет'));
+  assert.equal(state.pendingList().length, 1);
+  assert.equal(state.pendingList()[0].deliveredAt, clock.now);
+
+  // chat_inbox подтвердил чтение на сервере — только теперь pending снимается.
+  lastReadAt = 100;
+  await push.retryPending();
+  assert.equal(state.pendingList().length, 0);
+  assert.equal(sent.length, 1);
 });
 
-test('deduplicateWithInbox: ошибка проверки не блокирует доставку', async () => {
-  const { push, sent } = harness({
-    options: { deduplicateWithInbox: true },
+test('server last_read: ошибка fetchReadCursor не блокирует доставку', async () => {
+  const { push, state, sent } = harness({
     sessions: { DO: 's-do' },
-    fetchInbox: async () => { throw new Error('chat api 502'); },
+    fetchReadCursor: async () => { throw new Error('chat api 502'); },
   });
-  push.state.enqueue({ key: 'm1', target: 'DO', from: 'BE', text: 'привет', ts: 100 });
+  state.enqueue({ key: 'm1', target: '@DO@Chat', from: 'BE', text: 'привет', ts: 100 });
 
-  await push.retryPending();
+  const result = await push.retryPending();
 
+  assert.equal(result.delivered, 1);
   assert.equal(sent.length, 1);
+  assert.equal(state.pendingList().length, 1);
 });
