@@ -799,6 +799,41 @@ test('push: DSH_AGENT_SESSION_ID изолирует state и доставку в
   }
 })
 
+test('push: без chat_register scope выводится только по заголовку своей сессии', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-title-scope-'))
+  const plugin = await loadPlugin()
+  const followups = []
+  const ctx = fakeContext({
+    agents: new Map([
+      ['session-do', { followup: (message) => followups.push(message) }],
+      ['other', { followup: () => assert.fail('чужая сессия не должна просыпаться') }],
+    ]),
+  })
+  const { fetchMock } = fakeFetch([
+    ['/messages/recent', () => ({ since: 0, messages: [
+      { messageId: 'm-title', from: '@BE', to: [{ product: 'Chat', role: '@DO' }], text: 'title scope', timestamp: 501, product: 'Chat' },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, {
+      sessionId: 'session-do', stateDirectory: directory, batchWindowMs: 0,
+    }, defaultTransport())
+    provideSessions(ctx, 'Chat | DevOps')
+    await bridge.start()
+    bridge.stop()
+
+    assert.equal(followups.length, 1)
+    const state = JSON.parse(await fs.readFile(path.join(directory, 'session-do.json'), 'utf8'))
+    assert.equal(state.role, '@DO')
+    assert.equal(state.product, 'Chat')
+  } finally {
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
   function defaultTransport() {
   return { baseUrl: 'http://chat.test', product: 'Chat', timeoutMs: 5000 }
 }

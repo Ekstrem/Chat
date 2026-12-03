@@ -19,7 +19,7 @@ import path from 'node:path';
 
 import { ChatPush, productOfTarget, roleOfTarget } from './lib/push.js';
 import { RegistrationStore } from './lib/registrations.js';
-import { chooseTarget, collectSessions } from './lib/sessions.js';
+import { chooseTarget, collectSessions, titleMatches, wantedTitles } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
 
 const MAX_TEXT = 400
@@ -473,6 +473,8 @@ export function createPush(ctx, raw, transport, registrations) {
     if (scope) {
       state.role = scope.role
       state.product = scope.product
+      state.data.role = scope.role
+      state.data.product = scope.product
     }
     return scope
   }
@@ -508,11 +510,28 @@ export function createPush(ctx, raw, transport, registrations) {
   const expandTarget = async (tag, row) => {
     if (ownerSessionId) {
       const scope = await getScope()
-      if (!scope) return []
       const targetProduct = productOfTarget(tag) || String(row.product ?? transport.product)
-      if (roleOfTarget(tag) !== roleOfTarget(scope.role) || scope.product !== targetProduct) return []
+      const targetRole = roleOfTarget(tag)
+      if (scope && (targetRole !== roleOfTarget(scope.role) || scope.product !== targetProduct)) return []
       const rows = await liveSessions()
-      return rows.some((entry) => entry.id === ownerSessionId) ? [`${tag}#${ownerSessionId}`] : []
+      if (scope) return rows.some((entry) => entry.id === ownerSessionId) ? [`${tag}#${ownerSessionId}`] : []
+
+      // Без chat_register выводим scope только по заголовку ЭТОГО агента, никогда по чужим.
+      const owner = rows.find((entry) => entry.id === ownerSessionId)
+      const titleProduct = String(owner?.title ?? '').split('|')[0].trim()
+      if (!owner?.title || titleProduct !== targetProduct) return []
+      const matches = titleMatches(
+        owner.title,
+        wantedTitles(targetRole, { ...options, project: targetProduct }),
+        targetRole,
+        options.minTitleSimilarity,
+      )
+      if (!matches) return []
+      state.role = `@${targetRole}`
+      state.product = targetProduct
+      state.data.role = state.role
+      state.data.product = state.product
+      return [`${tag}#${ownerSessionId}`]
     }
     if (!registrations) return [tag]
     const entries = await registrations.sessionsForRole(roleOfTarget(tag))
