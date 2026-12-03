@@ -1,5 +1,6 @@
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
+using Chat.Api.Observability;
 using Chat.Application.Commands;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
@@ -104,6 +105,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHealthChecks();
+builder.Services.AddChatMetrics(typeof(Program).Assembly);
 
 var app = builder.Build();
 
@@ -153,6 +155,7 @@ app.Use(async (context, next) =>
 app.UseSwaggerUI(configuration => configuration.SwaggerEndpoint("/swagger/v1/swagger.json", "Chat API v1"));
 app.MapControllers();
 app.MapHealthChecks("/hc");
+app.MapChatMetrics();
 app.Run();
 
 /// <summary>Точка входа, доступная тестам уровня 3.</summary>
