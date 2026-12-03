@@ -69,7 +69,9 @@ public sealed class ReadInboxHandlerTests
         Assert.Empty(secondXdiary.Messages);
         Assert.Empty(secondChat.Messages);
         Assert.Equal(300, secondChat.ReadUpTo);
+        Assert.Equal(300, secondChat.StoreVersion);
         Assert.Equal(200, secondXdiary.ReadUpTo);
+        Assert.Equal(200, secondXdiary.StoreVersion);
         Assert.Equal(2, await db.LastRead.CountAsync(row => row.Role == role));
     }
 
@@ -164,6 +166,7 @@ public sealed class ReadInboxHandlerTests
             Product = product,
             From = "@BE",
             Timestamp = timestamp,
+            Version = timestamp,
             Text = text
         };
 }

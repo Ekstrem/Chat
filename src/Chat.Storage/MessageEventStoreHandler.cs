@@ -25,5 +25,9 @@ public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
         var eventStore = scope.ServiceProvider.GetRequiredService<IEventStoreRepository<IChat, IChatAnemicModel>>();
         var entry = DomainEventEntryFactory.Create(domainEvent, _serializer);
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
+        // После durable domain commit переводим факт в integration log; crash между ними
+        // восстанавливается SynchronizeFromEventStoreAsync при следующем SSE/replay.
+        var integrationLog = scope.ServiceProvider.GetRequiredService<IntegrationEventLog>();
+        await integrationLog.AppendDomainEventAsync(domainEvent, CancellationToken.None).ConfigureAwait(false);
     }
 }

@@ -92,6 +92,7 @@ public sealed class MessageProjectionWriter
             existing.From = row.Role;
             existing.Text = row.Text;
             existing.Timestamp = row.Timestamp;
+            existing.Version = row.Version;
             await _inbox.UpsertAsync(existing, cancellationToken).ConfigureAwait(false);
         }
     }

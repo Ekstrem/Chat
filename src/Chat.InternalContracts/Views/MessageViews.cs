@@ -23,6 +23,9 @@ public sealed class InboxView
     /// <summary>Версия (timestamp), до которой inbox прочитан. Курсор для следующего вызова.</summary>
     public long ReadUpTo { get; set; }
 
+    /// <summary>MAX(version) проекции адресата до применения курсора роли.</summary>
+    public long StoreVersion { get; set; }
+
     public List<InboxItemView> Messages { get; set; } = new();
 }
 

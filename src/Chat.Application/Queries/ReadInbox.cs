@@ -37,17 +37,19 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             .Select(row => row.LastReadAt)
             .FirstOrDefault();
 
-        var query = _inbox.GetQueryable()
+        var baseQuery = _inbox.GetQueryable()
             .Where(row => (row.Role == request.Role ||
-                           (hasProductFilter && row.Role == "ALL" && row.Product == productKey))
-                          && (cursor == null || row.Timestamp > cursor));
+                           (hasProductFilter && row.Role == "ALL" && row.Product == productKey)));
 
         if (hasProductFilter)
         {
-            query = query.Where(row => row.Product == productKey);
+            baseQuery = baseQuery.Where(row => row.Product == productKey);
         }
 
-        // Product здесь — product получателя из Addressee, не штамп отправителя.
+        // Граница проекции считается ДО курсора роли; readUpTo и storeVersion независимы.
+        var storeVersion = baseQuery.Select(row => (long?)row.Version).Max() ?? 0;
+        var query = baseQuery.Where(row => cursor == null || row.Timestamp > cursor);
+
         var rows = query.OrderBy(row => row.Timestamp).ToList();
         var readUpTo = rows.Count > 0 ? rows.Max(row => row.Timestamp) : cursor ?? 0;
 
@@ -71,6 +73,7 @@ public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQ
             Product = request.Product,
             Since = cursor,
             ReadUpTo = readUpTo,
+            StoreVersion = storeVersion,
             Messages = rows.Select(row => new InboxItemView
             {
                 MessageId = row.MessageId,

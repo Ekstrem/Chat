@@ -33,6 +33,9 @@ public sealed class InboxRowReadModel : IReadModel<IChat>
     /// <summary>Метка времени сообщения, Unix ms.</summary>
     public long Timestamp { get; set; }
 
+    /// <summary>Версия агрегата сообщения для storeVersion/retry.</summary>
+    public long Version { get; set; }
+
     /// <summary>Момент прочтения адресатом, Unix ms; null — не прочитано.</summary>
     public long? ReadAt { get; set; }
 }

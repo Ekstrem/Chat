@@ -15,13 +15,18 @@ namespace Chat.IntegrationTests;
 public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
 {
     private readonly PostgresTestDatabase _database;
+    private readonly int? _heartbeatMs;
 
-    private PostgresApiFactory(PostgresTestDatabase database) => _database = database;
+    private PostgresApiFactory(PostgresTestDatabase database, int? heartbeatMs)
+    {
+        _database = database;
+        _heartbeatMs = heartbeatMs;
+    }
 
-    public static async Task<PostgresApiFactory> CreateAsync()
+    public static async Task<PostgresApiFactory> CreateAsync(int? sseHeartbeatMs = null)
     {
         var database = await PostgresTestDatabase.CreateAsync();
-        var factory = new PostgresApiFactory(database);
+        var factory = new PostgresApiFactory(database, sseHeartbeatMs);
         try
         {
             _ = factory.Services;
@@ -60,6 +65,10 @@ public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
         });
         builder.UseSetting("ConnectionStrings:CommandDb", _database.ConnectionString);
         builder.UseSetting("ConnectionStrings:ReadDb", _database.ConnectionString);
+        if (_heartbeatMs.HasValue)
+        {
+            builder.UseSetting("Sse:HeartbeatMs", _heartbeatMs.Value.ToString());
+        }
         builder.ConfigureServices(services =>
         {
             services.Configure<Microsoft.EntityFrameworkCore.DbContextOptions>(options =>

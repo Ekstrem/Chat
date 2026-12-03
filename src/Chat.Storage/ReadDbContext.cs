@@ -23,6 +23,9 @@ public sealed class ReadDbContext : DbContext
     /// <summary>MV last_read.</summary>
     public DbSet<LastReadReadModel> LastRead => Set<LastReadReadModel>();
 
+    /// <summary>Durable integration event log.</summary>
+    public DbSet<IntegrationEventEntry> IntegrationEvents => Set<IntegrationEventEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var isNpgsql = Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
@@ -84,6 +87,7 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Product).HasMaxLength(64);
             entity.Property(model => model.SourceProduct).HasMaxLength(64);
+            entity.Property(model => model.Version).IsRequired();
             entity.Property(model => model.From).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Text).IsRequired();
             entity.HasIndex(model => new { model.Role, model.Timestamp });
@@ -98,6 +102,25 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.HasIndex(model => model.Role);
             entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
+        });
+        modelBuilder.Entity<IntegrationEventEntry>(entity =>
+        {
+            entity.ToTable("integration_events");
+            entity.HasKey(model => model.Id);
+            entity.Property(model => model.Sequence).UseIdentityByDefaultColumn();
+            entity.HasIndex(model => model.Sequence).IsUnique();
+            if (isNpgsql)
+            {
+                entity.Property(model => model.Payload).HasColumnType("jsonb");
+            }
+            else
+            {
+                entity.Property(model => model.Payload)
+                    .HasConversion(
+                        value => JsonSerializer.Serialize(value, JsonOptions),
+                        value => JsonSerializer.Deserialize<AddressedIntegrationEvent>(value, JsonOptions)
+                                 ?? new AddressedIntegrationEvent());
+            }
         });
     }
 }

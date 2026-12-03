@@ -1,6 +1,7 @@
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Chat.Api.Observability;
+using Chat.Api.Notifications;
 using Chat.Application.Commands;
 using Chat.Domain;
 using Chat.Domain.Abstraction;
@@ -91,6 +92,8 @@ builder.Services.AddDbContext<ReadDbContext>(options =>
 
 // Durable-запись и проекции — независимые подписчики шины.
 builder.Services.AddSingleton<MessageEventStoreHandler>();
+builder.Services.AddSingleton<IntegrationEventHub>();
+builder.Services.AddScoped<IntegrationEventLog>();
 builder.Services.AddSingleton<MessageEventHandler>();
 builder.Services.AddScoped<MessageProjectionWriter>();
 
@@ -156,6 +159,7 @@ app.UseSwaggerUI(configuration => configuration.SwaggerEndpoint("/swagger/v1/swa
 app.MapControllers();
 app.MapHealthChecks("/hc");
 app.MapChatMetrics();
+app.MapNotificationStream();
 app.Run();
 
 /// <summary>Точка входа, доступная тестам уровня 3.</summary>
