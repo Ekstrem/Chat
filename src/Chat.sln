@@ -25,6 +25,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Chat.Agents.Domain", "Chat.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Chat.Agents.Domain.Tests", "Chat.Agents.Domain.Tests\Chat.Agents.Domain.Tests.csproj", "{90BD22B5-23DD-4675-875B-9FD51049E50E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Chat.AccessControl.Domain", "Chat.AccessControl.Domain\Chat.AccessControl.Domain.csproj", "{B4EDC7FB-805A-4659-82E5-B6E7D57A28AB}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Chat.AccessControl.Domain.Tests", "Chat.AccessControl.Domain.Tests\Chat.AccessControl.Domain.Tests.csproj", "{D05DA01A-32DA-4C56-9100-B0F99557163E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -75,6 +79,14 @@ Global
 		{90BD22B5-23DD-4675-875B-9FD51049E50E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{90BD22B5-23DD-4675-875B-9FD51049E50E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{90BD22B5-23DD-4675-875B-9FD51049E50E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4EDC7FB-805A-4659-82E5-B6E7D57A28AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4EDC7FB-805A-4659-82E5-B6E7D57A28AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4EDC7FB-805A-4659-82E5-B6E7D57A28AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4EDC7FB-805A-4659-82E5-B6E7D57A28AB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D05DA01A-32DA-4C56-9100-B0F99557163E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D05DA01A-32DA-4C56-9100-B0F99557163E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D05DA01A-32DA-4C56-9100-B0F99557163E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D05DA01A-32DA-4C56-9100-B0F99557163E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -1,0 +1,64 @@
+using DigiTFactory.Libraries.SeedWorks.Result;
+using Xunit;
+
+namespace Chat.AccessControl.Domain.Tests;
+
+public sealed class ManagerTests
+{
+    [Fact]
+    public void SetManagers_WhenOwnerReplacesList_ShouldDeduplicateAndAuthorizeNewManager()
+    {
+        var granted = AgentAccessFixture.GrantedWrite();
+        var changed = AgentAccessFixture.Next(granted).SetManagers(
+            AgentAccessFixture.Command("SetManagers", "@EX@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            new[] { "@PO", "@PO" });
+
+        Assert.Equal(DomainOperationResultEnum.Success, changed.Result);
+        Assert.Equal("@PO", Assert.Single(AgentAccessFixture.Model(changed).Managers).ManagerRole);
+        var result = AgentAccessFixture.Next(changed).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@PO", 3_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "NewProduct");
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+    }
+
+    [Fact]
+    public void SetManagers_WhenActorNotOwner_ShouldReject()
+    {
+        var granted = AgentAccessFixture.GrantedWrite();
+        var result = AgentAccessFixture.Next(granted).SetManagers(
+            AgentAccessFixture.Command("SetManagers", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            new[] { "@PO" });
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+    }
+
+    [Fact]
+    public void SetManagers_WhenListEmpty_ShouldLeaveOnlyOwner()
+    {
+        var changed = AgentAccessFixture.Empty().SetManagers(
+            AgentAccessFixture.Command("SetManagers", "@EX@Chat", 1_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            Array.Empty<string>());
+        var denied = AgentAccessFixture.Next(changed).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget);
+        var allowed = AgentAccessFixture.Next(changed).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget);
+
+        Assert.Empty(AgentAccessFixture.Model(changed).Managers);
+        Assert.Equal(DomainOperationResultEnum.Exception, denied.Result);
+        Assert.Equal(DomainOperationResultEnum.Success, allowed.Result);
+    }
+}
