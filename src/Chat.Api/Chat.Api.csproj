@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Chat.Application\Chat.Application.csproj" />
+    <ProjectReference Include="..\Chat.Agents.Domain\Chat.Agents.Domain.csproj" />
     <ProjectReference Include="..\Chat.Storage\Chat.Storage.csproj" />
   </ItemGroup>
 

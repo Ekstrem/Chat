@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Chat.InternalContracts;
+using Chat.InternalContracts.Agents;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chat.Storage;
@@ -25,6 +26,9 @@ public sealed class ReadDbContext : DbContext
 
     /// <summary>Durable integration event log.</summary>
     public DbSet<IntegrationEventEntry> IntegrationEvents => Set<IntegrationEventEntry>();
+
+    /// <summary>MV agents.</summary>
+    public DbSet<AgentReadModel> Agents => Set<AgentReadModel>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -103,6 +107,16 @@ public sealed class ReadDbContext : DbContext
             entity.HasIndex(model => model.Role);
             entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
         });
+        modelBuilder.Entity<AgentReadModel>(entity =>
+        {
+            entity.ToTable("agents");
+            entity.HasKey(model => model.Id);
+            entity.Property(model => model.Product).HasMaxLength(64).IsRequired();
+            entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
+            entity.Property(model => model.State).HasMaxLength(16).IsRequired();
+            entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
+        });
+
         modelBuilder.Entity<IntegrationEventEntry>(entity =>
         {
             entity.ToTable("integration_events");

@@ -9,11 +9,14 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+    <PackageReference Include="Autofac" Version="8.0.0" />
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Chat.Domain\Chat.Domain.csproj" />
+    <ProjectReference Include="..\Chat.Agents.Domain\Chat.Agents.Domain.csproj" />
+    <ProjectReference Include="..\Chat.AccessControl.Domain\Chat.AccessControl.Domain.csproj" />
     <ProjectReference Include="..\Chat.InternalContracts\Chat.InternalContracts.csproj" />
   </ItemGroup>
 
