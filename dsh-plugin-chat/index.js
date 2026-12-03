@@ -309,30 +309,51 @@ export function apply(ctx, config) {
   })
   const unregisters = buildTools(transport, registrations).map((tool) => ctx.tools.register(tool))
 
-  let push
-  try {
-    push = createPush(ctx, config?.push ?? {}, transport, registrations)
-  } catch (error) {
-    // Мост вспомогательный: его ошибка не должна мешать ни инструментам, ни загрузке DSH.
-    console.error('[chat-push] мост не запустился:', error?.stack ?? error)
-  }
-
-  if (push) {
-    ctx.effect(async () => {
+  const bridges = new Map()
+  const startForAgent = async (agent) => {
+    const sessionId = agent?.session?.id
+    if (!sessionId || bridges.has(sessionId)) return
+    let push
+    try {
+      push = createPush(ctx, { ...config?.push, sessionId }, transport, registrations)
+    } catch (error) {
+      console.error('[chat-push] мост не запустился:', error?.stack ?? error)
+      return
+    }
+    if (!push) return
+    bridges.set(sessionId, push)
+    const owner = agent.ctx ?? ctx
+    owner.effect(async () => {
       push.logger.info(
-        `[chat-push] лента: ${transport.baseUrl}; сессии по шаблону «${push.options.titleTemplate}»` +
+        `[chat-push] лента: ${transport.baseUrl}; сессия ${sessionId}` +
           `${push.options.dryRun ? ' (dry-run)' : ''}`,
       )
-      // Доставляем только в открытые треды: агент закрытого пришлось бы поднимать с диска,
-      // а такой агент собирается из контекста плагина и теряет инструменты сессии.
       await push.start()
-      return () => push.stop()
+      return () => {
+        push.stop()
+        bridges.delete(sessionId)
+      }
     })
   }
+  const offCreated = typeof ctx.on === 'function'
+    ? ctx.on('agent/created', (agent) => { void startForAgent(agent) })
+    : undefined
+
+  ctx.effect(async () => {
+    const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+    for (const agent of liveAgents) await startForAgent(agent)
+    return () => {
+      offCreated?.()
+      for (const push of bridges.values()) push.stop()
+      bridges.clear()
+    }
+  })
 
   return () => {
     for (const unregister of unregisters) unregister()
-    push?.stop()
+    offCreated?.()
+    for (const push of bridges.values()) push.stop()
+    bridges.clear()
   }
 }
 

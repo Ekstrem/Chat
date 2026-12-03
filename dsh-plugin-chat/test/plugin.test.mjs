@@ -8,7 +8,10 @@ import test from 'node:test';
 function fakeContext({ agents = new Map(), logger } = {}) {
   const ctx = {
     tools: { registered: [] },
-    agents: { get: (id) => agents.get(id) },
+    agents: {
+      get: (id) => agents.get(id),
+      list: () => [...agents.values()],
+    },
     logger,
     effects: [],
     lazy: [],
@@ -330,7 +333,7 @@ test('push выключен: за сессиями плагин не обращ�
   plugin.apply(ctx, { push: { enabled: false } })
   await ctx.runEffects()
 
-  assert.equal(ctx.effects.length, 0)
+  assert.equal(ctx.effects.length, 1)
   assert.equal(ctx.lazy.length, 0)
   plugin.restore()
 })
@@ -573,6 +576,43 @@ test('apply: push стартует в эффекте и останавливае
   }
 })
 
+test('apply: живой agent получает per-session мост через agent.ctx.effect', async () => {
+  const stateFile = await tmpState()
+  const plugin = await loadPlugin()
+  const followups = []
+  const agents = new Map()
+  const ctx = fakeContext({ agents })
+  const agent = {
+    session: { id: 'session-do' },
+    ctx: { effect: (setup) => {
+      ctx.effects.push(setup)
+      provideSessions(ctx)
+    } },
+    followup: (message) => followups.push(message),
+  }
+  agents.set('session-do', agent)
+  const { fetchMock } = fakeFetch([
+    ['/messages/recent', () => ({ since: 0, messages: [
+      { messageId: 'm-agent', from: '@BE', to: [{ product: 'Chat', role: '@DO' }], text: 'per agent', timestamp: 501, product: 'Chat' },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    plugin.apply(ctx, { push: {
+      stateDirectory: path.dirname(stateFile), role: '@DO', product: 'Chat', pollMs: 60000, batchWindowMs: 0,
+    } })
+    await ctx.runEffects()
+    assert.equal(followups.length, 1)
+    const state = JSON.parse(await fs.readFile(path.join(path.dirname(stateFile), 'session-do.json'), 'utf8'))
+    assert.equal(state.role, '@DO')
+    assert.equal(state.product, 'Chat')
+    ctx.disposeEffect()
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
 test('push: тред адресата закрыт — сообщение ждёт и уходит при открытии сессии', async () => {
   const stateFile = await tmpState()
   const plugin = await loadPlugin()
@@ -606,7 +646,8 @@ test('push: тред адресата закрыт — сообщение ждё
 
 test('push: ошибка запуска моста не мешает инструментам', async () => {
   const plugin = await loadPlugin()
-  const ctx = fakeContext()
+  const agents = new Map([['session-do', { session: { id: 'session-do' } }]])
+  const ctx = fakeContext({ agents })
   const errors = []
   const originalError = console.error
   console.error = (...args) => errors.push(args.join(' '))
@@ -616,6 +657,7 @@ test('push: ошибка запуска моста не мешает инстр�
 
   try {
     const dispose = plugin.apply(ctx, { push: { enabled: true } })
+    await ctx.runEffects()
     assert.equal(ctx.tools.registered.length, 5)
     assert.ok(dispose instanceof Function)
     dispose()
