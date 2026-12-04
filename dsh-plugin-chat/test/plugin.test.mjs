@@ -793,6 +793,11 @@ test('push: DSH_AGENT_SESSION_ID изолирует state и доставку в
     assert.equal(state.role, '@DO')
     assert.equal(state.product, 'Chat')
     assert.equal('cursor' in state, false)
+    const heartbeat = JSON.parse(await fs.readFile(path.join(directory, 'session-do.heartbeat.json'), 'utf8'))
+    assert.equal(heartbeat.sessionId, 'session-do')
+    assert.equal(heartbeat.lastPollOk, true)
+    assert.equal(heartbeat.pollMs, 5000)
+    assert.ok(heartbeat.at > 0)
     await assert.rejects(fs.stat(path.join(directory, 'unscoped.json')), { code: 'ENOENT' })
   } finally {
     if (previous === undefined) delete process.env.DSH_AGENT_SESSION_ID

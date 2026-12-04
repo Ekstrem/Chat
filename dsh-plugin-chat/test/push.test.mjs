@@ -518,6 +518,18 @@ test('safePoll не заходит в новый проход, пока идёт
   await first;
 });
 
+test('heartbeat: safePoll пишет ok и failed без остановки следующего прохода', async () => {
+  const harness = makeHarness({ feed: [], sessions: {} });
+  const beats = [];
+  harness.push.heartbeat = async (beat) => beats.push(beat);
+
+  await harness.push.safePoll();
+  harness.push.fetchRecent = async () => { throw new Error('source down'); };
+  await harness.push.safePoll();
+
+  assert.deepEqual(beats, [{ ok: true }, { ok: false }]);
+});
+
 test('start/stop: опрос планируется и останавливается', async () => {
   const harness = makeHarness({ feed: [], sessions: {}, options: { pollMs: 500 } });
 

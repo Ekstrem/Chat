@@ -589,6 +589,23 @@ export function createPush(ctx, raw, transport, registrations) {
     logger,
     state,
     getScope,
+    heartbeat: async ({ ok }) => {
+      if (!ownerSessionId) return
+      const scope = await getScope()
+      const file = path.join(options.stateDirectory, `${safeSessionId}.heartbeat.json`)
+      const tmp = `${file}.${process.pid}.tmp`
+      const payload = {
+        sessionId: ownerSessionId,
+        role: scope?.role ?? state.role,
+        product: scope?.product ?? state.product,
+        at: Date.now(),
+        pollMs: options.pollMs,
+        lastPollOk: ok,
+      }
+      await fs.mkdir(options.stateDirectory, { recursive: true })
+      await fs.writeFile(tmp, JSON.stringify(payload), 'utf8')
+      await fs.rename(tmp, file)
+    },
     resolveSession,
     expandTarget,
     suppressDelivery: async (target, row) => {

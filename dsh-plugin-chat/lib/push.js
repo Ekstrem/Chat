@@ -49,6 +49,7 @@ export class ChatPush {
     this.state.now = this.now;
     this.fetchRecent = deps.fetchRecent;
     this.fetchReadCursor = deps.fetchReadCursor;
+    this.heartbeat = deps.heartbeat ?? (async () => {});
     this.getScope = deps.getScope ?? (async () => undefined);
     this.resolveSession = deps.resolveSession;
     this.send = deps.send;
@@ -94,13 +95,23 @@ export class ChatPush {
   async safePoll() {
     if (this.running) return { skipped: true };
     this.running = true;
+    let outcome;
     try {
-      return await this.poll();
+      outcome = await this.poll();
+      return outcome;
     } catch (error) {
+      outcome = { failed: true };
       this.logger.error?.('[chat-push] проход упал', String(error?.stack ?? error));
-      return { failed: true };
+      return outcome;
     } finally {
       this.running = false;
+      try {
+        await this.heartbeat({ ok: !outcome?.failed });
+      } catch (error) {
+        this.logOnce('heartbeat', 60000, () =>
+          this.logger.warn?.('[chat-push] heartbeat не записан', String(error?.message ?? error)),
+        );
+      }
     }
   }
 
