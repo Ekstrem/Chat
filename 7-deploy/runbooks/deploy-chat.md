@@ -65,6 +65,21 @@ ssh -p 8237 -i ~/.ssh/id_ed25519_xdiary -N -L 127.0.0.1:18090:127.0.0.1:8090 dep
 Watchdog `tunnel-watchdog.ps1` — DEPRECATED (задача ChatLoopTunnel удалена
 2026-12-01 по решению владельца); ре-регистрация — в шапке скрипта.
 
+## Наблюдаемость push-моста (DO-161, требование @AR c292c8d5)
+
+**Вопрос «мост жив?» отвечает артефакт, а не молчание лога.** Индикатор:
+последняя запись `%USERPROFILE%.dsh\chat-push.log` свежее **2 × pollMs** (default 10 с,
+в патче `dsh-plugin-chat/cordis.patch.yml` pollMs: 5000 → порог 10 с). Проверка:
+
+```powershell
+# 7-deploy/check-push-bridge.ps1 — rc=0 жив, rc=1 мёртв (>2×pollMs), rc=2 лога нет
+powershell -File 7-deploy/check-push-bridge.ps1
+```
+
+Первичный триггер: лог не обновлялся > 2×pollMs → мост не стартовал для живых агентов
+(класс INCIDENT-2026-12-04: after DSH рестарта agent/created не навесил мосты; лечение —
+remove→install бандла `@local/chat-loop`, затем свежий poll). Не «молчание = жив».
+
 ## Не делать
 
 - Не публиковать 5432/порты chat наружу — только loopback + Caddy/Tailscale.
