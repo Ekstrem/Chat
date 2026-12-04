@@ -1,33 +1,65 @@
-# 7-deploy/check-push-bridge.ps1 - "мост жив?" по артефакту (DO-161, требование @AR c292c8d5).
+# 7-deploy/check-push-bridge.ps1 - "мост жив?" по артефакту (DO-161, @AR c292c8d5 + канон heartbeat 53c5c28a).
 #
-# Индикатор: последняя запись ~/.dsh/chat-push.log свежее 2 * pollMs.
-# pollMs берётся из dsh-plugin-chat/cordis.patch.yml (default 5000 -> порог 10s).
-# ASCII-only: Windows PowerShell 5.1 читает .ps1 без BOM как ANSI (урок BOM).
+# Основной индикатор: per-session heartbeat от моста (BE 5e7bf908)
+#   ~/.dsh/chat-loop/<sessionId>.heartbeat.json {sessionId, role, product, at, pollMs, lastPollOk}
+# Один писатель на сессию, обновление в finally каждого safePoll (вкл. failed poll).
+# "мост жив" = существует хотя бы один heartbeat-файл со свежестью at <= 2*pollMs
+#   (порядок: сначала pollMs из самого файла, иначе дефолт 10s) и lastPollOk=true.
+# Фолбэк (до выкатки heartbeat @BE): свежесть chat-push.log <= 30 мин (interim, тихий чат не ложно-мёртв).
+# ASCII-only (урок BOM).
 #
-# rc: 0 = жив, 1 = мёртв (> порога), 2 = лога нет/нечитаем.
-# Пример задачи каждую минуту (невидимо, conhost --headless):
-#   New-ScheduledTaskAction -Execute conhost.exe -Argument '--headless powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\About\Documents\GitHub\Chat\7-deploy\check-push-bridge.ps1 -Verbose'
+# rc: 0 = жив, 1 = мёртв (heartbeat/log устарели), 2 = нет артефактов (не проверяемо).
 
-param([int]$ThresholdSec = 10)
+param()
 
 $ErrorActionPreference = 'SilentlyContinue'
+$dir = Join-Path $env:USERPROFILE '.dsh\chat-loop'
 $log = Join-Path $env:USERPROFILE '.dsh\chat-push.log'
+$INTERIM_LOG_MAX_SEC = 1800   # 30 мин, пока нет heartbeat @BE
 
-if (-not (Test-Path $log)) {
-  Write-Output 'bridge log missing - bridge not started (rc=2)'
-  exit 2
+function Get-Heartbeat {
+  if (-not (Test-Path $dir)) { return $null }
+  $files = Get-ChildItem $dir -Filter '*.heartbeat.json' -ErrorAction SilentlyContinue
+  if (-not $files) { return $null }
+  $candidates = @()
+  foreach ($f in $files) {
+    try {
+      $h = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (-not $h.at) { continue }
+      $candidates += [pscustomobject]@{
+        at = [int64]$h.at
+        pollMs = if ($h.pollMs -and $h.pollMs -gt 0) { [int]$h.pollMs } else { 10000 }
+        ok = if ($null -eq $h.lastPollOk) { $true } else { [bool]$h.lastPollOk }
+      }
+    } catch {}
+  }
+  if (-not $candidates) { return $null }
+  return $candidates
 }
 
-try {
-  $last = (Get-Item $log).LastWriteTime
-  $age = [int]((Get-Date) - $last).TotalSeconds
-  if ($age -le $ThresholdSec) {
-    Write-Output ("bridge alive: log age {0}s <= {1}s (rc=0)" -f $age, $ThresholdSec)
+# 1) heartbeat-индикатор (после фикса @BE)
+$hb = Get-Heartbeat
+if ($hb) {
+  $live = $hb | Where-Object { $_.ok -and (([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $_.at) -le 2 * $_.pollMs) }
+  if ($live) {
+    Write-Output ("bridge alive: heartbeat from {0} session(s), latest age ok (rc=0)" -f $live.Count)
     exit 0
   }
-  Write-Output ("bridge DEAD: log age {0}s > {1}s (rc=1) - reinstall bundle @local/chat-loop" -f $age, $ThresholdSec)
+  Write-Output ("bridge DEAD: no fresh heartbeat (newest at {0} ms vs now {1} ms; 2*pollMs threshold per file) (rc=1)" `
+    -f (($hb | Measure-Object -Property at -Maximum).Maximum), [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   exit 1
-} catch {
-  Write-Output ("bridge check error: {0} (rc=2)" -f $_.Exception.Message)
-  exit 2
 }
+
+# 2) фолбэк: свежесть лога (interim, до heartbeat @BE)
+if (Test-Path $log) {
+  $age = [int]((Get-Date) - (Get-Item $log).LastWriteTime).TotalSeconds
+  if ($age -le $INTERIM_LOG_MAX_SEC) {
+    Write-Output ("bridge alive (interim): log age {0}s <= 30m (rc=0)" -f $age)
+    exit 0
+  }
+  Write-Output ("bridge DEAD (interim): log age {0}s > 30m (rc=1) - reinstall bundle @local/chat-loop" -f $age)
+  exit 1
+}
+
+Write-Output 'bridge artifacts missing (no heartbeat files, no chat-push.log) - not verifiable (rc=2)'
+exit 2
