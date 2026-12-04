@@ -1,7 +1,7 @@
 {
   "id": null,
   "uid": "chat-dependencies",
-  "title": "Chat — зависимости (Npgsql, HTTP, EventBus, Resilience)",
+  "title": "Chat — зависимости (Npgsql, EventBus, HTTP)",
   "tags": [
     "chat",
     "dependencies"
@@ -34,7 +34,7 @@
     {
       "id": 1,
       "type": "text",
-      "title": "Chat — зависимости (ADR-037 §4, спек AR 03.12)",
+      "title": "Chat — зависимости (ADR-037 §4, спек AR + BE 45b803c)",
       "gridPos": {
         "h": 2,
         "w": 24,
@@ -43,7 +43,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Живые @BE: Npgsql (db_client_*), HTTP-клиент (System.Net.Http), EventBus (published/consumed/lag/duration/dead-letter). Resilience/Polly: N/A — Polly pipeline в Chat нет. CPU throttling: cAdvisor/container_cpu_cfs_* — источник @DO, не Chat MS."
+        "content": "Живые: Npgsql (db_client_*), EventBus (published/consumed/lag/handler, InMemory). HTTP-клиент: появится при исходящих вызовах. Resilience/Polly: N/A. CPU throttling: cAdvisor (@DO)."
       }
     },
     {
@@ -325,7 +325,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Bytes read/write rate",
-      "description": "данные прочитаны / записаны SQL-командами",
+      "description": "",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -361,8 +361,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "HTTP-клиент исходящие RPS (System.Net.Http)",
-      "description": "Фактические outbound вызовы; пусто, если Chat MS не вызывает внешние сервисы",
+      "title": "EventBus published",
+      "description": "опубликованные события (BE 45b803c)",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -371,7 +371,7 @@
       },
       "targets": [
         {
-          "expr": "rate(http_client_request_duration_seconds_count{service=~\"$service\"}[$__rate_interval])",
+          "expr": "sum by (event_type) (rate(eventbus_published_total{service=~\"$service\"}[$__rate_interval]))",
           "refId": "A"
         }
       ],
@@ -398,8 +398,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "EventBus published/consumed (DTF/InMemory)",
-      "description": "Фактические counters адаптеров и handlers; lag/duration/dead-letter доступны в /metrics",
+      "title": "EventBus consumed",
+      "description": "обработанные подписчиками",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -408,12 +408,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (event_type) (rate(eventbus_published_total{service=~\"$service\"}[$__rate_interval]))",
-          "refId": "A"
-        },
-        {
           "expr": "sum by (consumer) (rate(eventbus_consumed_total{service=~\"$service\"}[$__rate_interval]))",
-          "refId": "B"
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -439,8 +435,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Resilience retry (N/A: Polly не используется)",
-      "description": "В Chat нет Polly/resilience pipeline; EF EnableRetryOnFailure не экспортирует Polly counters",
+      "title": "EventBus handler duration P95",
+      "description": "время обработки события по подписчику",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -449,13 +445,13 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, rate(resilience_retry_attempts_bucket{service=~\"$service\"}[$__rate_interval]))",
+          "expr": "histogram_quantile(0.95, rate(eventbus_handler_duration_seconds_bucket{service=~\"$service\"}[$__rate_interval]))",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "s",
           "custom": {
             "fillOpacity": 10
           }
@@ -475,24 +471,71 @@
     },
     {
       "id": 13,
-      "type": "timeseries",
-      "title": "Circuit breaker (N/A: Polly не используется)",
-      "description": "Circuit breaker в Chat не сконфигурирован; метрика не ожидается",
+      "type": "stat",
+      "title": "Consumer lag",
+      "description": "отставание подписчика (alarm >100) ",
       "gridPos": {
-        "h": 6,
-        "w": 12,
-        "x": 12,
+        "h": 4,
+        "w": 6,
+        "x": 6,
         "y": 24
       },
       "targets": [
         {
-          "expr": "circuit_breaker_state{service=~\"$service\"}",
+          "expr": "max(eventbus_consumer_lag{service=~\"$service\"})",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 100
+              },
+              {
+                "color": "red",
+                "value": 1000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background"
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "HTTP-клиент исходящие RPS",
+      "description": "живёт после первого исходящего вызова (System.Net.Http, BE 45b803c)",
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "expr": "sum by (server_address) (rate(http_client_request_duration_seconds_count{service=~\"$service\"}[$__rate_interval]))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
           "custom": {
             "fillOpacity": 10
           }
