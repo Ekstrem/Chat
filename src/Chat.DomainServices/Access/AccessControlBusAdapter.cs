@@ -1,5 +1,6 @@
 using Chat.AccessControl.Domain;
 using Chat.AccessControl.Domain.Abstraction;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Result;
 using Microsoft.Extensions.Logging;
@@ -52,6 +53,7 @@ internal sealed class AccessControlBusAdapter :
         try
         {
             await _eventBus.PublishAsync(domainEvent).ConfigureAwait(false);
+            DependencyMetrics.EventBusPublished(domainEvent.Command.CommandName);
             completion?.TrySetResult();
         }
         catch (Exception exception)

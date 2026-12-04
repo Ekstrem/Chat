@@ -43,7 +43,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Живые: Npgsql (db_client_*). Плейсхолдеры (ожидают @BE): HTTP-клиент (System.Net.Http), EventBus, Resilience/Polly, CPU throttling — появятся после инструментации."
+        "content": "Живые @BE: Npgsql (db_client_*), HTTP-клиент (System.Net.Http), EventBus (published/consumed/lag/duration/dead-letter). Resilience/Polly: N/A — Polly pipeline в Chat нет. CPU throttling: cAdvisor/container_cpu_cfs_* — источник @DO, не Chat MS."
       }
     },
     {
@@ -361,8 +361,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "HTTP-клиент исходящие RPS (ждёт @BE: System.Net.Http)",
-      "description": "Нет метрик — ждёт инструментации HttpClient",
+      "title": "HTTP-клиент исходящие RPS (System.Net.Http)",
+      "description": "Фактические outbound вызовы; пусто, если Chat MS не вызывает внешние сервисы",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -398,8 +398,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "EventBus published/consumed (ждёт @BE: DTF/InMemory)",
-      "description": "Нет метрик — ждёт инструментации шины",
+      "title": "EventBus published/consumed (DTF/InMemory)",
+      "description": "Фактические counters адаптеров и handlers; lag/duration/dead-letter доступны в /metrics",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -410,6 +410,10 @@
         {
           "expr": "sum by (event_type) (rate(eventbus_published_total{service=~\"$service\"}[$__rate_interval]))",
           "refId": "A"
+        },
+        {
+          "expr": "sum by (consumer) (rate(eventbus_consumed_total{service=~\"$service\"}[$__rate_interval]))",
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -435,8 +439,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Resilience retry (ждёт @BE: Polly)",
-      "description": "Нет метрик — ждёт Polly EnableMetrics",
+      "title": "Resilience retry (N/A: Polly не используется)",
+      "description": "В Chat нет Polly/resilience pipeline; EF EnableRetryOnFailure не экспортирует Polly counters",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -472,8 +476,8 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Circuit breaker (ждёт @BE)",
-      "description": "0=OK 2=TRIP — ждёт инструментации",
+      "title": "Circuit breaker (N/A: Polly не используется)",
+      "description": "Circuit breaker в Chat не сконфигурирован; метрика не ожидается",
       "gridPos": {
         "h": 6,
         "w": 12,

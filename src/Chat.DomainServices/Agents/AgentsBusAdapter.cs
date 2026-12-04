@@ -1,5 +1,6 @@
 using Chat.Agents.Domain;
 using Chat.Agents.Domain.Abstraction;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Result;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,7 @@ internal sealed class AgentsBusAdapter : IObserver<AggregateResult<IAgents, IAge
         try
         {
             await _eventBus.PublishAsync(domainEvent).ConfigureAwait(false);
+            DependencyMetrics.EventBusPublished(domainEvent.Command.CommandName);
             completion?.TrySetResult();
         }
         catch (Exception exception)

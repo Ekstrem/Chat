@@ -1,5 +1,6 @@
 using Chat.Domain;
 using Chat.Domain.Abstraction;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Serialization;
@@ -21,6 +22,7 @@ public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
 
     public async Task HandleAsync(IDomainEvent<IChat> domainEvent)
     {
+        using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "messages.event-store");
         using var scope = _scopeFactory.CreateScope();
         var eventStore = scope.ServiceProvider.GetRequiredService<IEventStoreRepository<IChat, IChatAnemicModel>>();
         var entry = DomainEventEntryFactory.Create(domainEvent, _serializer);
@@ -29,5 +31,6 @@ public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
         // восстанавливается SynchronizeFromEventStoreAsync при следующем SSE/replay.
         var integrationLog = scope.ServiceProvider.GetRequiredService<IntegrationEventLog>();
         await integrationLog.AppendDomainEventAsync(domainEvent, CancellationToken.None).ConfigureAwait(false);
+        measurement.Success();
     }
 }

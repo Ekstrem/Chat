@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Chat.AccessControl.Domain;
 using Chat.InternalContracts.Access;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,6 +44,7 @@ public sealed class AccessEventHandler : IDomainEventHandler<IAccessControl>, IO
     public async Task ProjectAsync(IDomainEvent<IAccessControl> domainEvent)
     {
         var stage = "start";
+        using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "access.projection");
         try
         {
             using var scope = _scopeFactory.CreateScope();
@@ -55,11 +57,13 @@ public sealed class AccessEventHandler : IDomainEventHandler<IAccessControl>, IO
             var existing = await reader.GetByIdAsync(domainEvent.Id, CancellationToken.None).ConfigureAwait(false);
             if (existing is not null && existing.Version >= version)
             {
+                measurement.Success();
                 return;
             }
 
             if (existing is null && domainEvent.ChangedValueObjects.Count == 0)
             {
+                measurement.Success();
                 return;
             }
 
@@ -77,6 +81,7 @@ public sealed class AccessEventHandler : IDomainEventHandler<IAccessControl>, IO
                 existing);
             stage = "atomic-upsert";
             await writer.UpsertAsync(row, audit, CancellationToken.None).ConfigureAwait(false);
+            measurement.Success();
         }
         catch (Exception exception)
         {

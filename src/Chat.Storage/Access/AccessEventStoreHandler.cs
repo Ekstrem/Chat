@@ -1,5 +1,6 @@
 using Chat.AccessControl.Domain;
 using Chat.AccessControl.Domain.Abstraction;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,10 +23,12 @@ public sealed class AccessEventStoreHandler : IAsyncDomainEventHandler<IAccessCo
 
     public async Task HandleAsync(IDomainEvent<IAccessControl> domainEvent)
     {
+        using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "access.event-store");
         using var scope = _scopeFactory.CreateScope();
         var eventStore = scope.ServiceProvider
             .GetRequiredService<IEventStoreRepository<IAccessControl, IAgentAccessAnemicModel>>();
         var entry = AccessDomainEventEntryFactory.Create(domainEvent, _serializer);
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
+        measurement.Success();
     }
 }

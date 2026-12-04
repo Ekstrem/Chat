@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Chat.Agents.Domain;
 using Chat.InternalContracts.Agents;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +45,7 @@ public sealed class AgentEventHandler : IDomainEventHandler<IAgents>, IObserver<
     public async Task ProjectAsync(IDomainEvent<IAgents> domainEvent)
     {
         var stage = "start";
+        using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "agents.projection");
         try
         {
             using var scope = _scopeFactory.CreateScope();
@@ -56,11 +58,13 @@ public sealed class AgentEventHandler : IDomainEventHandler<IAgents>, IObserver<
             var existing = await reader.GetByIdAsync(domainEvent.Id, CancellationToken.None).ConfigureAwait(false);
             if (existing is not null && existing.Version >= version)
             {
+                measurement.Success();
                 return;
             }
 
             if (existing is null && domainEvent.ChangedValueObjects.Count == 0)
             {
+                measurement.Success();
                 return;
             }
 
@@ -72,6 +76,7 @@ public sealed class AgentEventHandler : IDomainEventHandler<IAgents>, IObserver<
                 existing);
             stage = "upsert";
             await writer.UpsertAsync(row, CancellationToken.None).ConfigureAwait(false);
+            measurement.Success();
         }
         catch (Exception exception)
         {

@@ -25,6 +25,8 @@ public static class ChatMetrics
                 .AddRuntimeInstrumentation()
                 .AddMeter(
                     "Npgsql",
+                    "System.Net.Http",
+                    "Chat.Dependencies",
                     "Microsoft.AspNetCore.Hosting",
                     "Microsoft.AspNetCore.Server.Kestrel",
                     "Chat.Process")

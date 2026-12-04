@@ -3,6 +3,7 @@ using Chat.Domain;
 using Chat.Domain.Abstraction;
 using Chat.Domain.Implementation;
 using Chat.InternalContracts;
+using Chat.InternalContracts.Observability;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
@@ -48,6 +49,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
     public async Task ProjectAsync(IDomainEvent<IChat> domainEvent)
     {
         var stage = "start";
+        using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "messages.projection");
         try
         {
             using var scope = _scopeFactory.CreateScope();
@@ -61,6 +63,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             var existing = await messageReader.GetByIdAsync(domainEvent.Id, CancellationToken.None).ConfigureAwait(false);
             if (existing is not null && existing.Version >= version)
             {
+                measurement.Success();
                 return;
             }
 
@@ -68,6 +71,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
             var row = BuildMessage(domainEvent, existing);
             stage = "atomic-upsert";
             await writer.UpsertAsync(row, commandName, CancellationToken.None).ConfigureAwait(false);
+            measurement.Success();
         }
         catch (Exception exception)
         {

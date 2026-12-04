@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Xunit;
 
 namespace Chat.IntegrationTests;
@@ -11,6 +12,12 @@ public sealed class MetricsPostgresTests
     {
         await using var factory = await PostgresApiFactory.CreateAsync();
         using var client = factory.CreateClient();
+        using var sent = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "@DO", text = "pg-eventbus-metric",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        sent.EnsureSuccessStatusCode();
         using var recent = await client.GetAsync("/messages/recent?since=0&limit=1");
         recent.EnsureSuccessStatusCode();
 
@@ -22,5 +29,8 @@ public sealed class MetricsPostgresTests
         Assert.Contains("db_client_connections_max", body);
         Assert.Contains("http_server_request_duration_seconds", body);
         Assert.Contains("chat_process_memory_working_set_bytes", body);
+        Assert.Contains("eventbus_published_total", body);
+        Assert.Contains("eventbus_consumed_total", body);
+        Assert.Contains("eventbus_handler_duration_seconds", body);
     }
 }
