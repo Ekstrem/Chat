@@ -74,7 +74,7 @@ public sealed class MessagesApiTests : IClassFixture<ChatApiFactory>
             correlationToken = Guid.NewGuid(),
             product = "Chat",
             role = "@BE",
-            to = "DO",
+            to = "bad target",
             text = "текст"
         });
 

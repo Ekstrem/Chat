@@ -148,7 +148,7 @@ public sealed class AuthorizationApiTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
         using var malformed = await client.PostAsJsonAsync("/messages/send", new
         {
-            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "broken-target", text = "bad",
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "bad target", text = "bad",
             attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
         });
         Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
@@ -160,6 +160,20 @@ public sealed class AuthorizationApiTests
             attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
         });
         Assert.Equal(HttpStatusCode.Forbidden, noGrant.StatusCode);
+
+        using var ownProduct = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "Chat", text = "broadcast",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.OK, ownProduct.StatusCode);
+        using var otherProduct = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "DO", text = "no product grant",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, otherProduct.StatusCode);
+        Assert.Contains("нет права", await otherProduct.Content.ReadAsStringAsync());
     }
 
     private static object Request(string role, string text) => new

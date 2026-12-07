@@ -32,6 +32,7 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
     private readonly string? _signingKey;
     private readonly bool _bypassAuth;
     private readonly string? _authMode;
+    private readonly string _databaseName = $"chat-api-tests-{Guid.NewGuid():N}";
 
     public ChatApiFactory() : this(null, true) { }
 
@@ -83,7 +84,7 @@ public sealed class ChatApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<ReadDbContext>();
             services.RemoveAll<DbContextOptions<ReadDbContext>>();
-            services.AddDbContext<ReadDbContext>(options => options.UseInMemoryDatabase("chat-api-tests", InMemoryRoot));
+            services.AddDbContext<ReadDbContext>(options => options.UseInMemoryDatabase(_databaseName, InMemoryRoot));
 
             services.RemoveAll<IReadModelStore<IChat, MessageReadModel>>();
             services.RemoveAll<IReadModelStore<IChat, InboxRowReadModel>>();

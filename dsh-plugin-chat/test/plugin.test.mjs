@@ -308,7 +308,9 @@ test('chat_recent берёт role текущей регистрации и не 
   const plugin = await loadPlugin()
   const ctx = fakeContext()
   const previousExec = globalThis.exec
-  globalThis.exec = { agent: { session: { id: 'session-current' } } }
+  const previousSession = process.env.DSH_SESSION_ID
+  globalThis.exec = undefined
+  process.env.DSH_SESSION_ID = 'session-current'
   const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
   globalThis.fetch = fetchMock
   try {
@@ -320,6 +322,8 @@ test('chat_recent берёт role текущей регистрации и не 
     assert.equal('Authorization' in calls[1].headers, false)
   } finally {
     globalThis.exec = previousExec
+    if (previousSession === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previousSession
     await cleanup(plugin, registrationFile)
   }
 })
@@ -873,13 +877,17 @@ test('push: без sessionId production не включает unscoped fallback'
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-no-scope-'))
   const plugin = await loadPlugin()
   const previous = process.env.DSH_AGENT_SESSION_ID
+  const previousDsh = process.env.DSH_SESSION_ID
   delete process.env.DSH_AGENT_SESSION_ID
+  delete process.env.DSH_SESSION_ID
   try {
     const bridge = plugin.createPush(fakeContext(), { stateDirectory: directory }, defaultTransport())
     assert.equal(bridge, undefined)
   } finally {
     if (previous === undefined) delete process.env.DSH_AGENT_SESSION_ID
     else process.env.DSH_AGENT_SESSION_ID = previous
+    if (previousDsh === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previousDsh
     plugin.restore()
     await fs.rm(directory, { recursive: true, force: true })
   }

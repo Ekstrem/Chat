@@ -139,7 +139,7 @@ function filterSelfEcho(raw, registration) {
 }
 
 function buildTools(config, registrations) {
-  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || ''
+  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
   return [
     {
       name: 'chat_send',
@@ -476,7 +476,7 @@ export function createPush(ctx, raw, transport, registrations) {
     }
   })
 
-  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || ''
+  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
   // Явный stateFile используется только изолированными legacy-тестами: процессный env там не применяем.
   const ownerSessionId = options.sessionId || (options.stateFile ? '' : runtimeSessionId)
   transport = {

@@ -51,9 +51,14 @@ public sealed class MessagesController : ControllerBase
             var targetProduct = parts.Length >= 3 ? parts[^1]
                 : token.StartsWith("ALL@", StringComparison.OrdinalIgnoreCase) ? token[4..]
                 : senderProduct;
-            var target = token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase)
-                ? targetProduct
-                : $"@{parts.ElementAtOrDefault(1)}@{targetProduct}";
+            var hasAt = token.Contains('@');
+            var target = !hasAt
+                ? token
+                : token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase)
+                    ? targetProduct
+                    : parts.Length == 2
+                        ? $"{token}@{senderProduct}"
+                        : token;
             if (!AccessTargetGuard.IsValid(target))
             {
                 return BadRequest(new { reasons = new[] { $"to: неверный формат адресата {token}; ожидается @роль@product или product" } });
@@ -67,6 +72,10 @@ public sealed class MessagesController : ControllerBase
         }
         return null;
     }
+
+    private static string NormalizeWriteTargets(string to)
+        => string.Join('+', to.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => token.Contains('@') ? token : $"ALL@{token}"));
 
     private static string ReaderRole(string addressee)
     {
@@ -99,7 +108,7 @@ public sealed class MessagesController : ControllerBase
                 request.CorrelationToken,
                 request.Product,
                 request.Role,
-                request.To,
+                NormalizeWriteTargets(request.To),
                 request.Text,
                 request.Attachments,
                 request.ReplyTo,
