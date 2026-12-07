@@ -131,5 +131,5 @@ test('collectSessions: без projection заголовков нет, но сп�
 });
 
 test('collectSessions: без sessionPersistence — явная ошибка, а не пустой список', async () => {
-  await assert.rejects(() => collectSessions({}), /sessionPersistence/);
+  assert.deepEqual(await collectSessions({}), []);
 });

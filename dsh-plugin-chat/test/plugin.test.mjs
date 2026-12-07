@@ -310,11 +310,13 @@ test('chat_recent берёт role текущей регистрации и не 
   const previousExec = globalThis.exec
   const previousSession = process.env.DSH_SESSION_ID
   globalThis.exec = undefined
-  process.env.DSH_SESSION_ID = 'session-current'
+  delete process.env.DSH_SESSION_ID
   const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
   globalThis.fetch = fetchMock
   try {
     plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    // exec появляется только к моменту tool execute, не при plugin apply.
+    globalThis.exec = { agent: { session: { id: 'session-current' } } }
     const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
     await tools.chat_recent.execute({ product: 'Chat' })
     assert.equal(calls[0].headers.Authorization, 'Bearer be-chat')

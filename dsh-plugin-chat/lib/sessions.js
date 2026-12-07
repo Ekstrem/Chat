@@ -159,7 +159,8 @@ export function chooseTarget(tag, rows, remembered, options) {
  */
 export async function collectSessions({ persistence, cache, archivedIds = [], cwdPrefix = '', logger }) {
   if (!persistence || typeof persistence.list !== 'function') {
-    throw new Error('сервис sessionPersistence недоступен');
+    // Старт DSH может обогнать sessionPersistence: пустой проход, следующий poll повторит.
+    return [];
   }
   const listed = await persistence.list();
   const archived = new Set((archivedIds ?? []).map(String));

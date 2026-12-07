@@ -139,7 +139,6 @@ function filterSelfEcho(raw, registration) {
 }
 
 function buildTools(config, registrations) {
-  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
   return [
     {
       name: 'chat_send',
@@ -242,6 +241,7 @@ function buildTools(config, registrations) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
+        const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
         const role = args.role ?? await registrations.roleForSession(runtimeSessionId, productName)
         if (!role) throw new Error('chat_recent: укажите role или выполните chat_register для текущей сессии')
         const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, role, productName)
