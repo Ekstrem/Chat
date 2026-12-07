@@ -117,6 +117,71 @@ public sealed class ManagerTests
     }
 
     [Fact]
+    public void GrantWrite_WhenLmOfAnotherProduct_ShouldReject()
+    {
+        // G-3: LM@XDiary не управляет правами субъектов в Chat (LM 21e196e8).
+        var existing = AgentAccessFixture.GrantedWrite(actor: "@EX@Chat");
+
+        var cross = AgentAccessFixture.Next(existing).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@LM@XDiary", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            5_000);
+        var crossRead = AgentAccessFixture.Next(existing).GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@XDiary", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "XDiary",
+            5_000);
+        var crossRevoke = AgentAccessFixture.Next(existing).RevokeWriteAccess(
+            AgentAccessFixture.Command("RevokeWriteAccess", "@LM@XDiary", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, cross.Result);
+        Assert.Contains(cross.Reason, reason => reason.Contains("AC1", StringComparison.Ordinal));
+        Assert.Equal(DomainOperationResultEnum.Exception, crossRead.Result);
+        Assert.Equal(DomainOperationResultEnum.Exception, crossRevoke.Result);
+    }
+
+    [Fact]
+    public void GrantWrite_WhenLmOfSameProduct_ShouldSucceedOnNewAndExistingAggregate()
+    {
+        var fresh = AgentAccessFixture.Empty().GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 1_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            5_000);
+        var existing = AgentAccessFixture.Next(fresh).GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "XDiary",
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, fresh.Result);
+        Assert.Equal(DomainOperationResultEnum.Success, existing.Result);
+    }
+
+    [Fact]
+    public void GrantWrite_WhenOwnerFromAnyProduct_ShouldRemainManager()
+    {
+        var existing = AgentAccessFixture.GrantedWrite(actor: "@EX@Chat");
+
+        var result = AgentAccessFixture.Next(existing).GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@EX@XDiary", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "XDiary",
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+    }
+
+    [Fact]
     public void SetManagers_WhenActorNotOwner_ShouldReject()
     {
         var granted = AgentAccessFixture.GrantedWrite();

@@ -46,7 +46,8 @@ internal sealed class AccessManagerAuthorizationValidator : IBusinessOperationVa
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
-        => AgentAccessIdentity.IsAccessManager(obj.Aggregate, obj.Model.SubjectName);
+        // Root кандидата несёт product субъекта даже на новом агрегате (RootFor).
+        => AgentAccessIdentity.IsAccessManager(obj.Model, obj.Model.SubjectName);
 
     public bool ValidateModel(IAnemicModel<IAccessControl> anemicModel)
         => anemicModel is IAgentAccessAnemicModel model

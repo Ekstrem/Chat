@@ -109,9 +109,13 @@ public sealed class AccessController : ControllerBase
 
     private async Task<bool> CanManage(string product, string role)
     {
-        if (Identity.IsBypass || Identity.IsLm || string.Equals(Identity.Role, "@EX", StringComparison.OrdinalIgnoreCase)) return true;
+        // G-3: LM управляет правами только субъектов своего product; владелец — безусловно.
+        if (Identity.IsBypass || string.Equals(Identity.Role, "@EX", StringComparison.OrdinalIgnoreCase)) return true;
+        if (Identity.IsLm && string.Equals(Identity.Product, product, StringComparison.OrdinalIgnoreCase)) return true;
         var rights = await _mediator.Send(new MyRightsQuery(product, role));
-        return rights?.Managers.Contains(Actor) == true || rights?.Managers.Contains(Identity.Role) == true;
+        // Базовая запись «@LM» в Managers — не явный менеджер (см. AgentAccessIdentity.IsAccessManager).
+        return rights?.Managers.Contains(Actor) == true
+               || (!Identity.IsLm && rights?.Managers.Contains(Identity.Role) == true);
     }
 }
 

@@ -93,20 +93,34 @@ internal static class AgentAccessIdentity
                && string.Equals(actorRole, managerRole, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// AC1: правами субъекта управляют владелец, явные Managers и LM продукта субъекта.
+    /// LM привязан к product субъекта (мост выдаёт LM той команды, которая просит):
+    /// LM@XDiary не управляет правами субъектов в Chat. Базовая запись «@LM» (без product,
+    /// создаётся вместе с агрегатом) — не явный менеджер, а ссылка на это же правило.
+    /// </summary>
     public static bool IsAccessManager(IAgentAccessAnemicModel model, string? actor)
     {
-        if (IsOwner(actor) || IsLm(actor))
+        if (IsOwner(actor))
         {
             return true;
         }
 
-        if (model.Managers.Any(manager => MatchesManager(actor, manager.ManagerRole)))
+        if (model.Managers.Any(manager => !IsLm(manager.ManagerRole) && MatchesManager(actor, manager.ManagerRole)))
         {
             return true;
         }
 
-        return false;
+        return IsLm(actor) && IsLmOfProduct(actor, model.Root.Product);
     }
+
+    /// <summary>Продукт инициатора: «@LM@Chat» → Chat, роль без продукта → пусто.</summary>
+    public static string ProductOf(string? actor)
+        => TryParseAgentTarget(actor, out var product, out _) ? product : string.Empty;
+
+    private static bool IsLmOfProduct(string? actor, string? subjectProduct)
+        => IsProduct(subjectProduct)
+           && string.Equals(ProductOf(actor), subjectProduct, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsNew(IAgentAccessAnemicModel model)
         => string.IsNullOrWhiteSpace(model.Root.Product) && string.IsNullOrWhiteSpace(model.Root.Role);

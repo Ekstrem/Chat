@@ -190,6 +190,68 @@ public sealed class AccessControlPostgresTests
         Assert.Equal("XDiary", Assert.Single(rights!.WriteTargets).Target);
     }
 
+    [Fact]
+    public async Task Grant_WhenLmOfAnotherProduct_Should_Return403OnHttpAndDomain()
+    {
+        // G-3 (LM 21e196e8): LM@XDiary не управляет правами субъектов в Chat.
+        await using var factory = await PostgresApiFactory.CreateAsync(jwtSigningKey: Key, bypassAuth: false);
+        using var foreignLm = Client(factory, "XDiary", "@LM");
+        using var ownLm = Client(factory, "Chat", "@LM");
+        using var be = Client(factory, "Chat", "@BE");
+        var expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000;
+
+        using var crossWrite = await foreignLm.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary", expiresAt
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, crossWrite.StatusCode);
+        using var crossRead = await foreignLm.PostAsJsonAsync("/access/read/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary", expiresAt
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, crossRead.StatusCode);
+        using var crossRights = await foreignLm.GetAsync("/access/rights?product=Chat&role=%40BE");
+        Assert.Equal(HttpStatusCode.Forbidden, crossRights.StatusCode);
+
+        // У LM@Chat те же вызовы проходят, право реально выдано.
+        using var own = await ownLm.PostAsJsonAsync("/access/read/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary", expiresAt
+        });
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        await WaitRight(be, "@BE", "XDiary", write: false, present: true);
+
+        // Явный менеджер (не LM) по-прежнему управляет: PO добавлен владельцем.
+        using var owner = Client(factory, "Chat", "@EX");
+        using var setManagers = await owner.PostAsJsonAsync("/access/managers", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", managers = new[] { "@PO" }
+        });
+        Assert.Equal(HttpStatusCode.OK, setManagers.StatusCode);
+        using var po = Client(factory, "Chat", "@PO");
+        // Права @BE читает менеджер своего product (LM@Chat), а не @PO: PO только выдаёт.
+        await WaitManagers(ownLm, "@BE", "@PO");
+        using var poGrant = await po.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary", expiresAt
+        });
+        Assert.Equal(HttpStatusCode.OK, poGrant.StatusCode);
+    }
+
+    private static async Task WaitManagers(HttpClient client, string role, string manager)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            RightsView? rights = null;
+            try { rights = await client.GetFromJsonAsync<RightsView>(
+                $"/access/rights?product=Chat&role={Uri.EscapeDataString(role)}"); }
+            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound) { }
+            if (rights?.Managers.Contains(manager) == true) return;
+            await Task.Delay(100);
+        }
+        throw new TimeoutException($"Manager {manager} for {role}");
+    }
+
     private static async Task SeedLegacyWriteWithoutExpiry(
         PostgresApiFactory factory, string product, string role, string target)
     {
