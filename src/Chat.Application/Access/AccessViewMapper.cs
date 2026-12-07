@@ -11,8 +11,8 @@ internal static class AccessViewMapper
         {
             Product = row.Product,
             Role = row.Role,
-            WriteTargets = row.WriteTargets.Where(target => target.RevokedAt is null).Select(ToTargetView).ToList(),
-            ReadTargets = row.ReadTargets.Where(target => target.RevokedAt is null).Select(ToTargetView).ToList(),
+            WriteTargets = row.WriteTargets.Where(target => target.RevokedAt is null && target.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Select(ToTargetView).ToList(),
+            ReadTargets = row.ReadTargets.Where(target => target.RevokedAt is null && target.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Select(ToTargetView).ToList(),
             Managers = row.Managers.ToList()
         };
 
@@ -46,6 +46,7 @@ internal static class AccessViewMapper
         {
             Target = target.Target,
             GrantedAt = target.GrantedAt,
+            ExpiresAt = target.ExpiresAt,
             Throttle = target.Throttle is null
                 ? null
                 : new ThrottleView

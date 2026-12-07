@@ -96,11 +96,41 @@ public sealed class AccessControlPostgresTests
         Assert.Equal(HttpStatusCode.BadRequest, missingExpiry.StatusCode);
     }
 
+    [Fact]
+    public async Task Grant_When_MissingOrExpiredDeadline_Should_Reject400AndExpireAccess()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync(jwtSigningKey: Key, bypassAuth: false);
+        using var lm = Client(factory, "Chat", "@LM");
+        using var be = Client(factory, "Chat", "@BE");
+        using var missing = await lm.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "@AR@XDiary"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using var past = await lm.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "@AR@XDiary",
+            expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, past.StatusCode);
+
+        await Grant(lm, "write/grant", "@BE", "@AR@XDiary");
+        await WaitRight(be, "@BE", "@AR@XDiary", write: true, present: true);
+        var rights = await be.GetFromJsonAsync<RightsView>("/access/rights?product=Chat&role=%40BE");
+        Assert.True(rights!.WriteTargets.Single().ExpiresAt > rights.WriteTargets.Single().GrantedAt);
+
+        var expired = await be.GetFromJsonAsync<VerdictView>(
+            $"/access/can-write?product=Chat&role=%40BE&target=%40AR%40XDiary&now={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 7200000}");
+        Assert.False(expired!.Allowed);
+        Assert.Contains("истек", expired.Reason);
+    }
+
     private static async Task Grant(HttpClient client, string operation, string role, string target, ThrottleRequest? throttle = null)
     {
         using var response = await client.PostAsJsonAsync($"/access/{operation}", new
         {
-            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = role, target, throttle
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = role, target, throttle,
+            expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000
         });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }

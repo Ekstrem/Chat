@@ -21,7 +21,8 @@ public sealed class ManagerTests
             AgentAccessFixture.Command("GrantWriteAccess", "@PO", 3_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            "NewProduct");
+            "NewProduct",
+            5_000);
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
     }
 
@@ -50,12 +51,14 @@ public sealed class ManagerTests
             AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 2_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            AgentAccessFixture.WriteTarget);
+            AgentAccessFixture.WriteTarget,
+            5_000);
         var allowed = AgentAccessFixture.Next(changed).GrantWriteAccess(
             AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 2_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            AgentAccessFixture.WriteTarget);
+            AgentAccessFixture.WriteTarget,
+            5_000);
 
         Assert.Empty(AgentAccessFixture.Model(changed).Managers);
         Assert.Equal(DomainOperationResultEnum.Exception, denied.Result);

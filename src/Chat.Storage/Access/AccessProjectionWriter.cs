@@ -150,6 +150,7 @@ public sealed class AccessProjectionWriter
         {
             Target = target.Target,
             GrantedAt = target.GrantedAt,
+            ExpiresAt = target.ExpiresAt,
             RevokedAt = target.RevokedAt,
             Throttle = target.Throttle is null
                 ? null

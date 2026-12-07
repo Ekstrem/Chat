@@ -23,6 +23,8 @@ public sealed class AccessTargetView
 
     public long GrantedAt { get; set; }
 
+    public long ExpiresAt { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ThrottleView? Throttle { get; set; }
 }

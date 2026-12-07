@@ -56,7 +56,8 @@ internal static class AccessVerdictEvaluator
                 .Where(candidate => GrantMatches(write, candidate.Target, target, targetProduct, isAgentTarget))
                 .OrderByDescending(candidate => string.Equals(candidate.Target, target, StringComparison.OrdinalIgnoreCase))
                 .ToArray();
-        var activeGrant = matchingTargets.FirstOrDefault(candidate => candidate.RevokedAt is null);
+        var activeGrant = matchingTargets.FirstOrDefault(candidate =>
+            candidate.RevokedAt is null && candidate.ExpiresAt > now);
         if (activeGrant is not null)
         {
             var throttle = activeGrant.Throttle;
@@ -79,6 +80,11 @@ internal static class AccessVerdictEvaluator
         if (delegationVerdict is not null)
         {
             return delegationVerdict;
+        }
+
+        if (matchingTargets.Any(candidate => candidate.RevokedAt is null && candidate.ExpiresAt <= now))
+        {
+            return Deny("право истекло");
         }
 
         return matchingTargets.Any(candidate => candidate.RevokedAt is not null)

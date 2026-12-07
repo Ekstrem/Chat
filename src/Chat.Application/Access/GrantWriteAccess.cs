@@ -15,6 +15,7 @@ public sealed record GrantWriteAccessCommand(
     string SubjectProduct,
     string SubjectRole,
     string Target,
+    long ExpiresAt,
     string SubjectName,
     ThrottleRequest? Throttle = null,
     long Version = 0) : IRequest<AccessOperationResult>, IAccessCommand;
@@ -47,6 +48,7 @@ public sealed class GrantWriteAccessHandler : AccessCommandHandler<GrantWriteAcc
             request.SubjectProduct,
             request.SubjectRole,
             request.Target,
+            request.ExpiresAt,
             request.Throttle is null
                 ? null
                 : global::Chat.AccessControl.Domain.Implementation.Throttle.CreateInstance(

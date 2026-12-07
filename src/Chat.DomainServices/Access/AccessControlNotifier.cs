@@ -38,8 +38,9 @@ internal sealed class AccessControlNotifier :
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null)
-        => Notify(_aggregate.GrantWriteAccess(command, subjectProduct, subjectRole, target, throttle));
+        => Notify(_aggregate.GrantWriteAccess(command, subjectProduct, subjectRole, target, expiresAt, throttle));
 
     public AggregateResult<IAccessControl, IAgentAccessAnemicModel> RevokeWriteAccess(
         ICommandToAggregate command,
@@ -53,8 +54,9 @@ internal sealed class AccessControlNotifier :
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null)
-        => Notify(_aggregate.GrantReadAccess(command, subjectProduct, subjectRole, target, throttle));
+        => Notify(_aggregate.GrantReadAccess(command, subjectProduct, subjectRole, target, expiresAt, throttle));
 
     public AggregateResult<IAccessControl, IAgentAccessAnemicModel> RevokeReadAccess(
         ICommandToAggregate command,

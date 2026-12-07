@@ -9,6 +9,8 @@ internal sealed record AccessTarget : IAccessTarget
 
     public long GrantedAt { get; init; }
 
+    public long ExpiresAt { get; init; }
+
     public long? RevokedAt { get; init; }
 
     public IThrottle? Throttle { get; init; }
@@ -18,15 +20,22 @@ internal sealed record AccessTarget : IAccessTarget
     public static bool TryCreate(
         string? target,
         long grantedAt,
+        long expiresAt,
         IThrottle? throttle,
         out IAccessTarget result,
         out string reason)
     {
-        result = CreateInstance(target ?? string.Empty, grantedAt, null, throttle);
+        result = CreateInstance(target ?? string.Empty, grantedAt, expiresAt, null, throttle);
         reason = string.Empty;
         if (!IsValidTarget(target))
         {
             reason = "target: ожидается @роль@product или product, без пробелов";
+            return false;
+        }
+
+        if (expiresAt <= grantedAt)
+        {
+            reason = "AC3: expiresAt обязателен и должен быть больше grantedAt";
             return false;
         }
 
@@ -42,12 +51,14 @@ internal sealed record AccessTarget : IAccessTarget
     public static IAccessTarget CreateInstance(
         string target,
         long grantedAt,
+        long expiresAt,
         long? revokedAt,
         IThrottle? throttle)
         => new AccessTarget
         {
             Target = target ?? string.Empty,
             GrantedAt = grantedAt,
+            ExpiresAt = expiresAt,
             RevokedAt = revokedAt,
             Throttle = throttle
         };
@@ -67,6 +78,7 @@ internal sealed record AccessTarget : IAccessTarget
     public static bool IsValid(IAccessTarget target)
         => IsValidTarget(target.Target)
            && target.GrantedAt > 0
+           && target.ExpiresAt > target.GrantedAt
            && (!target.RevokedAt.HasValue || target.RevokedAt.Value >= target.GrantedAt)
            && global::Chat.AccessControl.Domain.Implementation.Throttle.IsValid(target.Throttle);
 }

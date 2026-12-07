@@ -13,7 +13,8 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 1_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            AgentAccessFixture.WriteTarget);
+            AgentAccessFixture.WriteTarget,
+            5_000);
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
         var model = AgentAccessFixture.Model(result);
@@ -22,7 +23,9 @@ public sealed class AccessCommandTests
         var target = Assert.Single(model.WriteAccess.Targets);
         Assert.Equal(AgentAccessFixture.WriteTarget, target.Target);
         Assert.Equal(1_000, target.GrantedAt);
+        Assert.Equal(5_000, target.ExpiresAt);
         Assert.Null(target.RevokedAt);
+        Assert.Single(AgentAccessPolicy.ActiveWriteTargets(model, 1_000));
         Assert.Equal(new[] { "@EX", "@LM" }, model.Managers.Select(manager => manager.ManagerRole).ToArray());
         Assert.Equal("@LM@Chat", result.Event.Command.SubjectName);
         Assert.Contains("Root", result.Event.ChangedValueObjects.Keys);
@@ -36,7 +39,8 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantWriteAccess", "@DO@Chat", 1_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            AgentAccessFixture.WriteTarget);
+            AgentAccessFixture.WriteTarget,
+            5_000);
 
         Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
         Assert.Contains(result.Reason, reason => reason.Contains("AC1", StringComparison.Ordinal));
@@ -50,12 +54,32 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 2_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            AgentAccessFixture.WriteTarget);
+            AgentAccessFixture.WriteTarget,
+            6_000);
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
         var target = Assert.Single(AgentAccessFixture.Model(result).WriteAccess.Targets);
         Assert.Equal(1_000, target.GrantedAt);
+        Assert.Equal(5_000, target.ExpiresAt);
         Assert.Empty(result.ChangeValueObjects);
+    }
+
+    [Fact]
+    public void GrantWriteAccess_WhenPreviousGrantExpired_ShouldReplaceInsteadOfNoOp()
+    {
+        var first = AgentAccessFixture.GrantedWrite(expiresAt: 1_500);
+        var result = AgentAccessFixture.Next(first).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget,
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        var target = Assert.Single(AgentAccessFixture.Model(result).WriteAccess.Targets);
+        Assert.Equal(2_000, target.GrantedAt);
+        Assert.Equal(5_000, target.ExpiresAt);
+        Assert.Contains("WriteAccess", result.Event.ChangedValueObjects.Keys);
     }
 
     [Fact]
@@ -70,8 +94,10 @@ public sealed class AccessCommandTests
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
         var model = AgentAccessFixture.Model(result);
-        Assert.Equal(2_000, Assert.Single(model.WriteAccess.Targets).RevokedAt);
-        Assert.Empty(AgentAccessPolicy.ActiveWriteTargets(model));
+        var target = Assert.Single(model.WriteAccess.Targets);
+        Assert.Equal(2_000, target.RevokedAt);
+        Assert.Equal(5_000, target.ExpiresAt);
+        Assert.Empty(AgentAccessPolicy.ActiveWriteTargets(model, 2_000));
         Assert.Equal("@LM@Chat", result.Event.Command.SubjectName);
         Assert.Contains("WriteAccess", result.Event.ChangedValueObjects.Keys);
     }
@@ -83,7 +109,8 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantReadAccess", "@EX@Chat", 1_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            "XDiary");
+            "XDiary",
+            5_000);
         var revoked = AgentAccessFixture.Next(granted).RevokeReadAccess(
             AgentAccessFixture.Command("RevokeReadAccess", "@EX@Chat", 2_000),
             AgentAccessFixture.Product,
@@ -93,13 +120,15 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 3_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            "XDiary");
+            "XDiary",
+            6_000);
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
         var target = Assert.Single(AgentAccessFixture.Model(result).ReadAccess.Targets);
         Assert.Equal(3_000, target.GrantedAt);
+        Assert.Equal(6_000, target.ExpiresAt);
         Assert.Null(target.RevokedAt);
-        Assert.Single(AgentAccessPolicy.ActiveReadTargets(AgentAccessFixture.Model(result)));
+        Assert.Single(AgentAccessPolicy.ActiveReadTargets(AgentAccessFixture.Model(result), 3_000));
     }
 
     [Fact]
@@ -109,7 +138,8 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Command("GrantReadAccess", "@EX@Chat", 1_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
-            "XDiary");
+            "XDiary",
+            5_000);
         var result = AgentAccessFixture.Next(granted).RevokeReadAccess(
             AgentAccessFixture.Command("RevokeReadAccess", "@EX@Chat", 2_000),
             AgentAccessFixture.Product,
@@ -121,6 +151,65 @@ public sealed class AccessCommandTests
         Assert.Empty(result.ChangeValueObjects);
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 999)]
+    [InlineData(true, 1_000)]
+    [InlineData(false, 0)]
+    [InlineData(false, 999)]
+    [InlineData(false, 1_000)]
+    public void GrantAccess_WhenExpiryMissingOrNotAfterGrantedAt_ShouldRejectAc3(bool write, long expiresAt)
+    {
+        var aggregate = AgentAccessFixture.Empty();
+        var result = write
+            ? aggregate.GrantWriteAccess(
+                AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 1_000),
+                AgentAccessFixture.Product,
+                AgentAccessFixture.Role,
+                AgentAccessFixture.WriteTarget,
+                expiresAt)
+            : aggregate.GrantReadAccess(
+                AgentAccessFixture.Command("GrantReadAccess", "@EX@Chat", 1_000),
+                AgentAccessFixture.Product,
+                AgentAccessFixture.Role,
+                AgentAccessFixture.WriteTarget,
+                expiresAt);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+        Assert.Contains(result.Reason, reason => reason.Contains("AC3", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AgentAccessPolicy_WhenGrantExpiryReached_ShouldExcludeWithoutMutation(bool write)
+    {
+        var aggregate = AgentAccessFixture.Empty();
+        var granted = write
+            ? aggregate.GrantWriteAccess(
+                AgentAccessFixture.Command("GrantWriteAccess", "@EX@Chat", 1_000),
+                AgentAccessFixture.Product,
+                AgentAccessFixture.Role,
+                AgentAccessFixture.WriteTarget,
+                2_000)
+            : aggregate.GrantReadAccess(
+                AgentAccessFixture.Command("GrantReadAccess", "@EX@Chat", 1_000),
+                AgentAccessFixture.Product,
+                AgentAccessFixture.Role,
+                AgentAccessFixture.WriteTarget,
+                2_000);
+        var model = AgentAccessFixture.Model(granted);
+
+        Assert.Single(write
+            ? AgentAccessPolicy.ActiveWriteTargets(model, 1_999)
+            : AgentAccessPolicy.ActiveReadTargets(model, 1_999));
+        Assert.Empty(write
+            ? AgentAccessPolicy.ActiveWriteTargets(model, 2_000)
+            : AgentAccessPolicy.ActiveReadTargets(model, 2_000));
+        var target = Assert.Single(write ? model.WriteAccess.Targets : model.ReadAccess.Targets);
+        Assert.Null(target.RevokedAt);
+    }
+
     [Fact]
     public void GrantWriteAccess_WhenThrottleSetByNonLm_ShouldReject()
     {
@@ -130,6 +219,7 @@ public sealed class AccessCommandTests
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
             AgentAccessFixture.WriteTarget,
+            5_000,
             throttle);
 
         Assert.Equal(DomainOperationResultEnum.Exception, result.Result);

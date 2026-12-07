@@ -66,6 +66,25 @@ internal sealed class OwnerAuthorizationValidator : IBusinessOperationValidator<
         => anemicModel is IAgentAccessAnemicModel model && AgentAccessIdentity.IsOwner(model.SubjectName);
 }
 
+/// <summary>AC3: у каждого права обязателен конечный срок, строго позже выдачи.</summary>
+internal sealed class AccessGrantExpiryValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
+{
+    public string Name => nameof(AccessGrantExpiryValidator);
+    public string Reason => "AC3: expiresAt обязателен и должен быть больше grantedAt";
+    public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
+
+    public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
+        => ValidTargets(obj.Model.WriteAccess.Targets) && ValidTargets(obj.Model.ReadAccess.Targets);
+
+    public bool ValidateModel(IAnemicModel<IAccessControl> anemicModel)
+        => anemicModel is IAgentAccessAnemicModel model
+           && ValidTargets(model.WriteAccess.Targets)
+           && ValidTargets(model.ReadAccess.Targets);
+
+    private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets)
+        => targets.All(target => target.ExpiresAt > target.GrantedAt);
+}
+
 /// <summary>AC5: цели уникальны по строке target; VO и throttle валидны.</summary>
 internal sealed class AccessTargetsValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {

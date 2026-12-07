@@ -30,8 +30,14 @@ internal static class AgentAccessFixture
 
     public static AggregateResult<IAccessControl, IAgentAccessAnemicModel> GrantedWrite(
         string actor = "@EX@Chat",
-        long version = 1_000)
-        => Empty().GrantWriteAccess(Command("GrantWriteAccess", actor, version), Product, Role, WriteTarget);
+        long version = 1_000,
+        long expiresAt = 5_000)
+        => Empty().GrantWriteAccess(
+            Command("GrantWriteAccess", actor, version),
+            Product,
+            Role,
+            WriteTarget,
+            expiresAt);
 
     public static AggregateResult<IAccessControl, IAgentAccessAnemicModel> Delegated(
         string actor = Delegator,

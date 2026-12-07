@@ -9,6 +9,8 @@ public interface IAccessTarget : IValueObject
 
     long GrantedAt { get; }
 
+    long ExpiresAt { get; }
+
     long? RevokedAt { get; }
 
     IThrottle? Throttle { get; }

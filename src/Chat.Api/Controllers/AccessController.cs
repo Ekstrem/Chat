@@ -23,7 +23,7 @@ public sealed class AccessController : ControllerBase
     [HttpPost("write/grant")]
     public Task<ActionResult<AccessOperationResult>> GrantWrite(AccessGrantRequest request, CancellationToken ct)
         => Manage(request, () => new GrantWriteAccessCommand(request.CorrelationToken, request.SubjectProduct,
-            request.SubjectRole, request.Target, Actor, request.Throttle), ct);
+            request.SubjectRole, request.Target, request.ExpiresAt, Actor, request.Throttle), ct);
 
     [HttpPost("write/revoke")]
     public Task<ActionResult<AccessOperationResult>> RevokeWrite(AccessGrantRequest request, CancellationToken ct)
@@ -33,7 +33,7 @@ public sealed class AccessController : ControllerBase
     [HttpPost("read/grant")]
     public Task<ActionResult<AccessOperationResult>> GrantRead(AccessGrantRequest request, CancellationToken ct)
         => Manage(request, () => new GrantReadAccessCommand(request.CorrelationToken, request.SubjectProduct,
-            request.SubjectRole, request.Target, Actor, request.Throttle), ct);
+            request.SubjectRole, request.Target, request.ExpiresAt, Actor, request.Throttle), ct);
 
     [HttpPost("read/revoke")]
     public Task<ActionResult<AccessOperationResult>> RevokeRead(AccessGrantRequest request, CancellationToken ct)
@@ -121,6 +121,7 @@ public class AccessGrantRequest
     public string SubjectProduct { get; set; } = string.Empty;
     public string SubjectRole { get; set; } = string.Empty;
     public string Target { get; set; } = string.Empty;
+    public long ExpiresAt { get; set; }
     public ThrottleRequest? Throttle { get; set; }
 }
 public class DelegateRequest

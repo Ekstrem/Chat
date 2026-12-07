@@ -12,6 +12,7 @@ public interface IAgentAccessAggregate : IAggregate<IAccessControl>
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null);
 
     AggregateResult<IAccessControl, IAgentAccessAnemicModel> RevokeWriteAccess(
@@ -25,6 +26,7 @@ public interface IAgentAccessAggregate : IAggregate<IAccessControl>
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null);
 
     AggregateResult<IAccessControl, IAgentAccessAnemicModel> RevokeReadAccess(

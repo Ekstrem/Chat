@@ -6,11 +6,15 @@ namespace Chat.AccessControl.Domain;
 /// <summary>Чистые проверки активных прав для горячего чтения (AC6) и мета-канала LM (AC7).</summary>
 public static class AgentAccessPolicy
 {
-    public static IReadOnlyList<IAccessTarget> ActiveWriteTargets(IAgentAccessAnemicModel model)
-        => model.WriteAccess.Targets.Where(target => target.RevokedAt is null).ToArray();
+    public static IReadOnlyList<IAccessTarget> ActiveWriteTargets(IAgentAccessAnemicModel model, long now)
+        => model.WriteAccess.Targets
+            .Where(target => target.RevokedAt is null && target.ExpiresAt > now)
+            .ToArray();
 
-    public static IReadOnlyList<IAccessTarget> ActiveReadTargets(IAgentAccessAnemicModel model)
-        => model.ReadAccess.Targets.Where(target => target.RevokedAt is null).ToArray();
+    public static IReadOnlyList<IAccessTarget> ActiveReadTargets(IAgentAccessAnemicModel model, long now)
+        => model.ReadAccess.Targets
+            .Where(target => target.RevokedAt is null && target.ExpiresAt > now)
+            .ToArray();
 
     public static IReadOnlyList<ITopicDelegation> ActiveDelegations(
         IAgentAccessAnemicModel model,

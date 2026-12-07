@@ -28,12 +28,14 @@ internal sealed class Aggregate : IAgentAccessAggregate
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null)
     {
-        var candidate = GrantCandidate(command, subjectProduct, subjectRole, target, throttle, true);
+        var candidate = GrantCandidate(command, subjectProduct, subjectRole, target, expiresAt, throttle, true);
         return AggregateOperation<IAccessControl>.Commit(_model, candidate)
             .ValidateCommand<AgentAccessRootValidator>()
             .ValidateCommand<AccessManagerAuthorizationValidator>()
+            .ValidateCommand<AccessGrantExpiryValidator>()
             .ValidateCommand<AccessTargetsValidator>()
             .ValidateCommand<ThrottleGrantValidator>()
             .ValidateCommand<AccessManagersValidator>()
@@ -60,12 +62,14 @@ internal sealed class Aggregate : IAgentAccessAggregate
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle = null)
     {
-        var candidate = GrantCandidate(command, subjectProduct, subjectRole, target, throttle, false);
+        var candidate = GrantCandidate(command, subjectProduct, subjectRole, target, expiresAt, throttle, false);
         return AggregateOperation<IAccessControl>.Commit(_model, candidate)
             .ValidateCommand<AgentAccessRootValidator>()
             .ValidateCommand<AccessManagerAuthorizationValidator>()
+            .ValidateCommand<AccessGrantExpiryValidator>()
             .ValidateCommand<AccessTargetsValidator>()
             .ValidateCommand<ThrottleGrantValidator>()
             .ValidateCommand<AccessManagersValidator>()
@@ -140,14 +144,16 @@ internal sealed class Aggregate : IAgentAccessAggregate
         string subjectProduct,
         string subjectRole,
         string target,
+        long expiresAt,
         IThrottle? throttle,
         bool write)
     {
         var version = ResolveVersion(command);
-        AccessTarget.TryCreate(target, version, throttle, out var accessTarget, out _);
+        AccessTarget.TryCreate(target, version, expiresAt, throttle, out var accessTarget, out _);
         var source = write ? _model.WriteAccess.Targets : _model.ReadAccess.Targets;
         var active = source.FirstOrDefault(existing =>
             existing.RevokedAt is null
+            && existing.ExpiresAt > version
             && string.Equals(existing.Target, target, StringComparison.OrdinalIgnoreCase));
         var changed = active is null || !AccessTarget.IsValid(accessTarget);
         var targets = changed
@@ -202,13 +208,14 @@ internal sealed class Aggregate : IAgentAccessAggregate
             var revoked = AccessTarget.CreateInstance(
                 active.Target,
                 active.GrantedAt,
+                active.ExpiresAt,
                 version,
                 active.Throttle);
             targets = source.Select(existing => ReferenceEquals(existing, active) ? revoked : existing).ToArray();
         }
         else if (AgentAccessIdentity.IsNew(_model) && !validTarget)
         {
-            targets = new[] { AccessTarget.CreateInstance(target ?? string.Empty, version, null, null) };
+            targets = new[] { AccessTarget.CreateInstance(target ?? string.Empty, version, 0, null, null) };
         }
 
         var writeAccess = write && (active is not null || targets != source)

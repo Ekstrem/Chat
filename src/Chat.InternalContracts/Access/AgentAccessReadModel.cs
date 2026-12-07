@@ -33,6 +33,8 @@ public sealed class AccessTargetReadModel
 
     public long GrantedAt { get; set; }
 
+    public long ExpiresAt { get; set; }
+
     public long? RevokedAt { get; set; }
 
     public ThrottleReadModel? Throttle { get; set; }
