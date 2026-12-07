@@ -21,7 +21,7 @@
 | AUTH-2 | подмена роли | V2-класс (identity 403), A-4 | send от чужого имени принят → FAIL | H10/H11 | 2652b10 | 2026-12-07 |
 | SESS-1 | recent новой сессии (двойная регистрация: выбор не той записи, DSH_SESSION_ID fallback) | live spot-check (не в смоуке: plugin) | chat_recent без role в новой сессии → «укажите role» | — | 7bcfd8c/66c8441 | 2026-12-07 |
 | SESS-2 | старт-гонка моста (sessionPersistence) | (мост-helm; live-логи) | мост молчит после рестарта | — | 2bdd04f/66c8441 | 2026-12-07 |
-| G-1 | expiresAt обязателен у Grant (выдача) | гейт @DO: grant без срока → 400 (8b83a021; AccessCommandTests); смоук G1: выдача не-LM → 403 | выдача без срока принята / не-LM выдал → FAIL | H10/H11 | df094e6 | 2026-12-07 |
+| G-1 | expiresAt обязателен у Grant (выдача) | гейт @DO: grant без срока → 400 (8b83a021; AccessCommandTests); смоук G1: выдача не-LM → 403; **живой LM-кейс 2026-12-07: grant-read без expiresAt → 400 «AC3: expiresAt обязателен…»** | выдача без срока принята / не-LM выдал → FAIL | H10/H11 | df094e6 | 2026-12-07 |
 | G-2 | expired deny (истёкшее право) | истёкшее право → 403: live после 08.12 23:59:59Z (backfilled-гранты) + GrantExpiryMigrationTests/AccessCommandTests | истёкшее право исполняется → FAIL | — | df094e6 | 2026-12-07 |
 
 ## Примечания
