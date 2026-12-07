@@ -226,6 +226,13 @@ function Invoke-Selftest {
     if (Test-TargetReject $fake200) { $selftestOk = $false; Add-Result 'H11' 'selftest: 200 не распознан как target-ошибка' $false '200 принят за отклонение адресата' 'selftest' }
     else { Add-Result 'H11' 'selftest: 200 не считается target-ошибкой' $true '' 'selftest' }
 
+    # H12/H13: детектор доменной валидации to (V4/V6) — 400 с reasons[to:] обязан пройти, 200 — провалиться.
+    $fake400to = [pscustomobject]@{ Code = 400; Body = '{"success":false,"messageId":"00000000-0000-0000-0000-000000000000","reasons":["to: адресат обязателен"]}'; CorrId = ''; Error = $null }
+    if (-not (Test-Validation400 $fake400to 'to')) { $selftestOk = $false; Add-Result 'H12' 'selftest: 400 reasons[to:] не распознан' $false 'валидный 400-ответ не принят' 'selftest' }
+    else { Add-Result 'H12' 'selftest: 400 reasons[to:] распознан' $true '' 'selftest' }
+    if (Test-Validation400 $fake200 'to') { $selftestOk = $false; Add-Result 'H13' 'selftest: 200 не распознан как to-ошибка' $false '200 принят за валидацию to' 'selftest' }
+    else { Add-Result 'H13' 'selftest: 200 не считается to-ошибкой' $true '' 'selftest' }
+
     return $selftestOk
 }
 
@@ -314,6 +321,10 @@ function Test-NegativeSend {
     # V5 — обязательный correlationToken (ICommandToAggregate, 03-command-api; task @LM f266dbc8).
     $r5 = Invoke-Api 'POST' '/messages/send' @{ product = $Product; role = $Role; to = $To; text = 'текст' }
     Add-Result 'V5' 'validation: send без correlationToken -> 400 + reasons[correlationToken:]' (Test-Validation400 $r5 'correlationToken') ('code=' + $r5.Code + ' body=' + $r5.Body)
+
+    # V6 — пробельный to -> 400 (доменная валидация; 44e2d26: непустой битый формат -> 403 target).
+    $r6 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = '   '; text = 'текст' }
+    Add-Result 'V6' 'validation: пробельный to -> 400 + reasons[to:]' (Test-Validation400 $r6 'to') ('code=' + $r6.Code + ' body=' + $r6.Body)
 }
 
 function Test-UnknownId4xx {
