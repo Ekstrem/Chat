@@ -42,13 +42,14 @@ function truncate(text, max = MAX_TEXT) {
   return s.length <= max ? s : s.slice(0, max) + `… (+${s.length - max} символов)`
 }
 
-async function chatFetch(config, path, init) {
+async function chatFetch(config, path, init, role) {
+  const token = (role && config.tokens?.[role]) || config.token
   const response = await fetch(config.baseUrl + path, {
     ...init,
     signal: AbortSignal.timeout(config.timeoutMs),
     headers: {
       'Content-Type': 'application/json',
-      ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {})
     },
   })
@@ -59,11 +60,11 @@ async function chatFetch(config, path, init) {
   return body
 }
 
-async function chatFetchWithRetry(config, path, init, attempts = 3) {
+async function chatFetchWithRetry(config, path, init, attempts = 3, role) {
   let lastError
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await chatFetch(config, path, init)
+      return await chatFetch(config, path, init, role)
     } catch (error) {
       lastError = error
       const code = error?.cause?.code ?? error?.code
@@ -159,7 +160,7 @@ function buildTools(config, registrations) {
         const body = JSON.stringify({
           correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text,
         })
-        const raw = await chatFetchWithRetry(config, '/messages/send', { method: 'POST', body })
+        const raw = await chatFetchWithRetry(config, '/messages/send', { method: 'POST', body }, 3, args.role)
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
           await registrations.recordSent(exec?.agent?.session?.id, parsed.messageId)
@@ -195,7 +196,7 @@ function buildTools(config, registrations) {
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
         const registration = await registrations.current(args.role, exec?.agent?.session?.id)
-        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' })
+        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' }, args.role)
         return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(filterSelfEcho(raw, registration))}`, 12000) }
       },
     },
@@ -224,7 +225,7 @@ function buildTools(config, registrations) {
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const product = encodeURIComponent(requiredProduct(args))
-        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' })
+        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, args.role)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
       },
     },
@@ -258,7 +259,7 @@ function buildTools(config, registrations) {
         }
         const sessionId = exec?.agent?.session?.id ?? session
         const body = JSON.stringify({ correlationToken: randomUUID(), product, role, sessionId })
-        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body })
+        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body }, 3, args.role)
         await registrations.register({ role, product, session, sessionId })
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },
@@ -309,6 +310,7 @@ export function apply(ctx, config) {
     product: config?.product ?? 'Chat',
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : 15000,
     token: config?.token ?? '',
+    tokens: config?.tokens ?? {},
   }
   const registrations = new RegistrationStore({
     file: config?.registrationFile ?? path.join(os.homedir(), '.dsh', 'chat-registrations.json'),

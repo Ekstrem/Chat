@@ -40,7 +40,7 @@ function fakeContext({ agents = new Map(), logger } = {}) {
 function fakeFetch(routes) {
   const calls = [];
   const fetchMock = async (url, init = {}) => {
-    calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined });
+    calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers ?? {} });
     for (const [pattern, handler] of routes) {
       if (url.includes(pattern)) {
         const result = handler(init);
@@ -195,6 +195,43 @@ test('chat_send retry после EPERM переиспользует тот же 
     assert.equal(calls.length, 2)
     assert.ok(calls[0].body.correlationToken)
     assert.equal(calls[0].body.correlationToken, calls[1].body.correlationToken)
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
+test('JWT config.tokens выбирается по role для send/inbox/recent/register', async () => {
+  const registrationFile = await tmpState()
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/send', () => ({ success: true, messageId: 'm-token' })],
+    ['/messages/inbox', () => ({ messages: [] })],
+    ['/messages/search', () => []],
+    ['/agents/register', () => ({ success: true, agentId: '00000000-0000-0000-0000-000000000001' })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    plugin.apply(ctx, {
+      product: 'Chat',
+      token: 'fallback-jwt',
+      tokens: { '@BE': 'be-jwt', '@AR': 'ar-jwt' },
+      registrationFile,
+      push: { enabled: false },
+    })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    await tools.chat_send.execute({ role: '@BE', to: '@AR', text: 'one', product: 'Chat' })
+    await tools.chat_inbox.execute({ role: '@AR', product: 'Chat' })
+    await tools.chat_recent.execute({ role: '@BE', product: 'Chat', limit: 2 })
+    await tools.chat_register.execute({ role: '@AR', product: 'Chat', session: 'session-ar' })
+    await tools.chat_send.execute({ role: '@OTHER', to: '@AR', text: 'fallback', product: 'Chat' })
+
+    assert.equal(calls[0].headers.Authorization, 'Bearer be-jwt')
+    assert.equal(calls[1].headers.Authorization, 'Bearer ar-jwt')
+    assert.equal(calls[2].headers.Authorization, 'Bearer be-jwt')
+    assert.equal(calls[3].headers.Authorization, 'Bearer ar-jwt')
+    assert.equal(calls[4].headers.Authorization, 'Bearer fallback-jwt')
   } finally {
     await cleanup(plugin, registrationFile)
   }
