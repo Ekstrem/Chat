@@ -44,11 +44,12 @@ function truncate(text, max = MAX_TEXT) {
 
 async function chatFetch(config, path, init, role) {
   let token = config.token
-  if (role && config.tokens?.[role]) token = config.tokens[role]
-  else if (role && config.tokensFile) {
+  const tokenRole = role ?? config.defaultRole
+  if (!config.preferToken && tokenRole && config.tokens?.[tokenRole]) token = config.tokens[tokenRole]
+  else if (!config.preferToken && tokenRole && config.tokensFile) {
     try {
       const map = JSON.parse(await fs.readFile(config.tokensFile, 'utf8'))
-      if (map?.[role]) token = map[role]
+      if (map?.[tokenRole]) token = map[tokenRole]
     } catch (error) {
       if (error?.code !== 'ENOENT') throw error
     }
@@ -335,7 +336,7 @@ export function apply(ctx, config) {
     let push
     try {
       push = createPush(ctx, { ...config?.push, sessionId },
-      { ...transport, token: config?.push?.serviceToken ?? transport.token }, registrations)
+      { ...transport, token: config?.push?.serviceToken ?? transport.token, defaultRole: '@service', preferToken: Boolean(config?.push?.serviceToken) }, registrations)
     } catch (error) {
       console.error('[chat-push] мост не запустился:', error?.stack ?? error)
       return
@@ -469,6 +470,12 @@ export function createPush(ctx, raw, transport, registrations) {
   const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || ''
   // Явный stateFile используется только изолированными legacy-тестами: процессный env там не применяем.
   const ownerSessionId = options.sessionId || (options.stateFile ? '' : runtimeSessionId)
+  transport = {
+    ...transport,
+    token: transport.serviceToken ?? transport.token,
+    defaultRole: transport.defaultRole ?? '@service',
+    preferToken: transport.preferToken ?? Boolean(transport.serviceToken),
+  }
   if (!ownerSessionId && !options.allowUnscoped) {
     logger.warn('[chat-push] sessionId не определён; мост остановлен, чтобы не обслуживать чужие сессии')
     return undefined

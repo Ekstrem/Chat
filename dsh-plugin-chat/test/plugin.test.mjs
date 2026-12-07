@@ -914,6 +914,45 @@ test('push: без chat_register scope выводится только по за
   }
 })
 
+test('push service: defaultRole @service читает tokensFile, явный serviceToken приоритетен', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-service-token-'))
+  const tokensFile = path.join(directory, 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@service': 'file-service-jwt' }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext({
+    agents: new Map([['session-do', { followup: () => {} }]]),
+  })
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/recent', () => ({ since: 0, messages: [
+      { messageId: 'm-service', from: '@BE', to: [{ product: 'Chat', role: '@DO' }], text: 'service token', timestamp: 501, product: 'Chat' },
+    ] })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    const bridge = plugin.createPush(ctx, {
+      sessionId: 'session-do', stateDirectory: directory, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    }, { ...defaultTransport(), tokensFile })
+    provideSessions(ctx)
+    await bridge.start()
+    bridge.stop()
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent')
+      && call.headers.Authorization === 'Bearer file-service-jwt'))
+
+    const explicitDirectory = path.join(directory, 'explicit')
+    const explicit = plugin.createPush(ctx, {
+      sessionId: 'session-do', stateDirectory: explicitDirectory, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    }, { ...defaultTransport(), tokensFile, serviceToken: 'explicit-service-jwt', preferToken: true })
+    await explicit.start()
+    explicit.stop()
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent')
+      && call.headers.Authorization === 'Bearer explicit-service-jwt'))
+  } finally {
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
   function defaultTransport() {
   return { baseUrl: 'http://chat.test', product: 'Chat', timeoutMs: 5000 }
 }
