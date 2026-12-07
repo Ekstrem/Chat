@@ -40,14 +40,14 @@ public sealed class ManagerTests
     }
 
     [Fact]
-    public void SetManagers_WhenListEmpty_ShouldLeaveOnlyOwner()
+    public void SetManagers_WhenListEmpty_ShouldKeepOwnerAndLmAsManagers()
     {
         var changed = AgentAccessFixture.Empty().SetManagers(
             AgentAccessFixture.Command("SetManagers", "@EX@Chat", 1_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
             Array.Empty<string>());
-        var denied = AgentAccessFixture.Next(changed).GrantWriteAccess(
+        var lmAllowed = AgentAccessFixture.Next(changed).GrantWriteAccess(
             AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 2_000),
             AgentAccessFixture.Product,
             AgentAccessFixture.Role,
@@ -61,7 +61,7 @@ public sealed class ManagerTests
             5_000);
 
         Assert.Empty(AgentAccessFixture.Model(changed).Managers);
-        Assert.Equal(DomainOperationResultEnum.Exception, denied.Result);
+        Assert.Equal(DomainOperationResultEnum.Success, lmAllowed.Result);
         Assert.Equal(DomainOperationResultEnum.Success, allowed.Result);
     }
 }

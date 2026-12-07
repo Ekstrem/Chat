@@ -95,7 +95,7 @@ internal static class AgentAccessIdentity
 
     public static bool IsAccessManager(IAgentAccessAnemicModel model, string? actor)
     {
-        if (IsOwner(actor))
+        if (IsOwner(actor) || IsLm(actor))
         {
             return true;
         }
@@ -105,7 +105,7 @@ internal static class AgentAccessIdentity
             return true;
         }
 
-        return IsNew(model) && model.Managers.Count == 0 && IsLm(actor);
+        return false;
     }
 
     public static bool IsNew(IAgentAccessAnemicModel model)

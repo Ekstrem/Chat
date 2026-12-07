@@ -122,6 +122,15 @@ function requiredProduct(args) {
   return product
 }
 
+function parseAccessSubject(value) {
+  const subject = String(value ?? '').trim()
+  const separator = subject.lastIndexOf('@')
+  if (!subject.startsWith('@') || separator <= 0 || separator === subject.length - 1) {
+    throw new Error('subject обязан иметь формат @роль@product')
+  }
+  return { subject, subjectRole: subject.slice(0, separator), subjectProduct: subject.slice(separator + 1) }
+}
+
 function filterSelfEcho(raw, registration) {
   if (!registration || !Array.isArray(registration.sentMessageIds) || registration.sentMessageIds.length === 0) return raw
   let parsed
@@ -140,6 +149,34 @@ function filterSelfEcho(raw, registration) {
 
 function buildTools(config, registrations) {
   const processRoles = new Map()
+  const resolveRole = async (args, productName) => {
+    if (args.role) return args.role
+    const sessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
+    return (sessionId ? await registrations.roleForSession(sessionId, productName) : undefined) ?? processRoles.get(productName)
+  }
+  const accessCommand = async (args, revoke) => {
+    const kind = String(args.kind ?? '').toLowerCase()
+    if (kind !== 'read' && kind !== 'write') throw new Error('kind обязан быть read или write')
+    const productName = requiredProduct(args)
+    const role = await resolveRole(args, productName)
+    if (!role) throw new Error('укажите role или выполните chat_register для текущей сессии')
+    const { subject, subjectRole, subjectProduct } = parseAccessSubject(args.subject)
+    const target = String(args.target ?? '').trim()
+    if (!target) throw new Error('target обязателен')
+    const expiresAt = Number(args.expiresAt)
+    if (!revoke && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
+      throw new Error('expiresAt обязателен: Unix time milliseconds')
+    }
+    const body = JSON.stringify({
+      correlationToken: randomUUID(), subjectProduct, subjectRole, target,
+      ...(revoke ? {} : { expiresAt }),
+    })
+    const raw = await chatFetchWithRetry(
+      config, `/access/${kind}/${revoke ? 'revoke' : 'grant'}`, { method: 'POST', body }, 3, role, productName)
+    const result = JSON.parse(raw)
+    if (!result.success) throw new Error((result.reasons ?? ['отказ доступа']).join('; '))
+    return { detail: `${revoke ? 'revoked' : 'granted'} ${kind}: ${subject} → ${target}${revoke ? '' : ` до ${expiresAt}`}` }
+  }
   return [
     {
       name: 'chat_send',
@@ -242,10 +279,7 @@ function buildTools(config, registrations) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
-        const runtimeSessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
-        let role = args.role
-        if (!role && runtimeSessionId) role = await registrations.roleForSession(runtimeSessionId, productName)
-        if (!role) role = processRoles.get(productName)
+        const role = await resolveRole(args, productName)
         if (!role) throw new Error('chat_recent: укажите role или выполните chat_register для текущей сессии')
         const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, role, productName)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
@@ -286,6 +320,49 @@ function buildTools(config, registrations) {
         processRoles.set(product, args.role)
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },
+    },
+    {
+      name: 'chat_grant_access',
+      description: 'Выдать временное read/write право от @LM. expiresAt — Unix time milliseconds.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['read', 'write'] },
+          subject: { type: 'string', description: 'Кому: @роль@product.' },
+          target: { type: 'string', description: 'Цель: @роль@product или product.' },
+          expiresAt: { type: 'number', description: 'Срок в Unix time milliseconds.' },
+          product: { type: 'string', description: 'Продукт инициатора: Chat или XDiary.' },
+          role: { type: 'string', description: 'Роль инициатора, обычно @LM.' },
+        },
+        required: ['kind', 'subject', 'target', 'expiresAt', 'product'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { detail: { type: 'string' } } },
+        render: (_args, value) => [{ type: 'text', text: value.detail }],
+      },
+      execute: (args) => accessCommand(args, false),
+    },
+    {
+      name: 'chat_revoke_access',
+      description: 'Отозвать read/write право от @LM; действует на следующий запрос.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['read', 'write'] },
+          subject: { type: 'string', description: 'У кого: @роль@product.' },
+          target: { type: 'string', description: 'Цель: @роль@product или product.' },
+          product: { type: 'string', description: 'Продукт инициатора: Chat или XDiary.' },
+          role: { type: 'string', description: 'Роль инициатора, обычно @LM.' },
+        },
+        required: ['kind', 'subject', 'target', 'product'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { detail: { type: 'string' } } },
+        render: (_args, value) => [{ type: 'text', text: value.detail }],
+      },
+      execute: (args) => accessCommand(args, true),
     },
     {
       name: 'chat_roles',

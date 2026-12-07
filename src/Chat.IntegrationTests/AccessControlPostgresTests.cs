@@ -119,6 +119,10 @@ public sealed class AccessControlPostgresTests
         var rights = await be.GetFromJsonAsync<RightsView>("/access/rights?product=Chat&role=%40BE");
         Assert.True(rights!.WriteTargets.Single().ExpiresAt > rights.WriteTargets.Single().GrantedAt);
 
+        // Существующий агрегат уже имеет grant и пустой Managers: LM всё равно менеджер.
+        await Grant(lm, "write/grant", "@BE", "@DO@XDiary");
+        await WaitRight(be, "@BE", "@DO@XDiary", write: true, present: true);
+
         var expired = await be.GetFromJsonAsync<VerdictView>(
             $"/access/can-write?product=Chat&role=%40BE&target=%40AR%40XDiary&now={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 7200000}");
         Assert.False(expired!.Allowed);

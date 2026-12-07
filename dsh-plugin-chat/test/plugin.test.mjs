@@ -114,7 +114,7 @@ test('плагин объявляет имя и сервисы, регистри
   assert.deepEqual(plugin.inject, ['tools', 'agents', 'workspaceRegistry'])
   assert.deepEqual(
     ctx.tools.registered.map((tool) => tool.name),
-    ['chat_send', 'chat_inbox', 'chat_recent', 'chat_register', 'chat_roles'],
+    ['chat_send', 'chat_inbox', 'chat_recent', 'chat_register', 'chat_grant_access', 'chat_revoke_access', 'chat_roles'],
   )
   dispose()
   plugin.restore()
@@ -359,6 +359,42 @@ test('новая сессия: chat_register → chat_recent без exec и args
     else process.env.DSH_SESSION_ID = previousSession
     if (previousAgent === undefined) delete process.env.DSH_AGENT_SESSION_ID
     else process.env.DSH_AGENT_SESSION_ID = previousAgent
+    await cleanup(plugin, registrationFile)
+  }
+})
+
+test('chat_grant_access/chat_revoke_access вызывают Access API с LM role@product', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@LM@Chat': 'lm-chat-jwt' }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/access/read/grant', () => ({ success: true, reasons: [] })],
+    ['/access/write/revoke', () => ({ success: true, reasons: [] })],
+  ])
+  globalThis.fetch = fetchMock
+  try {
+    plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    const expiresAt = Date.now() + 3600000
+    await tools.chat_grant_access.execute({
+      kind: 'read', subject: '@AR@Chat', target: 'XDiary', expiresAt, product: 'Chat', role: '@LM',
+    })
+    await tools.chat_revoke_access.execute({
+      kind: 'write', subject: '@AR@Chat', target: '@BE@XDiary', product: 'Chat', role: '@LM',
+    })
+    assert.equal(calls[0].headers.Authorization, 'Bearer lm-chat-jwt')
+    assert.equal(calls[0].body.subjectProduct, 'Chat')
+    assert.equal(calls[0].body.subjectRole, '@AR')
+    assert.equal(calls[0].body.expiresAt, expiresAt)
+    assert.equal(calls[1].headers.Authorization, 'Bearer lm-chat-jwt')
+    assert.equal('expiresAt' in calls[1].body, false)
+    await assert.rejects(() => tools.chat_grant_access.execute({
+      kind: 'read', subject: '@AR@Chat', target: 'XDiary', expiresAt: 0, product: 'Chat', role: '@LM',
+    }), /expiresAt/)
+    assert.equal(calls.length, 2)
+  } finally {
     await cleanup(plugin, registrationFile)
   }
 })
@@ -824,7 +860,7 @@ test('push: ошибка запуска моста не мешает инстр�
   try {
     const dispose = plugin.apply(ctx, { push: { enabled: true } })
     await ctx.runEffects()
-    assert.equal(ctx.tools.registered.length, 5)
+    assert.equal(ctx.tools.registered.length, 7)
     assert.ok(dispose instanceof Function)
     dispose()
   } finally {
