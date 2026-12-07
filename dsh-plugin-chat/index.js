@@ -13,6 +13,7 @@
 // обслуживает все роли петли, роль агент передаёт сам.
 
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -444,6 +445,16 @@ export function apply(ctx, config) {
   const unregisters = buildTools(transport, registrations).map((tool) => ctx.tools.register(tool))
 
   const bridges = new Map()
+  // Диагностика жизненного цикла моста в отдельный файл: stderr DSH-desktop на диск НЕ
+  // персистится (DO 03804a12: уходят в GUI-консоль и теряются), поэтому инцидент
+  // «мост молчал N часов без ошибки» иначе не расследуется. Только инструмент, не логика.
+  const diag = (line) => {
+    try {
+      fsSync.appendFileSync(
+        path.join(os.homedir(), '.dsh', 'chat-push-diag.log'),
+        `${new Date().toISOString()} ${line}\n`)
+    } catch { /* диагностика не должна ронять плагин */ }
+  }
   const startForAgent = async (agent) => {
     const sessionId = agent?.session?.id
     if (!sessionId || bridges.has(sessionId)) return
@@ -462,35 +473,53 @@ export function apply(ctx, config) {
     // ленту по своему таймеру и не должен зависеть от того, открыт ли тред.
     await push.start()
     bridges.set(sessionId, push)
+    diag(`start session=${sessionId} bridges=${bridges.size}`)
     const owner = agent.ctx ?? ctx
     // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке контекста агента.
     owner.effect(async () => {
       return () => {
+        diag(`stop session=${sessionId} via agent-ctx dispose stack=${new Error().stack?.split('\n').slice(2, 5).join(' <- ')}`)
         push.stop()
         bridges.delete(sessionId)
       }
     })
   }
   const offCreated = typeof ctx.on === 'function'
-    ? ctx.on('agent/created', (agent) => { void startForAgent(agent) })
+    ? ctx.on('agent/created', (agent) => {
+      diag(`agent/created session=${agent?.session?.id}`)
+      void startForAgent(agent)
+    })
     : undefined
 
   // После рестарта DSH агент/created для восстановленных сессий не приходит, а список
-  // ctx.agents.list() заполняется позже apply (факт 07.12: на холодном старте apply поднял
-  // 2 моста из 16). Добираем агентов опросом списка. bridges.set теперь идёт ПОСЛЕ
-  // реального push.start(), поэтому bridges >= agents означает «все мосты запущены».
-  // Таймер unref: цикл не держит процесс.
+  // ctx.agents.list() на холодном старте заполняется ЧАСТИЧНО (факт 07.12, снимок DO
+  // 66307dfc: на apply list()=1 из 16 — только тред, тронутый в GUI). Поэтому выход
+  // не «подняли хоть один» и не «подняли всех из текущего списка» — список может быть
+  // неполным. Выход: список СТАБИЛЕН несколько проходов подряд и все из него подняты.
+  // Кто не поднялся за таймаут — строкой с sessionId. Таймер unref: не держит процесс.
   let stopped = false
   let reconcileTimer
   const reconcile = async () => {
+    let previousSize = -1
+    let stableFor = 0
     for (let attempt = 0; attempt < 600 && !stopped; attempt += 1) {
       const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
       for (const agent of liveAgents) await startForAgent(agent)
-      if (liveAgents.length > 0 && bridges.size >= liveAgents.length) return
+      if (attempt < 5 || attempt % 30 === 0) {
+        diag(`reconcile attempt=${attempt} agents=${liveAgents.length} bridges=${bridges.size}`)
+      }
+      stableFor = liveAgents.length === previousSize ? stableFor + 1 : 0
+      previousSize = liveAgents.length
+      if (liveAgents.length > 0 && stableFor >= 5 && bridges.size >= liveAgents.length) return
       await new Promise((resolve) => {
         reconcileTimer = setTimeout(resolve, 1000)
         reconcileTimer?.unref?.()
       })
+    }
+    if (!stopped) {
+      const missing = (typeof ctx.agents.list === 'function' ? ctx.agents.list() : [])
+        .filter((agent) => !bridges.has(agent?.session?.id)).map((agent) => agent?.session?.id)
+      diag(`reconcile timeout bridges=${bridges.size} missing=${missing.join(',')}`)
     }
   }
   void reconcile()

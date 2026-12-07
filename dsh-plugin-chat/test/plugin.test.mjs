@@ -449,6 +449,47 @@ test('неактивный тред: мост стартует без актив
   }
 })
 
+test('холодный старт: list() отдаёт 1 агента, остальные появляются позже — добирает до стабилизации', async () => {
+  // Снимок DO 66307dfc: на apply list()=1 из 16 (только тронутый в GUI тред). Прежний
+  // reconcile выходил при bridges >= liveAgents, т.е. после ПЕРВОГО подняты 1 и выход —
+  // остальные 15 не поднимались никогда без ручного reload (отказ 20:31→22:53).
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-cold-partial-'))
+  const plugin = await loadPlugin()
+  const sessions = ['session-a', 'session-b', 'session-c']
+  const agents = new Map()
+  agents.set('session-a', { session: { id: 'session-a' }, followup: () => {}, ctx: { effect: () => () => {} } })
+  const ctx = fakeContext({ agents })
+  const { fetchMock } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const unregister = plugin.apply(ctx, {
+    sessionId: undefined, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    push: { enabled: true, stateDirectory: directory, pollMs: 20, role: '@DO', product: 'Chat', batchWindowMs: 0 },
+  })
+  try {
+    // Сначала в списке 1; остальные DSH восстанавливает заметно позже холодного apply.
+    await new Promise((r) => setTimeout(r, 300))
+    for (const id of sessions.slice(1)) {
+      agents.set(id, { session: { id }, followup: () => {}, ctx: { effect: () => () => {} } })
+    }
+    for (let i = 0; i < 200; i += 1) {
+      const polled = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+      if (polled.length >= sessions.length) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const heartbeats = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+    assert.equal(heartbeats.length, sessions.length, 'поздно восстановленные агенты тоже должны получить мост')
+  } finally {
+    unregister?.()
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('рестарт DSH: в списке много агентов — мосты поднимаются у ВСЕХ, а не у первого', async () => {
   // P0 07.12: ранняя версия reconcile выходила после первого моста (bridges.size > 0)
   // и оставляла остальные 15 сессий без доставки. diag показал agents=16 на attempt=0.
