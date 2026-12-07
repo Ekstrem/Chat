@@ -448,11 +448,12 @@ export function apply(ctx, config) {
   // Диагностика жизненного цикла моста в отдельный файл: stderr DSH-desktop на диск НЕ
   // персистится (DO 03804a12: уходят в GUI-консоль и теряются), поэтому инцидент
   // «мост молчал N часов без ошибки» иначе не расследуется. Только инструмент, не логика.
+  // Путь настраивается: тесты пишут во временный каталог, иначе реальный diag замусоривается
+  // тестовыми сессиями и ему нельзя верить (дефект 07.12).
+  const diagFile = config?.push?.diagFile ?? path.join(os.homedir(), '.dsh', 'chat-push-diag.log')
   const diag = (line) => {
     try {
-      fsSync.appendFileSync(
-        path.join(os.homedir(), '.dsh', 'chat-push-diag.log'),
-        `${new Date().toISOString()} ${line}\n`)
+      fsSync.appendFileSync(diagFile, `${new Date().toISOString()} ${line}\n`)
     } catch { /* диагностика не должна ронять плагин */ }
   }
   const startForAgent = async (agent) => {

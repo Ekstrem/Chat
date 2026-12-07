@@ -66,11 +66,21 @@ const pluginUrl = new URL('../index.js', import.meta.url).href;
 async function loadPlugin() {
   const previous = globalThis.fetch;
   const loaded = await import(pluginUrl);
+  // Изоляция диагностики: плагин пишет diag жизненного цикла в файл, а тесты вызывают
+  // apply() десятки раз с тестовыми сессиями. Без изоляции они замусоривают РЕАЛЬНЫЙ
+  // ~/.dsh/chat-push-diag.log, и прод-снимкам нельзя верить (дефект 07.12).
+  const diagDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-push-diag-'))
+  const realApply = loaded.apply
   return {
     ...loaded,
+    apply: (ctx, config = {}) => realApply(ctx, {
+      ...config,
+      push: { ...(config.push ?? {}), diagFile: path.join(diagDir, 'diag.log') },
+    }),
     restore: () => {
       globalThis.fetch = previous;
     },
+    diagDir,
   }
 }
 
@@ -80,6 +90,7 @@ async function tmpState() {
 
 async function cleanup(plugin, stateFile) {
   plugin.restore()
+  if (plugin.diagDir) await fs.rm(plugin.diagDir, { recursive: true, force: true })
   await fs.rm(path.dirname(stateFile), { recursive: true, force: true })
 }
 
@@ -1003,7 +1014,12 @@ test('apply: живой agent получает мост немедленно; с
     provideSessions(ctx)
     for (let i = 0; i < 100 && followups.length === 0; i += 1) await new Promise((r) => setTimeout(r, 15))
     assert.equal(followups.length, 1)
-    const state = JSON.parse(await fs.readFile(path.join(path.dirname(stateFile), 'session-do.json'), 'utf8'))
+    // State пишется в flush после poll — ждём файл, а не полагаемся на порядок с быстрым pollMs.
+    const statePath = path.join(path.dirname(stateFile), 'session-do.json')
+    for (let i = 0; i < 100 && !(await fs.stat(statePath).catch(() => null)); i += 1) {
+      await new Promise((r) => setTimeout(r, 15))
+    }
+    const state = JSON.parse(await fs.readFile(statePath, 'utf8'))
     assert.equal(state.role, '@DO')
     assert.equal(state.product, 'Chat')
     await ctx.runEffects()
