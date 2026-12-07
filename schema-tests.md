@@ -136,6 +136,11 @@
 > Статус: ADR-003 принят; реализация @BE завершена (JWT/AddJwtBearer,
 > Access-Control: Grant/Delegation, Agent sessions), автоматические A-1..A-10 и PostgreSQL
 > regressions зелёные. @DO настраивает ключи/конфиг dev/prod, **live-приёмка @TE**.
+> **Live 2026-12-07 (BypassAuth=true; token-запросы проверяются):** A-3 свой инbox=200 ✅,
+> A-4 подмена роли=403 ✅, A-9 чужой product-лента (XDiary)=403 ✅, deny-by-default
+> (синтет. чужой инbox/роль)=403 ✅, T1/T2 (BE@XDiary→XDiary 200; BE@Chat→XDiary 403) ✅.
+> Остаются после флипа BypassAuth=false: A-1 (без токена=401), A-8 (service-токен),
+> A-10 (LM↔LM, CI/мост), полная матрица без бипаса.
 > Пометки «в работе» снимаются после зелёного прогона по этим критериям.
 > Идентичность — из claims токена (`product`+`role`); параметры `role`/`product`
 > в запросах — только цель, не идентичность; несовпадение → 403. deny-by-default;
