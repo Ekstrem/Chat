@@ -126,10 +126,9 @@ function Test-FourXX {
     return ($Resp.Code -ge 400 -and $Resp.Code -lt 500)
 }
 
-function Test-TargetReject {
-    param($Resp) # адресат-формат (auth-пакет 2c68d93): 403 + reasons[target: ...]
-    if ($Resp.Code -ne 403) { return $false }
-    return ($Resp.Body -match 'target:')
+function Test-Deny403 {
+    param($Resp) # адресат без права (F-2/ADR-003): код 403 (no-grant); причина может меняться (target:<->нет права) до фикса формата @BE
+    return ($Resp.Code -eq 403)
 }
 
 function Test-No5xx {
@@ -218,13 +217,12 @@ function Invoke-Selftest {
     if (Test-NewestNAsc $limInverted $all4 3) { $selftestOk = $false; Add-Result 'H9' 'selftest: инверсия recent (первые N) не распознана' $false 'limit вернул старейшие N, проверка сочла корректной' 'selftest' }
     else { Add-Result 'H9' 'selftest: инверсия recent (первые N) распознана' $true '' 'selftest' }
 
-    # H10/H11: детектор невалидного адресата (V2) — 403+reasons[target:] обязан пройти,
-    #     200/400 — провалиться (иначе «зелёный на любом ответе»).
-    $fake403t = [pscustomobject]@{ Code = 403; Body = '{"reasons":["target: ожидается @роль@product или product, без пробелов"]}'; CorrId = ''; Error = $null }
-    if (-not (Test-TargetReject $fake403t)) { $selftestOk = $false; Add-Result 'H10' 'selftest: 403 reasons[target:] не распознан' $false 'валидный 403-ответ не принят' 'selftest' }
-    else { Add-Result 'H10' 'selftest: 403 reasons[target:] распознан' $true '' 'selftest' }
-    if (Test-TargetReject $fake200) { $selftestOk = $false; Add-Result 'H11' 'selftest: 200 не распознан как target-ошибка' $false '200 принят за отклонение адресата' 'selftest' }
-    else { Add-Result 'H11' 'selftest: 200 не считается target-ошибкой' $true '' 'selftest' }
+    # H10/H11: детектор 403-deny (V2, адресат без права) — 403 обязан пройти, 200 — провалиться.
+    $fake403t = [pscustomobject]@{ Code = 403; Body = '{"reasons":["нет права на адресат DO"]}'; CorrId = ''; Error = $null }
+    if (-not (Test-Deny403 $fake403t)) { $selftestOk = $false; Add-Result 'H10' 'selftest: 403 (no-grant) не распознан' $false 'валидный 403-ответ не принят' 'selftest' }
+    else { Add-Result 'H10' 'selftest: 403 (no-grant) распознан' $true '' 'selftest' }
+    if (Test-Deny403 $fake200) { $selftestOk = $false; Add-Result 'H11' 'selftest: 200 не распознан как 403-deny' $false '200 принят за отказ доступа' 'selftest' }
+    else { Add-Result 'H11' 'selftest: 200 не считается 403-deny' $true '' 'selftest' }
 
     # H12/H13: детектор доменной валидации to (V4/V6) — 400 с reasons[to:] обязан пройти, 200 — провалиться.
     $fake400to = [pscustomobject]@{ Code = 400; Body = '{"success":false,"messageId":"00000000-0000-0000-0000-000000000000","reasons":["to: адресат обязателен"]}'; CorrId = ''; Error = $null }
@@ -310,7 +308,7 @@ function Test-NegativeSend {
     Add-Result 'V1' 'validation: пустой text -> 400 + reasons[text:]' (Test-Validation400 $r1 'text') ('code=' + $r1.Code + ' body=' + $r1.Body)
 
     $r2 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = 'DO'; text = 'текст' }
-    Add-Result 'V2' 'validation: невалидный адресат ("DO") -> 403 + reasons[target:]' (Test-TargetReject $r2) ('code=' + $r2.Code + ' body=' + $r2.Body)
+    Add-Result 'V2' 'validation: адресат вне доступа ("DO") -> 403 (no-grant по F-2, @AR 108914c1)"' (Test-Deny403 $r2) ('code=' + $r2.Code + ' body=' + $r2.Body)
 
     $r3 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = ([string]::new('a', 32769)) }
     Add-Result 'V3' 'validation: text > 32 КБ -> 400' (Test-Validation400 $r3 'text') ('code=' + $r3.Code + ' body=' + $r3.Body)
@@ -329,12 +327,17 @@ function Test-NegativeSend {
 
 function Test-UnknownId4xx {
     $rand = [guid]::NewGuid()
-    $r1 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ correlationToken = [guid]::NewGuid().ToString(); addressee = $To }
-    # Канвас 03: неизвестное сообщение -> 404.
-    Add-Result 'R1' 'read: неизвестное сообщение -> 404' ($r1.Code -eq 404) ('code=' + $r1.Code)
+    # R1: СВОЙ адресат + неизвестное сообщение -> 404 (RequireSelf проходит, message не найдено).
+    $r1 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ correlationToken = [guid]::NewGuid().ToString(); addressee = $Role }
+    Add-Result 'R1' 'read: неизвестное сообщение (свой addressee) -> 404' ($r1.Code -eq 404) ('code=' + $r1.Code)
 
     $r2 = Invoke-Api 'POST' ('/messages/' + $rand + '/attachments') @{ correlationToken = [guid]::NewGuid().ToString(); attachmentId = [guid]::NewGuid().ToString(); role = $Role }
     Add-Result 'R2' 'attachments: неизвестное сообщение -> 404' ($r2.Code -eq 404) ('code=' + $r2.Code)
+
+    # R3 (live A-кейс, по @DO e5867141): cross-read ЧУЖОЙ role в addressee -> 403 ДО проверки сообщения.
+    $foreign = '@LM'
+    $r3 = Invoke-Api 'POST' ('/messages/' + $rand + '/read') @{ correlationToken = [guid]::NewGuid().ToString(); addressee = $foreign }
+    Add-Result 'R3' 'auth: cross-read чужой addressee -> 403' ($r3.Code -eq 403) ('code=' + $r3.Code + ' addressee=' + $foreign)
 }
 
 function Test-SearchByTo {
