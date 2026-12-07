@@ -237,6 +237,41 @@ test('JWT config.tokens выбирается по role для send/inbox/recent/
   }
 })
 
+test('JWT tokensFile читается по role без секретов в git', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@BE': 'be-file-jwt', '@AR': 'ar-file-jwt' }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/send', () => ({ success: true, messageId: 'm-file-token' })],
+    ['/messages/inbox', () => ({ messages: [] })],
+    ['/messages/search', () => []],
+    ['/agents/register', () => ({ success: true, agentId: '00000000-0000-0000-0000-000000000001' })],
+  ])
+  globalThis.fetch = fetchMock
+
+  try {
+    plugin.apply(ctx, {
+      product: 'Chat', token: 'fallback-jwt', tokensFile, registrationFile, push: { enabled: false },
+    })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    await tools.chat_send.execute({ role: '@BE', to: '@AR', text: 'file one', product: 'Chat' })
+    await tools.chat_inbox.execute({ role: '@AR', product: 'Chat' })
+    await tools.chat_recent.execute({ role: '@BE', product: 'Chat', limit: 2 })
+    await tools.chat_register.execute({ role: '@AR', product: 'Chat', session: 'session-ar' })
+    await tools.chat_send.execute({ role: '@OTHER', to: '@AR', text: 'file fallback', product: 'Chat' })
+
+    assert.equal(calls[0].headers.Authorization, 'Bearer be-file-jwt')
+    assert.equal(calls[1].headers.Authorization, 'Bearer ar-file-jwt')
+    assert.equal(calls[2].headers.Authorization, 'Bearer be-file-jwt')
+    assert.equal(calls[3].headers.Authorization, 'Bearer ar-file-jwt')
+    assert.equal(calls[4].headers.Authorization, 'Bearer fallback-jwt')
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()

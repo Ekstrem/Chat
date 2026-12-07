@@ -19,6 +19,8 @@
         baseUrl: http://127.0.0.1:18090
         product: Chat
         registrationFile: 'C:\Users\About\.dsh\chat-registrations.json'
+        # JWT карта ролей — файл ВНЕ git (создаёт @DO с правами 0600), секретов в репозитории нет.
+        tokensFile: 'C:\Users\About\.dsh\chat-jwt\agent-tokens.json'
         timeoutMs: 15000
         push:
           # Выключить мост, не убирая плагин из профиля.

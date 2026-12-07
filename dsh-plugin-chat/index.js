@@ -43,7 +43,16 @@ function truncate(text, max = MAX_TEXT) {
 }
 
 async function chatFetch(config, path, init, role) {
-  const token = (role && config.tokens?.[role]) || config.token
+  let token = config.token
+  if (role && config.tokens?.[role]) token = config.tokens[role]
+  else if (role && config.tokensFile) {
+    try {
+      const map = JSON.parse(await fs.readFile(config.tokensFile, 'utf8'))
+      if (map?.[role]) token = map[role]
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+  }
   const response = await fetch(config.baseUrl + path, {
     ...init,
     signal: AbortSignal.timeout(config.timeoutMs),
@@ -311,6 +320,7 @@ export function apply(ctx, config) {
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : 15000,
     token: config?.token ?? '',
     tokens: config?.tokens ?? {},
+    tokensFile: config?.tokensFile ?? path.join(os.homedir(), '.dsh', 'chat-jwt', 'agent-tokens.json'),
   }
   const registrations = new RegistrationStore({
     file: config?.registrationFile ?? path.join(os.homedir(), '.dsh', 'chat-registrations.json'),
