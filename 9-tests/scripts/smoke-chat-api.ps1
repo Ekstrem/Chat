@@ -323,6 +323,9 @@ function Test-NegativeSend {
     # V6 — пробельный to -> 400 (доменная валидация; 44e2d26: непустой битый формат -> 403 target).
     $r6 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = '   '; text = 'текст' }
     Add-Result 'V6' 'validation: пробельный to -> 400 + reasons[to:]' (Test-Validation400 $r6 'to') ('code=' + $r6.Code + ' body=' + $r6.Body)
+    # F-2 product-цель ('Chat' → 200) НЕ включён в повторяющийся прогон: это рассылка всем ролям
+    # продукта (7bcfd8c: без '@' → ALL@token) — шум на каждый прогон; live-проверка одноразовая
+    # (2026-12-07: 200) + авто-тесты BE; по решению цикла может быть добавлен под флагом.
 }
 
 function Test-UnknownId4xx {
