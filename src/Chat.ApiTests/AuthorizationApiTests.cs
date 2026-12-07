@@ -109,12 +109,24 @@ public sealed class AuthorizationApiTests
     }
 
     [Fact]
-    public async Task OptionalAuth_When_NoTokenOrValidToken_Should_KeepLegacyAndEnforceClaims()
+    public async Task OptionalAuth_When_Anonymous_Should_ExposeOnlyOnboardingAndHealth()
     {
         await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false, authMode: "optional");
         using var anonymous = factory.CreateClient();
-        using var legacy = await anonymous.GetAsync("/messages/inbox?role=%40AR&product=Chat");
-        Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
+        using var anonymousForeign = await anonymous.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousForeign.StatusCode);
+        using var anonymousOwn = await anonymous.GetAsync("/messages/inbox?role=%40BE&product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousOwn.StatusCode);
+        using var recent = await anonymous.GetAsync("/messages/recent?product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, recent.StatusCode);
+        using var search = await anonymous.GetAsync("/messages/search?product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, search.StatusCode);
+        using var sent = await anonymous.PostAsJsonAsync("/messages/send", Request("@BE", "anonymous"));
+        Assert.Equal(HttpStatusCode.Unauthorized, sent.StatusCode);
+        using var health = await anonymous.GetAsync("/hc");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        using var metrics = await anonymous.GetAsync("/metrics");
+        Assert.Equal(HttpStatusCode.OK, metrics.StatusCode);
 
         using var wrongRole = factory.CreateClient();
         wrongRole.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));

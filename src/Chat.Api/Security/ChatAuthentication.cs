@@ -53,9 +53,17 @@ public static class ChatAuthentication
 
 public sealed record ChatAuthenticationState(bool Bypass, bool Optional)
 {
-    /// <summary>optional: legacy-доступ только при отсутствии Authorization header.</summary>
+    /// <summary>optional: anonymous только для onboarding и инфраструктурных GET.</summary>
     public bool AllowAnonymous(HttpContext context)
-        => Bypass || (Optional && !context.Request.Headers.ContainsKey("Authorization"));
+        => Bypass || (Optional && !context.Request.Headers.ContainsKey("Authorization") && IsOpenAnonymousRequest(context));
+
+    public static bool IsOpenAnonymousRequest(HttpContext context)
+    {
+        var path = context.Request.Path;
+        var method = context.Request.Method;
+        return (HttpMethods.IsGet(method) && (path.Equals("/hc") || path.Equals("/metrics")))
+            || (HttpMethods.IsPost(method) && (path.Equals("/agents/register") || path.Equals("/agents/deregister")));
+    }
 }
 
 /// <summary>401 до входа в защищённые маршруты; /hc, /metrics и swagger остаются инфраструктурными.</summary>
@@ -67,12 +75,9 @@ public sealed class ChatAuthenticationMiddleware : IMiddleware
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        var path = context.Request.Path;
         if (_state.AllowAnonymous(context) ||
             (context.User.Identity?.IsAuthenticated == true && ChatIdentity.FromPrincipal(context.User, false) is not null) ||
-            path.StartsWithSegments("/hc") || path.StartsWithSegments("/metrics") ||
-            path.StartsWithSegments("/swagger") ||
-            path.Equals("/agents/register") || path.Equals("/agents/deregister"))
+            ChatAuthenticationState.IsOpenAnonymousRequest(context))
         {
             await next(context);
             return;

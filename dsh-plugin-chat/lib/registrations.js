@@ -73,6 +73,14 @@ export class RegistrationStore {
     return this.entries.find((item) => item.sessionId === sessionId && normalizeRole(item.role) === normalized);
   }
 
+  async roleForSession(sessionId, product) {
+    await this.ready;
+    if (!sessionId) return undefined;
+    return this.entries
+      .filter((item) => item.sessionId === sessionId && item.product === product)
+      .sort((left, right) => right.updatedAt - left.updatedAt)[0]?.role;
+  }
+
   async recordSent(sessionId, messageId) {
     await this.ready;
     if (!sessionId || !messageId) return;

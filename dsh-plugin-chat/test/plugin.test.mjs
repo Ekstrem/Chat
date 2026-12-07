@@ -158,7 +158,7 @@ test('chat_recent возвращает последние сообщения ч�
   try {
     plugin.apply(ctx, { push: { enabled: false } })
     const recent = ctx.tools.registered.find((tool) => tool.name === 'chat_recent')
-    const result = await recent.execute({ limit: 2, product: 'Chat' })
+    const result = await recent.execute({ limit: 2, product: 'Chat', role: '@AR' })
 
     assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=2')))
     assert.ok(result.detail.includes('старое'))
@@ -298,6 +298,32 @@ test('JWT выбор по role@product и fallback на role (T4/T5)', async () 
   }
 })
 
+test('chat_recent берёт role текущей регистрации и не шлёт пустой Authorization', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@BE@Chat': 'be-chat' }))
+  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
+    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-current' },
+  ] }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const previousExec = globalThis.exec
+  globalThis.exec = { agent: { session: { id: 'session-current' } } }
+  const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
+  globalThis.fetch = fetchMock
+  try {
+    plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    await tools.chat_recent.execute({ product: 'Chat' })
+    assert.equal(calls[0].headers.Authorization, 'Bearer be-chat')
+    await tools.chat_recent.execute({ product: 'Chat', role: '@AR' })
+    assert.equal('Authorization' in calls[1].headers, false)
+  } finally {
+    globalThis.exec = previousExec
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()
@@ -315,9 +341,9 @@ test('MCP read tools требуют явный product', async () => {
     const send = ctx.tools.registered.find((tool) => tool.name === 'chat_send')
 
     await inbox.execute({ role: '@BE', product: 'Chat' })
-    await recent.execute({ limit: 3, product: 'Chat' })
+    await recent.execute({ limit: 3, product: 'Chat', role: '@BE' })
     await inbox.execute({ role: '@BE', product: 'XDiary' })
-    await recent.execute({ limit: 4, product: 'XDiary' })
+    await recent.execute({ limit: 4, product: 'XDiary', role: '@BE' })
 
     assert.ok(calls.some((call) => call.url.includes('/messages/inbox?role=%40BE&product=Chat')))
     assert.ok(calls.some((call) => call.url.includes('/messages/search?limit=3&product=Chat')))

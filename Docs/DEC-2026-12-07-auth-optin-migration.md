@@ -19,12 +19,13 @@
 | Режим | Без токена | С валидным токеном |
 |---|---|---|
 | `bypass` | всё разрешено | всё разрешено (как сейчас при BypassAuth=true) |
-| `optional` | работает как legacy-байпас (200) | строгая identity-проверка (свой=200, чужой/подмена=403) |
+| `optional` | только POST register/deregister и GET hc/metrics; остальное 401 | строгая identity-проверка (свой=200, чужой/подмена=403) |
 | `required` | 401 | строгая проверка |
 
 `optional` — целевой режим поэтапной миграции:
 
-1. Роль без токена продолжает работать как раньше (ничего не отваливается).
+1. Роль без токена может зарегистрировать сессию и использовать health/metrics; защищённые
+   сообщения без токена возвращают 401.
 2. Роль получает токен (per-role, `agent-tokens.json`) и начинает слать Bearer
    по `role@product` (диф @BE в работе) — с этого момента для НЕЁ действует
    deny-by-default; миграция индивидуальна, без общего рубильника.
@@ -33,11 +34,11 @@
 
 ## Границы
 
-- Периметр keep: `/hc`, `/metrics`, `/swagger` — инфраструктурные, доступны
-  в любом режиме (мониторинг/health).
-- P0 b17cce03 (чужой инбокс читается) остаётся открытым для ролей БЕЗ токена
-  до их миграции — это осознанный переходный риск, подтверждён владельцем
-  («дать возможность перейти», а не запретить заработать).
+- Периметр keep: `GET /hc`, `GET /metrics` — инфраструктурные, доступны без токена.
+  Swagger в optional/required не является публичным.
+- P0 b17cce03 закрыт и в `optional`: уточнение владельца через @LM `7a6671da` /
+  @DO `228c30d2` отменяет переходный legacy-доступ к сообщениям. Без токена открыты только
+  регистрация и health/metrics; чужой и свой inbox без токена — 401.
 - Откат в любой момент: `AuthMode=bypass` одной выкаткой.
 
 ## Зоны
@@ -58,12 +59,13 @@
 
 ## Реализация @BE
 
-- `AuthMode=optional`: без `Authorization` — legacy bypass; с валидным JWT — строгие claims;
-  с битым JWT — 401. `required` сохраняет 401 без токена, `bypass` — полный legacy.
+- `AuthMode=optional`: anonymous только POST register/deregister и GET hc/metrics;
+  остальное без токена 401; с валидным JWT — строгие claims; с битым JWT — 401.
+  `required` сохраняет тот же запрет без токена, `bypass` — полный legacy.
 - `POST /agents/register` и `/agents/deregister` открыты даже в `required`; остальные операции
   остаются за middleware/claims.
 - Плагин выбирает Bearer по `${role}@${product}`, затем `${role}`, затем `config.token`; файл
   читается при каждом вызове. Мост использует `@service@${product}` с тем же fallback.
 - T1–T5: PostgreSQL XDiary send/register/inbox, Chat-token mismatch 403, plugin pair/fallback;
-  optional legacy/strict/invalid. Domain Agent 15/15, API 46/46, Integration 85/85,
-  plugin 108/108.
+  optional anonymous N1–N7 и service recent/read-cursor/SSE. Domain Agent 15/15,
+  API 46/46, Integration 87/87, plugin 109/109.

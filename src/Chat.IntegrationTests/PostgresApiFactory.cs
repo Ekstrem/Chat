@@ -18,22 +18,25 @@ public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
     private readonly int? _heartbeatMs;
     private readonly string? _jwtSigningKey;
     private readonly bool _bypassAuth;
+    private readonly string? _authMode;
 
-    private PostgresApiFactory(PostgresTestDatabase database, int? heartbeatMs, string? jwtSigningKey, bool bypassAuth)
+    private PostgresApiFactory(PostgresTestDatabase database, int? heartbeatMs, string? jwtSigningKey, bool bypassAuth, string? authMode)
     {
         _database = database;
         _heartbeatMs = heartbeatMs;
         _jwtSigningKey = jwtSigningKey;
         _bypassAuth = bypassAuth;
+        _authMode = authMode;
     }
 
     public static async Task<PostgresApiFactory> CreateAsync(
         int? sseHeartbeatMs = null,
         string? jwtSigningKey = null,
-        bool bypassAuth = true)
+        bool bypassAuth = true,
+        string? authMode = null)
     {
         var database = await PostgresTestDatabase.CreateAsync();
-        var factory = new PostgresApiFactory(database, sseHeartbeatMs, jwtSigningKey, bypassAuth);
+        var factory = new PostgresApiFactory(database, sseHeartbeatMs, jwtSigningKey, bypassAuth, authMode);
         try
         {
             _ = factory.Services;
@@ -73,6 +76,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory, IAsyncDisposable
         builder.UseSetting("ConnectionStrings:CommandDb", _database.ConnectionString);
         builder.UseSetting("ConnectionStrings:ReadDb", _database.ConnectionString);
         builder.UseSetting("BypassAuth", _bypassAuth ? "true" : "false");
+        if (_authMode is not null) builder.UseSetting("AuthMode", _authMode);
         if (_jwtSigningKey is not null)
         {
             builder.UseSetting("Jwt:SigningKey", _jwtSigningKey);

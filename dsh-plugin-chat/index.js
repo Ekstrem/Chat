@@ -139,6 +139,7 @@ function filterSelfEcho(raw, registration) {
 }
 
 function buildTools(config, registrations) {
+  const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || ''
   return [
     {
       name: 'chat_send',
@@ -224,6 +225,7 @@ function buildTools(config, registrations) {
         properties: {
           limit: { type: 'number', description: 'Сколько последних сообщений вернуть (по умолчанию 10).' },
           product: { type: 'string', description: 'Проект обязательно и явно: Chat или XDiary.' },
+          role: { type: 'string', description: 'Роль; если не указана — берётся из регистрации текущей сессии.' },
         },
         required: ['product'],
         additionalProperties: false,
@@ -238,8 +240,11 @@ function buildTools(config, registrations) {
       },
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
-        const product = encodeURIComponent(requiredProduct(args))
-        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, args.role, product)
+        const productName = requiredProduct(args)
+        const product = encodeURIComponent(productName)
+        const role = args.role ?? await registrations.roleForSession(runtimeSessionId, productName)
+        if (!role) throw new Error('chat_recent: укажите role или выполните chat_register для текущей сессии')
+        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, role, productName)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
       },
     },
