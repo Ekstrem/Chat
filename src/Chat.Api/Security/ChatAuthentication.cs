@@ -9,6 +9,8 @@ public static class ChatAuthentication
 {
     public static bool BypassRequested(IHostEnvironment environment, IConfiguration configuration)
     {
+        var mode = configuration["AuthMode"]?.Trim().ToLowerInvariant();
+        if (mode is "bypass" or "required" or "optional") return mode == "bypass";
         if (configuration.GetValue<bool>("BypassAuth")) return true;
         return string.IsNullOrWhiteSpace(configuration["Jwt:SigningKey"])
                && (environment.IsDevelopment() || environment.IsEnvironment("Testing"));
@@ -43,11 +45,18 @@ public static class ChatAuthentication
         {
             services.AddAuthentication();
         }
-        services.AddSingleton(new ChatAuthenticationState(BypassRequested(environment, configuration)));
+        services.AddSingleton(new ChatAuthenticationState(
+            BypassRequested(environment, configuration),
+            string.Equals(configuration["AuthMode"], "optional", StringComparison.OrdinalIgnoreCase)));
     }
 }
 
-public sealed record ChatAuthenticationState(bool Bypass);
+public sealed record ChatAuthenticationState(bool Bypass, bool Optional)
+{
+    /// <summary>optional: legacy-доступ только при отсутствии Authorization header.</summary>
+    public bool AllowAnonymous(HttpContext context)
+        => Bypass || (Optional && !context.Request.Headers.ContainsKey("Authorization"));
+}
 
 /// <summary>401 до входа в защищённые маршруты; /hc, /metrics и swagger остаются инфраструктурными.</summary>
 public sealed class ChatAuthenticationMiddleware : IMiddleware
@@ -59,10 +68,11 @@ public sealed class ChatAuthenticationMiddleware : IMiddleware
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var path = context.Request.Path;
-        if (_state.Bypass ||
+        if (_state.AllowAnonymous(context) ||
             (context.User.Identity?.IsAuthenticated == true && ChatIdentity.FromPrincipal(context.User, false) is not null) ||
             path.StartsWithSegments("/hc") || path.StartsWithSegments("/metrics") ||
-            path.StartsWithSegments("/swagger"))
+            path.StartsWithSegments("/swagger") ||
+            path.Equals("/agents/register") || path.Equals("/agents/deregister"))
         {
             await next(context);
             return;

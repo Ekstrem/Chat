@@ -48,7 +48,6 @@ internal sealed class Aggregate : IAgentsAggregate
             new NotRemovedValidator(),
             new AgentRootValidator(),
             new AgentIdentityValidator(),
-            new SelfAgentValidator(),
             new SessionBindingValidator()
         };
 
@@ -97,7 +96,6 @@ internal sealed class Aggregate : IAgentsAggregate
         var validators = new IBusinessOperationValidator<IAgents, IAgentAnemicModel>[]
         {
             new AgentRootValidator(),
-            new SelfAgentValidator(),
             new SessionBindingValidator()
         };
 

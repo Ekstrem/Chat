@@ -15,17 +15,17 @@ public sealed class AgentsController : ControllerBase
     public AgentsController(IMediator mediator) => _mediator = mediator;
 
     private ChatIdentity Identity => ChatIdentity.FromPrincipal(User,
-        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().Bypass)
+        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().AllowAnonymous(HttpContext))
         ?? new ChatIdentity(string.Empty, string.Empty, "anonymous");
 
     [HttpPost("register")]
     public Task<ActionResult<AgentOperationResult>> Register([FromBody] RegisterAgentRequest request, CancellationToken cancellationToken)
-        => SelfCommand(request.Product, request.Role,
+        => SelfCommand(
             () => new RegisterSessionCommand(request.CorrelationToken, request.Product, request.Role, request.SessionId, Actor(request.Role)), cancellationToken);
 
     [HttpPost("deregister")]
     public Task<ActionResult<AgentOperationResult>> Deregister([FromBody] AgentTargetRequest request, CancellationToken cancellationToken)
-        => SelfCommand(request.Product, request.Role,
+        => SelfCommand(
             () => new DeregisterSessionCommand(request.CorrelationToken, request.Product, request.Role, Actor(request.Role)), cancellationToken);
 
     [HttpPost("remove")]
@@ -63,12 +63,9 @@ public sealed class AgentsController : ControllerBase
     private string Actor(string targetRole) => Identity.IsBypass ? targetRole : Identity.Role;
 
     private async Task<ActionResult<AgentOperationResult>> SelfCommand(
-        string product,
-        string role,
         Func<IRequest<AgentOperationResult>> command,
         CancellationToken cancellationToken)
     {
-        if (!Identity.IsSameAgent(product, role)) return StatusCode(403);
         var result = await _mediator.Send(command(), cancellationToken);
         return result.Success ? Ok(result) : BadRequest(result);
     }

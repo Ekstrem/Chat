@@ -42,14 +42,18 @@ function truncate(text, max = MAX_TEXT) {
   return s.length <= max ? s : s.slice(0, max) + `… (+${s.length - max} символов)`
 }
 
-async function chatFetch(config, path, init, role) {
+async function chatFetch(config, path, init, role, product) {
   let token = config.token
   const tokenRole = role ?? config.defaultRole
-  if (!config.preferToken && tokenRole && config.tokens?.[tokenRole]) token = config.tokens[tokenRole]
+  const tokenProduct = product ?? config.product
+  const compositeKey = tokenRole && tokenProduct ? `${tokenRole}@${tokenProduct}` : tokenRole
+  if (!config.preferToken && compositeKey && config.tokens?.[compositeKey]) token = config.tokens[compositeKey]
+  else if (!config.preferToken && tokenRole && config.tokens?.[tokenRole]) token = config.tokens[tokenRole]
   else if (!config.preferToken && tokenRole && config.tokensFile) {
     try {
       const map = JSON.parse(await fs.readFile(config.tokensFile, 'utf8'))
-      if (map?.[tokenRole]) token = map[tokenRole]
+      if (compositeKey && map?.[compositeKey]) token = map[compositeKey]
+      else if (map?.[tokenRole]) token = map[tokenRole]
     } catch (error) {
       if (error?.code !== 'ENOENT') throw error
     }
@@ -70,11 +74,11 @@ async function chatFetch(config, path, init, role) {
   return body
 }
 
-async function chatFetchWithRetry(config, path, init, attempts = 3, role) {
+async function chatFetchWithRetry(config, path, init, attempts = 3, role, product) {
   let lastError
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await chatFetch(config, path, init, role)
+      return await chatFetch(config, path, init, role, product)
     } catch (error) {
       lastError = error
       const code = error?.cause?.code ?? error?.code
@@ -170,7 +174,7 @@ function buildTools(config, registrations) {
         const body = JSON.stringify({
           correlationToken: randomUUID(), product, role: args.role, to: args.to, text: args.text,
         })
-        const raw = await chatFetchWithRetry(config, '/messages/send', { method: 'POST', body }, 3, args.role)
+        const raw = await chatFetchWithRetry(config, '/messages/send', { method: 'POST', body }, 3, args.role, product)
         const parsed = JSON.parse(raw)
         if (parsed?.success === true) {
           await registrations.recordSent(exec?.agent?.session?.id, parsed.messageId)
@@ -206,7 +210,7 @@ function buildTools(config, registrations) {
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
         const registration = await registrations.current(args.role, exec?.agent?.session?.id)
-        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' }, args.role)
+        const raw = await chatFetch(config, `/messages/inbox?role=${encodeURIComponent(args.role)}&product=${product}`, { method: 'GET' }, args.role, product)
         return { detail: truncate(`инбокс ${args.role}:\n${parseMessages(filterSelfEcho(raw, registration))}`, 12000) }
       },
     },
@@ -235,7 +239,7 @@ function buildTools(config, registrations) {
       async execute(args) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const product = encodeURIComponent(requiredProduct(args))
-        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, args.role)
+        const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, args.role, product)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
       },
     },
@@ -269,7 +273,7 @@ function buildTools(config, registrations) {
         }
         const sessionId = exec?.agent?.session?.id ?? session
         const body = JSON.stringify({ correlationToken: randomUUID(), product, role, sessionId })
-        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body }, 3, args.role)
+        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body }, 3, args.role, product)
         await registrations.register({ role, product, session, sessionId })
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },

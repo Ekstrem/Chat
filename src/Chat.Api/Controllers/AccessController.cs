@@ -16,7 +16,7 @@ public sealed class AccessController : ControllerBase
     public AccessController(IMediator mediator) => _mediator = mediator;
 
     private ChatIdentity Identity => ChatIdentity.FromPrincipal(User,
-        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().Bypass)
+        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().AllowAnonymous(HttpContext))
         ?? new ChatIdentity(string.Empty, string.Empty, "anonymous");
     private string Actor => Identity.IsBypass ? "@LM@Chat" : $"{Identity.Role}@{Identity.Product}";
 

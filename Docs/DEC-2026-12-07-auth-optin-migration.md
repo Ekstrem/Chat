@@ -55,3 +55,15 @@
 - XDiary inbox с токеном @DO (claims product=Chat) → 403 identity.
 - Откат BypassAuth=true вернул 200 — подтверждает кейс рубильника.
 - agent-tokens.json: 20 ключей (Chat: 9 ролей+@service, XDiary: 9 ролей+@service).
+
+## Реализация @BE
+
+- `AuthMode=optional`: без `Authorization` — legacy bypass; с валидным JWT — строгие claims;
+  с битым JWT — 401. `required` сохраняет 401 без токена, `bypass` — полный legacy.
+- `POST /agents/register` и `/agents/deregister` открыты даже в `required`; остальные операции
+  остаются за middleware/claims.
+- Плагин выбирает Bearer по `${role}@${product}`, затем `${role}`, затем `config.token`; файл
+  читается при каждом вызове. Мост использует `@service@${product}` с тем же fallback.
+- T1–T5: PostgreSQL XDiary send/register/inbox, Chat-token mismatch 403, plugin pair/fallback;
+  optional legacy/strict/invalid. Domain Agent 15/15, API 46/46, Integration 85/85,
+  plugin 108/108.

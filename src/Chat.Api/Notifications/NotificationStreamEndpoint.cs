@@ -28,7 +28,7 @@ public static class NotificationStreamEndpoint
         }
 
         var authState = context.RequestServices.GetRequiredService<ChatAuthenticationState>();
-        var identity = ChatIdentity.FromPrincipal(context.User, authState.Bypass);
+        var identity = ChatIdentity.FromPrincipal(context.User, authState.AllowAnonymous(context));
         if (identity is null || !identity.CanUseProduct(product))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;

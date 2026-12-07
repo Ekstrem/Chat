@@ -21,7 +21,7 @@ public sealed class MessagesController : ControllerBase
 
     private ChatIdentity Identity => ChatIdentity.FromPrincipal(
         User,
-        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().Bypass)
+        HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().AllowAnonymous(HttpContext))
         ?? new ChatIdentity(string.Empty, string.Empty, "anonymous");
 
     private ActionResult? RequireSelf(string product, string role)

@@ -272,6 +272,32 @@ test('JWT tokensFile читается по role без секретов в git',
   }
 })
 
+test('JWT выбор по role@product и fallback на role (T4/T5)', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({
+    '@BE': 'legacy-be', '@BE@Chat': 'be-chat', '@BE@XDiary': 'be-xdiary', '@AR': 'legacy-ar',
+  }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const { fetchMock, calls } = fakeFetch([
+    ['/messages/send', () => ({ success: true, messageId: 'm-product-token' })],
+  ])
+  globalThis.fetch = fetchMock
+  try {
+    plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    await tools.chat_send.execute({ role: '@BE', to: '@AR', text: 'chat', product: 'Chat' })
+    await tools.chat_send.execute({ role: '@BE', to: '@AR', text: 'xdiary', product: 'XDiary' })
+    await tools.chat_send.execute({ role: '@AR', to: '@BE', text: 'fallback', product: 'XDiary' })
+    assert.equal(calls[0].headers.Authorization, 'Bearer be-chat')
+    assert.equal(calls[1].headers.Authorization, 'Bearer be-xdiary')
+    assert.equal(calls[2].headers.Authorization, 'Bearer legacy-ar')
+  } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()

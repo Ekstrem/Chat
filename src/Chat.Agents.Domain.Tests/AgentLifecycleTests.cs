@@ -42,7 +42,7 @@ public sealed class AgentLifecycleTests
     }
 
     [Fact]
-    public void RegisterSession_WhenSubjectDiffersFromRole_ShouldReject()
+    public void RegisterSession_WhenSubjectDiffersFromRole_ShouldAllowOpenRegistration()
     {
         var result = AgentFixture.EmptyAggregate().RegisterSession(
             AgentFixture.Command("RegisterSession", subject: "@AR"),
@@ -50,8 +50,8 @@ public sealed class AgentLifecycleTests
             AgentFixture.Role,
             "session-1");
 
-        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
-        Assert.Contains(result.Reason, reason => reason.Contains("SubjectName", StringComparison.Ordinal));
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal(AgentFixture.Role, AgentFixture.Model(result).Root.Role);
     }
 
     [Theory]
@@ -154,14 +154,15 @@ public sealed class AgentLifecycleTests
     }
 
     [Fact]
-    public void DeregisterSession_WhenSubjectDiffersFromRole_ShouldReject()
+    public void DeregisterSession_WhenSubjectDiffersFromRole_ShouldAllowOpenDeregistration()
     {
         var previous = AgentFixture.RegisteredModel();
 
         var result = AgentFixture.AggregateOf(previous).DeregisterSession(
             AgentFixture.Command("DeregisterSession", subject: "@AR", version: 11));
 
-        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal(AgentState.Unbound, AgentFixture.Model(result).State);
     }
 
     [Fact]

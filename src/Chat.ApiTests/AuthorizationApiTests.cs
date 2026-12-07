@@ -99,18 +99,33 @@ public sealed class AuthorizationApiTests
     }
 
     [Fact]
-    public async Task Agents_When_RegisterForeignOrCurrentSessionWithoutService_Should_Return403()
+    public async Task Agents_When_CurrentSessionWithoutService_Should_Return403()
     {
         await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
-        using var foreign = await client.PostAsJsonAsync("/agents/register", new
-        {
-            correlationToken = Guid.NewGuid(), product = "Chat", role = "@AR", sessionId = "foreign"
-        });
-        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         using var session = await client.GetAsync("/agents/current-session?product=Chat&role=%40AR");
         Assert.Equal(HttpStatusCode.Forbidden, session.StatusCode);
+    }
+
+    [Fact]
+    public async Task OptionalAuth_When_NoTokenOrValidToken_Should_KeepLegacyAndEnforceClaims()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false, authMode: "optional");
+        using var anonymous = factory.CreateClient();
+        using var legacy = await anonymous.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
+
+        using var wrongRole = factory.CreateClient();
+        wrongRole.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+        using var foreign = await wrongRole.GetAsync("/messages/inbox?role=%40AR&product=Chat");
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var own = await wrongRole.GetAsync("/messages/inbox?role=%40BE&product=Chat");
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+
+        wrongRole.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "broken-token");
+        using var invalid = await wrongRole.GetAsync("/messages/inbox?role=%40BE&product=Chat");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
     }
 
     private static object Request(string role, string text) => new

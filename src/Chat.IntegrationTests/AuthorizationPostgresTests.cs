@@ -45,6 +45,34 @@ public sealed class AuthorizationPostgresTests
         Assert.Equal(HttpStatusCode.OK, lmBridge.StatusCode);
     }
 
+    [Fact]
+    public async Task ProductScopedToken_When_XDiary_Should_PassOwnAndRejectChatToken()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync(jwtSigningKey: Key, bypassAuth: false);
+        using var xdiary = Client(factory, "XDiary", "@BE");
+        using var sent = await Send(xdiary, "XDiary", "@BE", "@AR@XDiary");
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+
+        using var chat = Client(factory, "Chat", "@BE");
+        using var impersonation = await Send(chat, "XDiary", "@BE", "@AR@XDiary");
+        Assert.Equal(HttpStatusCode.Forbidden, impersonation.StatusCode);
+
+        using var registered = await xdiary.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "XDiary", role = "@BE", sessionId = $"session-{Guid.NewGuid():N}"
+        });
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        using var inbox = await xdiary.GetAsync("/messages/inbox?role=%40BE&product=XDiary");
+        Assert.Equal(HttpStatusCode.OK, inbox.StatusCode);
+
+        using var anonymous = factory.CreateClient();
+        using var openRegistration = await anonymous.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "XDiary", role = "@NEW", sessionId = "session-new"
+        });
+        Assert.Equal(HttpStatusCode.OK, openRegistration.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> Send(HttpClient client, string product, string role, string to)
         => await client.PostAsJsonAsync("/messages/send", new
         {
