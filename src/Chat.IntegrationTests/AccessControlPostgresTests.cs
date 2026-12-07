@@ -129,6 +129,34 @@ public sealed class AccessControlPostgresTests
         Assert.Contains("истек", expired.Reason);
     }
 
+    [Fact]
+    public async Task GrantRead_WhenWriteExistsForSameTargetAndLmOnExistingAggregate_Should_SucceedOnHttp()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync(jwtSigningKey: Key, bypassAuth: false);
+        using var lm = Client(factory, "Chat", "@LM");
+        using var be = Client(factory, "Chat", "@BE");
+        await Grant(lm, "write/grant", "@BE", "XDiary");
+        await WaitRight(be, "@BE", "XDiary", write: true, present: true);
+
+        // Существующий агрегат с grant и пустым Managers: LM выдаёт read на ту же цель.
+        await Grant(lm, "read/grant", "@BE", "XDiary");
+        await WaitRight(be, "@BE", "XDiary", write: false, present: true);
+
+        var rights = await be.GetFromJsonAsync<RightsView>("/access/rights?product=Chat&role=%40BE");
+        Assert.Equal("XDiary", Assert.Single(rights!.WriteTargets).Target);
+        Assert.Equal("XDiary", Assert.Single(rights.ReadTargets).Target);
+        using var feed = await be.GetAsync("/messages/recent?product=XDiary");
+        Assert.Equal(HttpStatusCode.OK, feed.StatusCode);
+
+        // Не-LM на существующем агрегате → 403 (G1).
+        using var notLm = await be.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@AR", target = "XDiary",
+            expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, notLm.StatusCode);
+    }
+
     private static async Task Grant(HttpClient client, string operation, string role, string target, ThrottleRequest? throttle = null)
     {
         using var response = await client.PostAsJsonAsync($"/access/{operation}", new

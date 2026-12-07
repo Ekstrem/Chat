@@ -167,9 +167,20 @@ function buildTools(config, registrations) {
     if (!revoke && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
       throw new Error('expiresAt обязателен: Unix time milliseconds')
     }
+    const throttle = args.throttle && typeof args.throttle === 'object'
+      ? {
+          maxPerHour: Number(args.throttle.maxPerHour),
+          maxPerWindow: Number(args.throttle.maxPerWindow),
+          windowMs: Number(args.throttle.windowMs),
+          escalationRole: String(args.throttle.escalationRole ?? ''),
+        }
+      : undefined
+    if (throttle && !(throttle.maxPerHour > 0 && throttle.maxPerWindow > 0 && throttle.windowMs > 0 && throttle.escalationRole)) {
+      throw new Error('throttle: maxPerHour, maxPerWindow, windowMs > 0 и escalationRole обязательны')
+    }
     const body = JSON.stringify({
       correlationToken: randomUUID(), subjectProduct, subjectRole, target,
-      ...(revoke ? {} : { expiresAt }),
+      ...(revoke ? {} : { expiresAt, ...(throttle ? { throttle } : {}) }),
     })
     const raw = await chatFetchWithRetry(
       config, `/access/${kind}/${revoke ? 'revoke' : 'grant'}`, { method: 'POST', body }, 3, role, productName)
@@ -331,6 +342,17 @@ function buildTools(config, registrations) {
           subject: { type: 'string', description: 'Кому: @роль@product.' },
           target: { type: 'string', description: 'Цель: @роль@product или product.' },
           expiresAt: { type: 'number', description: 'Срок в Unix time milliseconds.' },
+          throttle: {
+            type: 'object',
+            description: 'Опциональные лимиты цели; задаёт только @LM.',
+            properties: {
+              maxPerHour: { type: 'number' },
+              maxPerWindow: { type: 'number' },
+              windowMs: { type: 'number' },
+              escalationRole: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
           product: { type: 'string', description: 'Продукт инициатора: Chat или XDiary.' },
           role: { type: 'string', description: 'Роль инициатора, обычно @LM.' },
         },

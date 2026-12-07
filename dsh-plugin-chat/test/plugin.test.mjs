@@ -372,6 +372,7 @@ test('chat_grant_access/chat_revoke_access вызывают Access API с LM rol
   const { fetchMock, calls } = fakeFetch([
     ['/access/read/grant', () => ({ success: true, reasons: [] })],
     ['/access/write/revoke', () => ({ success: true, reasons: [] })],
+    ['/access/write/grant', () => ({ success: true, reasons: [] })],
   ])
   globalThis.fetch = fetchMock
   try {
@@ -390,10 +391,20 @@ test('chat_grant_access/chat_revoke_access вызывают Access API с LM rol
     assert.equal(calls[0].body.expiresAt, expiresAt)
     assert.equal(calls[1].headers.Authorization, 'Bearer lm-chat-jwt')
     assert.equal('expiresAt' in calls[1].body, false)
+    await tools.chat_grant_access.execute({
+      kind: 'write', subject: '@AR@Chat', target: 'XDiary', expiresAt, product: 'Chat', role: '@LM',
+      throttle: { maxPerHour: 10, maxPerWindow: 5, windowMs: 60000, escalationRole: '@LM' },
+    })
+    assert.equal(calls[2].body.throttle.escalationRole, '@LM')
+    assert.equal('throttle' in calls[0].body, false)
+    await assert.rejects(() => tools.chat_grant_access.execute({
+      kind: 'write', subject: '@AR@Chat', target: 'XDiary', expiresAt, product: 'Chat', role: '@LM',
+      throttle: { maxPerHour: 10, maxPerWindow: 5, windowMs: 60000 },
+    }), /throttle/)
     await assert.rejects(() => tools.chat_grant_access.execute({
       kind: 'read', subject: '@AR@Chat', target: 'XDiary', expiresAt: 0, product: 'Chat', role: '@LM',
     }), /expiresAt/)
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, 3)
   } finally {
     await cleanup(plugin, registrationFile)
   }

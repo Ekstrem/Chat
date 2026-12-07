@@ -27,6 +27,41 @@ public sealed class ManagerTests
     }
 
     [Fact]
+    public void GrantRead_WhenWriteExistsForSameTarget_ShouldIssueReadIndependently()
+    {
+        var write = AgentAccessFixture.GrantedWrite();
+
+        var read = AgentAccessFixture.Next(write).GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget,
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, read.Result);
+        var model = AgentAccessFixture.Model(read);
+        Assert.Equal(AgentAccessFixture.WriteTarget, Assert.Single(model.WriteAccess.Targets).Target);
+        Assert.Equal(AgentAccessFixture.WriteTarget, Assert.Single(model.ReadAccess.Targets).Target);
+    }
+
+    [Fact]
+    public void GrantWrite_WhenLmOnExistingAggregateWithEmptyManagers_ShouldSucceed()
+    {
+        var existing = AgentAccessFixture.GrantedWrite(actor: "@EX@Chat");
+
+        var result = AgentAccessFixture.Next(existing).GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        // Базовые менеджеры (владелец, LM) неубираемы; дополнительных нет.
+        Assert.DoesNotContain(AgentAccessFixture.Model(existing).Managers, manager => manager.ManagerRole == "@PO");
+    }
+
+    [Fact]
     public void SetManagers_WhenActorNotOwner_ShouldReject()
     {
         var granted = AgentAccessFixture.GrantedWrite();
