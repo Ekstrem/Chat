@@ -409,6 +409,84 @@ test('chat_grant_access/chat_revoke_access вызывают Access API с LM rol
   }
 })
 
+test('неактивный тред: мост стартует без активации контекста агента (рестарт DSH, закрытый тред)', async () => {
+  // P0 07.12, причина по AR 8e2808c1: push.start() жил внутри agent.ctx.effect, а эффект
+  // исполняется только при АКТИВАЦИИ сессии. После рестарта DSH мост поднимался лишь у
+  // открытого в GUI треда, остальные молчали без ошибки. Здесь effect НЕ исполняется вовсе.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-inactive-'))
+  const plugin = await loadPlugin()
+  const agents = new Map([['session-closed', {
+    session: { id: 'session-closed' },
+    followup: () => {},
+    // Контекст НЕ активирован: зарегистрированный эффект не исполняется (как у закрытого треда).
+    ctx: { effect: () => { /* never runs the setup */ return () => {} } },
+  }]])
+  const ctx = fakeContext({ agents })
+  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const unregister = plugin.apply(ctx, {
+    sessionId: undefined, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    push: { enabled: true, stateDirectory: directory, pollMs: 20, role: '@DO', product: 'Chat', batchWindowMs: 0 },
+  })
+  try {
+    for (let i = 0; i < 150; i += 1) {
+      const polled = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+      if (polled.length >= 1) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const heartbeats = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+    assert.equal(heartbeats.length, 1, 'мост неактивного треда обязан опрашивать ленту')
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent')))
+  } finally {
+    unregister?.()
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('рестарт DSH: в списке много агентов — мосты поднимаются у ВСЕХ, а не у первого', async () => {
+  // P0 07.12: ранняя версия reconcile выходила после первого моста (bridges.size > 0)
+  // и оставляла остальные 15 сессий без доставки. diag показал agents=16 на attempt=0.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-restart-many-'))
+  const plugin = await loadPlugin()
+  const sessions = ['session-a', 'session-b', 'session-c', 'session-d']
+  const agents = new Map(sessions.map((id) => [id, {
+    session: { id }, followup: () => {}, ctx: { effect: (setup) => { const off = setup(); return () => off?.() } },
+  }]))
+  const ctx = fakeContext({ agents })
+  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const unregister = plugin.apply(ctx, {
+    sessionId: undefined, role: '@DO', product: 'Chat', batchWindowMs: 0,
+    // createPush берёт stateDirectory из config.push — иначе heartbeat уйдёт в реальный ~/.dsh/chat-loop.
+    push: { enabled: true, stateDirectory: directory, pollMs: 20, role: '@DO', product: 'Chat', batchWindowMs: 0 },
+  })
+  try {
+    for (let i = 0; i < 150; i += 1) {
+      const polled = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+      if (polled.length >= sessions.length) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const heartbeats = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+    assert.equal(heartbeats.length, sessions.length, 'каждая сессия должна получить свой мост')
+    assert.ok(calls.length >= sessions.length)
+  } finally {
+    unregister?.()
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('рестарт DSH: агенты появляются после apply — мосты поднимаются, а не теряются', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-restart-'))
   const plugin = await loadPlugin()
@@ -854,7 +932,9 @@ test('apply: push стартует в эффекте и останавливае
   }
 })
 
-test('apply: живой agent получает per-session мост через agent.ctx.effect', async () => {
+test('apply: живой agent получает мост немедленно; сессии появляются позже — доставка на следующем poll', async () => {
+  // Порядок прод-старта: мост стартует сразу (не в эффекте контекста), а sessionPersistence
+  // поднимается позже. Первый poll — пустой (2bdd04f), доставка уходит на следующем.
   const stateFile = await tmpState()
   const plugin = await loadPlugin()
   const followups = []
@@ -862,10 +942,7 @@ test('apply: живой agent получает per-session мост через a
   const ctx = fakeContext({ agents })
   const agent = {
     session: { id: 'session-do' },
-    ctx: { effect: (setup) => {
-      ctx.effects.push(setup)
-      provideSessions(ctx)
-    } },
+    ctx: { effect: (setup) => { ctx.effects.push(setup) } },
     followup: (message) => followups.push(message),
   }
   agents.set('session-do', agent)
@@ -878,13 +955,18 @@ test('apply: живой agent получает per-session мост через a
 
   try {
     plugin.apply(ctx, { push: {
-      stateDirectory: path.dirname(stateFile), role: '@DO', product: 'Chat', pollMs: 60000, batchWindowMs: 0,
+      stateDirectory: path.dirname(stateFile), role: '@DO', product: 'Chat', pollMs: 15, batchWindowMs: 0,
     } })
-    await ctx.runEffects()
+    // Persistence появляется ПОЗЖЕ старта моста — как на холодном старте DSH.
+    await new Promise((r) => setTimeout(r, 40))
+    provideSessions(ctx)
+    for (let i = 0; i < 100 && followups.length === 0; i += 1) await new Promise((r) => setTimeout(r, 15))
     assert.equal(followups.length, 1)
     const state = JSON.parse(await fs.readFile(path.join(path.dirname(stateFile), 'session-do.json'), 'utf8'))
     assert.equal(state.role, '@DO')
     assert.equal(state.product, 'Chat')
+    await ctx.runEffects()
+    assert.ok(ctx.disposeEffect instanceof Function, 'effect обязан вернуть cleanup')
     ctx.disposeEffect()
   } finally {
     await cleanup(plugin, stateFile)

@@ -456,14 +456,15 @@ export function apply(ctx, config) {
       return
     }
     if (!push) return
+    // Мост стартует НЕМЕДЛЕННО, не в эффекте контекста агента: эффект agent.ctx исполняется
+    // только при АКТИВАЦИИ сессии (факт 07.12: после рестарта DSH «лента:» появилась лишь у
+    // открытого в GUI треда, остальные 15 сессий молчали до их активации). Мост опрашивает
+    // ленту по своему таймеру и не должен зависеть от того, открыт ли тред.
+    await push.start()
     bridges.set(sessionId, push)
     const owner = agent.ctx ?? ctx
+    // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке контекста агента.
     owner.effect(async () => {
-      push.logger.info(
-        `[chat-push] лента: ${transport.baseUrl}; сессия ${sessionId}` +
-          `${push.options.dryRun ? ' (dry-run)' : ''}`,
-      )
-      await push.start()
       return () => {
         push.stop()
         bridges.delete(sessionId)
@@ -474,17 +475,18 @@ export function apply(ctx, config) {
     ? ctx.on('agent/created', (agent) => { void startForAgent(agent) })
     : undefined
 
-  // После рестарта DSH агент/created для ВОССТАНОВЛЕННЫХ сессий не приходит (факт 07.12:
-  // после рестарта 17:31:42Z в логе нет ни одной строки «лента:»). Агенты появляются в
-  // ctx.agents.list() позже apply, поэтому добираем их опросом списка. Таймер unref:
-  // цикл не держит процесс; останавливаемся, когда подняли хоть один мост.
+  // После рестарта DSH агент/created для восстановленных сессий не приходит, а список
+  // ctx.agents.list() заполняется позже apply (факт 07.12: на холодном старте apply поднял
+  // 2 моста из 16). Добираем агентов опросом списка. bridges.set теперь идёт ПОСЛЕ
+  // реального push.start(), поэтому bridges >= agents означает «все мосты запущены».
+  // Таймер unref: цикл не держит процесс.
   let stopped = false
   let reconcileTimer
   const reconcile = async () => {
     for (let attempt = 0; attempt < 600 && !stopped; attempt += 1) {
       const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
       for (const agent of liveAgents) await startForAgent(agent)
-      if (bridges.size > 0) return
+      if (liveAgents.length > 0 && bridges.size >= liveAgents.length) return
       await new Promise((resolve) => {
         reconcileTimer = setTimeout(resolve, 1000)
         reconcileTimer?.unref?.()
