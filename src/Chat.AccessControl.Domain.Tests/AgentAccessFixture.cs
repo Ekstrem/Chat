@@ -39,6 +39,29 @@ internal static class AgentAccessFixture
             WriteTarget,
             expiresAt);
 
+    /// <summary>Прод-профиль @DO@Chat до AC3 (ES, DO 9d9756b0): write-цель без срока
+    /// (expiresAt=0), ReadAccess пуст, базовые менеджеры. Так агрегат рехидрируется из ES.</summary>
+    public static IAgentAccessAggregate LegacyAggregateWithWriteTargetWithoutExpiry()
+    {
+        var granted = Model(GrantedWrite());
+        return Aggregate.CreateInstance(new AnemicModel
+        {
+            Id = granted.Id,
+            Version = granted.Version,
+            CommandName = granted.CommandName,
+            SubjectName = granted.SubjectName,
+            CorrelationToken = granted.CorrelationToken,
+            Root = granted.Root,
+            WriteAccess = Implementation.WriteAccess.CreateInstance(new[]
+            {
+                AccessTarget.CreateInstance(WriteTarget, granted.Version, 0, null, null)
+            }),
+            ReadAccess = Implementation.ReadAccess.Empty(),
+            Delegations = granted.Delegations,
+            Managers = granted.Managers
+        });
+    }
+
     public static AggregateResult<IAccessControl, IAgentAccessAnemicModel> Delegated(
         string actor = Delegator,
         long version = 1_000,

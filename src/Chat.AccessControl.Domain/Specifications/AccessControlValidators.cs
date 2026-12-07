@@ -66,7 +66,12 @@ internal sealed class OwnerAuthorizationValidator : IBusinessOperationValidator<
         => anemicModel is IAgentAccessAnemicModel model && AgentAccessIdentity.IsOwner(model.SubjectName);
 }
 
-/// <summary>AC3: у каждого права обязателен конечный срок, строго позже выдачи.</summary>
+/// <summary>
+/// AC3: у каждого права, ВЫДАННОГО командой, обязателен конечный срок позже выдачи.
+/// Legacy-записи без срока (expiresAt == 0), унаследованные от агрегата до контракта,
+/// новую команду не блокируют: по AC6 они не активны и заменяются при перевыдаче.
+/// Новая запись без срока остаётся запрещённой — сравнение идёт с состоянием агрегата.
+/// </summary>
 internal sealed class AccessGrantExpiryValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessGrantExpiryValidator);
@@ -74,18 +79,27 @@ internal sealed class AccessGrantExpiryValidator : IBusinessOperationValidator<I
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
-        => ValidTargets(obj.Model.WriteAccess.Targets) && ValidTargets(obj.Model.ReadAccess.Targets);
+        => ValidTargets(obj.Model.WriteAccess.Targets, obj.Aggregate.WriteAccess.Targets)
+           && ValidTargets(obj.Model.ReadAccess.Targets, obj.Aggregate.ReadAccess.Targets);
 
     public bool ValidateModel(IAnemicModel<IAccessControl> anemicModel)
         => anemicModel is IAgentAccessAnemicModel model
-           && ValidTargets(model.WriteAccess.Targets)
-           && ValidTargets(model.ReadAccess.Targets);
+           && ValidTargets(model.WriteAccess.Targets, Array.Empty<IAccessTarget>())
+           && ValidTargets(model.ReadAccess.Targets, Array.Empty<IAccessTarget>());
 
-    private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets)
-        => targets.All(target => target.ExpiresAt > target.GrantedAt);
+    private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets, IReadOnlyList<IAccessTarget> inherited)
+        => targets.All(target => target.ExpiresAt > target.GrantedAt
+                                 || (target.ExpiresAt == 0 && IsLegacy(target, inherited)));
+
+    private static bool IsLegacy(IAccessTarget target, IReadOnlyList<IAccessTarget> inherited)
+        => inherited.Any(existing => ReferenceEquals(existing, target));
 }
 
-/// <summary>AC5: цели уникальны по строке target; VO и throttle валидны.</summary>
+/// <summary>
+/// AC5: цели уникальны по строке target внутри коллекции; VO и throttle валидны.
+/// Legacy-запись без срока (унаследована от агрегата до контракта) форму цели не ломает:
+/// она не активна по AC6 и заменяется при перевыдаче. Новая невалидная запись запрещена.
+/// </summary>
 internal sealed class AccessTargetsValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessTargetsValidator);
@@ -93,16 +107,20 @@ internal sealed class AccessTargetsValidator : IBusinessOperationValidator<IAcce
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
-        => ValidTargets(obj.Model.WriteAccess.Targets) && ValidTargets(obj.Model.ReadAccess.Targets);
+        => ValidTargets(obj.Model.WriteAccess.Targets, obj.Aggregate.WriteAccess.Targets)
+           && ValidTargets(obj.Model.ReadAccess.Targets, obj.Aggregate.ReadAccess.Targets);
 
     public bool ValidateModel(IAnemicModel<IAccessControl> anemicModel)
         => anemicModel is IAgentAccessAnemicModel model
-           && ValidTargets(model.WriteAccess.Targets)
-           && ValidTargets(model.ReadAccess.Targets);
+           && ValidTargets(model.WriteAccess.Targets, Array.Empty<IAccessTarget>())
+           && ValidTargets(model.ReadAccess.Targets, Array.Empty<IAccessTarget>());
 
-    private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets)
-        => targets.All(AccessTarget.IsValid)
+    private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets, IReadOnlyList<IAccessTarget> inherited)
+        => targets.All(target => AccessTarget.IsValid(target) || IsLegacyWithoutExpiry(target, inherited))
            && targets.GroupBy(target => target.Target, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1);
+
+    private static bool IsLegacyWithoutExpiry(IAccessTarget target, IReadOnlyList<IAccessTarget> inherited)
+        => target.ExpiresAt == 0 && inherited.Any(existing => ReferenceEquals(existing, target));
 }
 
 internal sealed class ThrottleGrantValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>

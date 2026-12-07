@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Text;
 using Chat.Application.Access;
 using Chat.InternalContracts.Access;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
@@ -155,6 +156,86 @@ public sealed class AccessControlPostgresTests
             expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000
         });
         Assert.Equal(HttpStatusCode.Forbidden, notLm.StatusCode);
+    }
+
+    [Fact]
+    public async Task GrantRead_WhenWriteWasIssuedWithoutExpiryBeforeAc3_Should_SucceedAfterRehydrate()
+    {
+        // Прод-профиль @DO@Chat (DO 9d9756b0): write записан до контракта срока, ReadAccess пуст.
+        await using var factory = await PostgresApiFactory.CreateAsync(jwtSigningKey: Key, bypassAuth: false);
+        using var lm = Client(factory, "Chat", "@LM");
+        using var be = Client(factory, "Chat", "@BE");
+        await SeedLegacyWriteWithoutExpiry(factory, "Chat", "@BE", "XDiary");
+
+        using var granted = await lm.PostAsJsonAsync("/access/read/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary",
+            expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000
+        });
+        Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+
+        await WaitRight(be, "@BE", "XDiary", write: false, present: true);
+        using var feed = await be.GetAsync("/messages/recent?product=XDiary");
+        Assert.Equal(HttpStatusCode.OK, feed.StatusCode);
+
+        // Перевыдача legacy write со сроком заменяет запись, копий нет.
+        using var reissued = await lm.PostAsJsonAsync("/access/write/grant", new
+        {
+            correlationToken = Guid.NewGuid(), subjectProduct = "Chat", subjectRole = "@BE", target = "XDiary",
+            expiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 3600000
+        });
+        Assert.Equal(HttpStatusCode.OK, reissued.StatusCode);
+        await WaitRight(be, "@BE", "XDiary", write: true, present: true);
+        var rights = await be.GetFromJsonAsync<RightsView>("/access/rights?product=Chat&role=%40BE");
+        Assert.Equal("XDiary", Assert.Single(rights!.WriteTargets).Target);
+    }
+
+    private static async Task SeedLegacyWriteWithoutExpiry(
+        PostgresApiFactory factory, string product, string role, string target)
+    {
+        // Событие до контракта AC3: реальный агрегат + официальный сериализатор,
+        // из JSON удалено только expiresAt — точный формат прод-события @DO@Chat.
+        using var scope = factory.Services.CreateScope();
+        var eventStore = scope.ServiceProvider.GetRequiredService<
+            DigiTFactory.Libraries.CommandRepository.Postgres.Repositories.IEventStoreRepository<
+                Chat.AccessControl.Domain.IAccessControl,
+                Chat.AccessControl.Domain.Abstraction.IAgentAccessAnemicModel>>();
+        var serializer = scope.ServiceProvider.GetRequiredService<Chat.Storage.Access.AccessValueObjectSerializer>();
+        var version = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var aggregateId = Chat.InternalContracts.DeterministicId.For("agent_access", product, role);
+        var granted = Chat.AccessControl.Domain.Implementation.Aggregate.CreateInstance(
+                Chat.AccessControl.Domain.Implementation.DefaultAnemicModel.Create(aggregateId))
+            .GrantWriteAccess(
+                DigiTFactory.Libraries.SeedWorks.Events.CommandToAggregate.Commit(
+                    Guid.NewGuid(), "GrantWriteAccess", "@LM@Chat", version),
+                product,
+                role,
+                target,
+                version + 3_600_000);
+        var entry = Chat.Storage.Access.AccessDomainEventEntryFactory.Create(granted, serializer);
+        // Формат JsonEnvelope: [{"key":"WriteAccess","type":..,"payload":{"targets":[..]}},..]
+        var json = System.Text.Json.Nodes.JsonNode.Parse(entry.ChangedValueObjectsJson)!.AsArray();
+        var writeAccess = json.Single(item =>
+            string.Equals(item!["key"]?.GetValue<string>(), "WriteAccess", StringComparison.Ordinal));
+        foreach (var legacyTarget in writeAccess!["payload"]!["targets"]!.AsArray())
+        {
+            legacyTarget!.AsObject().Remove("expiresAt");
+        }
+        entry.ChangedValueObjectsJson = json.ToJsonString();
+        await eventStore.SaveEventAsync(entry, CancellationToken.None);
+
+        // На проде MV-строка существует (без срока): сеем и её, как до миграции GrantExpiry.
+        using var readScope = factory.Services.CreateScope();
+        var readDb = readScope.ServiceProvider.GetRequiredService<Chat.Storage.ReadDbContext>();
+        readDb.AgentAccess.Add(new AgentAccessReadModel
+        {
+            Id = aggregateId,
+            Product = product,
+            Role = role,
+            WriteTargets = { new AccessTargetReadModel { Target = target, GrantedAt = version, ExpiresAt = 0 } },
+            Version = version
+        });
+        await readDb.SaveChangesAsync(CancellationToken.None);
     }
 
     private static async Task Grant(HttpClient client, string operation, string role, string target, ThrottleRequest? throttle = null)

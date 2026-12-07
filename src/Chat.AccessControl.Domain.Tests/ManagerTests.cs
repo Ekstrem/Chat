@@ -62,6 +62,61 @@ public sealed class ManagerTests
     }
 
     [Fact]
+    public void GrantRead_WhenOtherCollectionHoldsLegacyTargetWithoutExpiry_ShouldSucceed()
+    {
+        // Профиль @DO@Chat на проде (ES, DO 9d9756b0): write выдан до контракта AC3,
+        // expiresAt отсутствует (0), ReadAccess пуст.Любой новый grant на такой агрегат
+        // не должен падать по AC3 из-за чужой legacy-записи в другой коллекции.
+        var legacy = AgentAccessFixture.LegacyAggregateWithWriteTargetWithoutExpiry();
+        var result = legacy.GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal("@AR@XDiary", Assert.Single(AgentAccessFixture.Model(result).ReadAccess.Targets).Target);
+    }
+
+    [Fact]
+    public void Grant_WhenNewTargetHasNoExpiryOnLegacyAggregate_ShouldStillReject()
+    {
+        // Ослабление AC3 для legacy не должно открывать выдачу без срока.
+        var legacy = AgentAccessFixture.LegacyAggregateWithWriteTargetWithoutExpiry();
+
+        var noExpiry = legacy.GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            0);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, noExpiry.Result);
+        Assert.Contains(noExpiry.Reason, reason => reason.Contains("AC3", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReGrant_WhenLegacyTargetReissuedWithExpiry_ShouldReplaceSingleRecord()
+    {
+        // Канон LM 4f753e74: найдена неактивная запись той же цели → замена, копий нет.
+        var legacy = AgentAccessFixture.LegacyAggregateWithWriteTargetWithoutExpiry();
+
+        var reissued = legacy.GrantWriteAccess(
+            AgentAccessFixture.Command("GrantWriteAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            AgentAccessFixture.WriteTarget,
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, reissued.Result);
+        var target = Assert.Single(AgentAccessFixture.Model(reissued).WriteAccess.Targets);
+        Assert.Equal(2_000, target.GrantedAt);
+        Assert.Equal(5_000, target.ExpiresAt);
+        Assert.Null(target.RevokedAt);
+    }
+
+    [Fact]
     public void SetManagers_WhenActorNotOwner_ShouldReject()
     {
         var granted = AgentAccessFixture.GrantedWrite();
