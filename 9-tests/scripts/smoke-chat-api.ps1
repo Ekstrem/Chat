@@ -446,6 +446,7 @@ if ($Selftest) {
 }
 
 Write-Host ('Smoke Chat MS | base=' + $BaseUrl + ' | product=' + $Product + ' | role=' + $Role + ' | to=' + $To + ' | marker=' + $Marker)
+Write-Host 'Пункт гейта G-5: изменения dsh-plugin-chat -> обязателен live-прогон доставки (plugin-delivery-gate.md, b8f63631)'
 Write-Host '----------------------------------------------------------------'
 
 Test-Health
