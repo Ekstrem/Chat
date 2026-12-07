@@ -26,6 +26,7 @@ param(
     [string]$Product = 'Chat',
     [string]$Role = '@TE',
     [string]$To = '@TE',                      # норма AGENTS.md п.4: доставка на себя; чужой инbox не читается
+    [string]$Token = '',                      # JWT (agent, product=Chat) — обязателен при AuthMode=optional/required
     [string]$Marker = '',                     # авто: TE-SMOKE-<8 hex>
     [switch]$Selftest,                        # только самопроверка детекторов
     [switch]$NoReplyTo,                       # не создавать сообщение с replyTo (D3)
@@ -45,13 +46,15 @@ if ([string]::IsNullOrWhiteSpace($Marker)) {
 # ---------------------------------------------------------------------------
 function Invoke-Api {
     param([string]$Method, [string]$Path, $Body = $null)
+    $headers = @{}
+    if (-not [string]::IsNullOrWhiteSpace($Token)) { $headers['Authorization'] = 'Bearer ' + $Token }
     try {
         if ($Method -eq 'POST') {
             $json = $Body | ConvertTo-Json -Compress -Depth 6
-            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -Method POST -Body $json `
+            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -Method POST -Headers $headers -Body $json `
                 -ContentType 'application/json; charset=utf-8' -TimeoutSec 10 -UseBasicParsing
         } else {
-            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -TimeoutSec 10 -UseBasicParsing
+            $r = Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers $headers -TimeoutSec 10 -UseBasicParsing
         }
         return [pscustomobject]@{ Code = [int]$r.StatusCode; Body = $r.Content; CorrId = $r.Headers['X-Correlation-Id']; Error = $null }
     } catch {
@@ -121,6 +124,12 @@ function Test-Validation400 {
 function Test-FourXX {
     param($Resp) # любой 4xx (для read/attachments по несуществующему id)
     return ($Resp.Code -ge 400 -and $Resp.Code -lt 500)
+}
+
+function Test-TargetReject {
+    param($Resp) # адресат-формат (auth-пакет 2c68d93): 403 + reasons[target: ...]
+    if ($Resp.Code -ne 403) { return $false }
+    return ($Resp.Body -match 'target:')
 }
 
 function Test-No5xx {
@@ -209,6 +218,14 @@ function Invoke-Selftest {
     if (Test-NewestNAsc $limInverted $all4 3) { $selftestOk = $false; Add-Result 'H9' 'selftest: инверсия recent (первые N) не распознана' $false 'limit вернул старейшие N, проверка сочла корректной' 'selftest' }
     else { Add-Result 'H9' 'selftest: инверсия recent (первые N) распознана' $true '' 'selftest' }
 
+    # H10/H11: детектор невалидного адресата (V2) — 403+reasons[target:] обязан пройти,
+    #     200/400 — провалиться (иначе «зелёный на любом ответе»).
+    $fake403t = [pscustomobject]@{ Code = 403; Body = '{"reasons":["target: ожидается @роль@product или product, без пробелов"]}'; CorrId = ''; Error = $null }
+    if (-not (Test-TargetReject $fake403t)) { $selftestOk = $false; Add-Result 'H10' 'selftest: 403 reasons[target:] не распознан' $false 'валидный 403-ответ не принят' 'selftest' }
+    else { Add-Result 'H10' 'selftest: 403 reasons[target:] распознан' $true '' 'selftest' }
+    if (Test-TargetReject $fake200) { $selftestOk = $false; Add-Result 'H11' 'selftest: 200 не распознан как target-ошибка' $false '200 принят за отклонение адресата' 'selftest' }
+    else { Add-Result 'H11' 'selftest: 200 не считается target-ошибкой' $true '' 'selftest' }
+
     return $selftestOk
 }
 
@@ -286,7 +303,7 @@ function Test-NegativeSend {
     Add-Result 'V1' 'validation: пустой text -> 400 + reasons[text:]' (Test-Validation400 $r1 'text') ('code=' + $r1.Code + ' body=' + $r1.Body)
 
     $r2 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = 'DO'; text = 'текст' }
-    Add-Result 'V2' 'validation: невалидный to ("DO") -> 400 + reasons[to:]' (Test-Validation400 $r2 'to') ('code=' + $r2.Code + ' body=' + $r2.Body)
+    Add-Result 'V2' 'validation: невалидный адресат ("DO") -> 403 + reasons[target:]' (Test-TargetReject $r2) ('code=' + $r2.Code + ' body=' + $r2.Body)
 
     $r3 = Invoke-Api 'POST' '/messages/send' @{ correlationToken = [guid]::NewGuid().ToString(); product = $Product; role = $Role; to = $To; text = ([string]::new('a', 32769)) }
     Add-Result 'V3' 'validation: text > 32 КБ -> 400' (Test-Validation400 $r3 'text') ('code=' + $r3.Code + ' body=' + $r3.Body)
