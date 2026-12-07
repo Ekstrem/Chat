@@ -315,15 +315,14 @@ test('chat_recent берёт role текущей регистрации и не 
   globalThis.fetch = fetchMock
   try {
     plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
-    // exec появляется только к моменту tool execute, не при plugin apply.
-    globalThis.exec = { agent: { session: { id: 'session-current' } } }
+    // exec — второй параметр execute, как в chat_send/chat_inbox (не глобал).
+    const exec = { agent: { session: { id: 'session-current' } } }
     const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
-    await tools.chat_recent.execute({ product: 'Chat' })
+    await tools.chat_recent.execute({ product: 'Chat' }, exec)
     assert.equal(calls[0].headers.Authorization, 'Bearer be-chat')
-    await tools.chat_recent.execute({ product: 'Chat', role: '@AR' })
+    await tools.chat_recent.execute({ product: 'Chat', role: '@AR' }, exec)
     assert.equal('Authorization' in calls[1].headers, false)
   } finally {
-    globalThis.exec = previousExec
     if (previousSession === undefined) delete process.env.DSH_SESSION_ID
     else process.env.DSH_SESSION_ID = previousSession
     await cleanup(plugin, registrationFile)
@@ -406,6 +405,72 @@ test('chat_grant_access/chat_revoke_access вызывают Access API с LM rol
     }), /expiresAt/)
     assert.equal(calls.length, 3)
   } finally {
+    await cleanup(plugin, registrationFile)
+  }
+})
+
+test('рестарт DSH: агенты появляются после apply — мосты поднимаются, а не теряются', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-restart-'))
+  const plugin = await loadPlugin()
+  // На момент apply (сразу после рестарта DSH) список агентов пуст.
+  const agents = new Map()
+  const ctx = fakeContext({ agents })
+  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const unregister = plugin.apply(ctx, {
+    sessionId: undefined, stateDirectory: directory, role: '@DO', product: 'Chat', batchWindowMs: 0, pollMs: 20,
+  })
+  try {
+    assert.equal(calls.length, 0, 'на старте без агентов мост не должен ничего опрашивать')
+    // DSH восстанавливает сессии позже — агент появляется уже после apply.
+    agents.set('session-do', { session: { id: 'session-do' }, followup: () => {}, ctx: { effect: (setup) => { const off = setup(); return () => off?.() } } })
+    for (let i = 0; i < 100 && !calls.some((c) => c.url.includes('/messages/recent')); i += 1) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent')), 'мост должен подняться после появления агента')
+  } finally {
+    unregister?.()
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('таймер-пробуждение: chat_recent находит роль по exec.agent.session.id из персистентного файла', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@LM@Chat': 'lm-chat' }))
+  // Роль зарегистрирована ранее (пережила рестарт): на диске, не в Map нового plugin-контекста.
+  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
+    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', updatedAt: 1 },
+    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', updatedAt: 2 },
+  ] }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
+  globalThis.fetch = fetchMock
+  try {
+    // Новый plugin-контекст (пробуждение по расписанию): Map processRoles пуст.
+    plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    const woken = { agent: { session: { id: 'session-lm' } } }
+    await tools.chat_recent.execute({ product: 'Chat' }, woken)
+    assert.equal(calls[0].headers.Authorization, 'Bearer lm-chat')
+    // Другая сессия того же product — своя роль, не первая попавшаяся.
+    await tools.chat_recent.execute({ product: 'Chat' }, { agent: { session: { id: 'session-be' } } })
+    assert.equal('Authorization' in calls[1].headers, false)
+    // Без sessionId роль не угадывается по product.
+    await assert.rejects(() => tools.chat_recent.execute({ product: 'Chat' }, {}), /укажите role/)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
     await cleanup(plugin, registrationFile)
   }
 })

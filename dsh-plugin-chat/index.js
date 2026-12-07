@@ -149,16 +149,18 @@ function filterSelfEcho(raw, registration) {
 
 function buildTools(config, registrations) {
   const processRoles = new Map()
-  const resolveRole = async (args, productName) => {
+  // exec — второй параметр tool execute (как в chat_send/chat_inbox): несёт sessionId сессии,
+  // переживает таймер-пробуждение и рестарт, т.к. lookup идёт в персистентном registrationFile.
+  const resolveRole = async (args, productName, exec) => {
     if (args.role) return args.role
-    const sessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
+    const sessionId = exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
     return (sessionId ? await registrations.roleForSession(sessionId, productName) : undefined) ?? processRoles.get(productName)
   }
-  const accessCommand = async (args, revoke) => {
+  const accessCommand = async (args, revoke, exec) => {
     const kind = String(args.kind ?? '').toLowerCase()
     if (kind !== 'read' && kind !== 'write') throw new Error('kind обязан быть read или write')
     const productName = requiredProduct(args)
-    const role = await resolveRole(args, productName)
+    const role = await resolveRole(args, productName, exec)
     if (!role) throw new Error('укажите role или выполните chat_register для текущей сессии')
     const { subject, subjectRole, subjectProduct } = parseAccessSubject(args.subject)
     const target = String(args.target ?? '').trim()
@@ -286,11 +288,11 @@ function buildTools(config, registrations) {
         },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      async execute(args) {
+      async execute(args, exec) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
-        const role = await resolveRole(args, productName)
+        const role = await resolveRole(args, productName, exec)
         if (!role) throw new Error('chat_recent: укажите role или выполните chat_register для текущей сессии')
         const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, role, productName)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
@@ -363,7 +365,7 @@ function buildTools(config, registrations) {
         schema: { type: 'object', additionalProperties: false, properties: { detail: { type: 'string' } } },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      execute: (args) => accessCommand(args, false),
+      execute: (args, exec) => accessCommand(args, false, exec),
     },
     {
       name: 'chat_revoke_access',
@@ -384,7 +386,7 @@ function buildTools(config, registrations) {
         schema: { type: 'object', additionalProperties: false, properties: { detail: { type: 'string' } } },
         render: (_args, value) => [{ type: 'text', text: value.detail }],
       },
-      execute: (args) => accessCommand(args, true),
+      execute: (args, exec) => accessCommand(args, true, exec),
     },
     {
       name: 'chat_roles',
@@ -472,10 +474,29 @@ export function apply(ctx, config) {
     ? ctx.on('agent/created', (agent) => { void startForAgent(agent) })
     : undefined
 
+  // После рестарта DSH агент/created для ВОССТАНОВЛЕННЫХ сессий не приходит (факт 07.12:
+  // после рестарта 17:31:42Z в логе нет ни одной строки «лента:»). Агенты появляются в
+  // ctx.agents.list() позже apply, поэтому добираем их опросом списка. Таймер unref:
+  // цикл не держит процесс; останавливаемся, когда подняли хоть один мост.
+  let stopped = false
+  let reconcileTimer
+  const reconcile = async () => {
+    for (let attempt = 0; attempt < 600 && !stopped; attempt += 1) {
+      const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+      for (const agent of liveAgents) await startForAgent(agent)
+      if (bridges.size > 0) return
+      await new Promise((resolve) => {
+        reconcileTimer = setTimeout(resolve, 1000)
+        reconcileTimer?.unref?.()
+      })
+    }
+  }
+  void reconcile()
+
   ctx.effect(async () => {
-    const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
-    for (const agent of liveAgents) await startForAgent(agent)
     return () => {
+      stopped = true
+      if (reconcileTimer) clearTimeout(reconcileTimer)
       offCreated?.()
       for (const push of bridges.values()) push.stop()
       bridges.clear()
