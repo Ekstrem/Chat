@@ -330,6 +330,39 @@ test('chat_recent берёт role текущей регистрации и не 
   }
 })
 
+test('новая сессия: chat_register → chat_recent без exec и args.role', async () => {
+  const registrationFile = await tmpState()
+  const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
+  await fs.writeFile(tokensFile, JSON.stringify({ '@BE@Chat': 'be-chat' }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext()
+  const previousExec = globalThis.exec
+  const previousSession = process.env.DSH_SESSION_ID
+  const previousAgent = process.env.DSH_AGENT_SESSION_ID
+  globalThis.exec = undefined
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const { fetchMock, calls } = fakeFetch([
+    ['/agents/register', () => ({ success: true, agentId: '00000000-0000-0000-0000-000000000001' })],
+    ['/messages/search', () => []],
+  ])
+  globalThis.fetch = fetchMock
+  try {
+    plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
+    const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
+    await tools.chat_register.execute({ role: '@BE', product: 'Chat', session: 'Chat | BackEnd' })
+    await tools.chat_recent.execute({ product: 'Chat' })
+    assert.equal(calls[1].headers.Authorization, 'Bearer be-chat')
+  } finally {
+    globalThis.exec = previousExec
+    if (previousSession === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previousSession
+    if (previousAgent === undefined) delete process.env.DSH_AGENT_SESSION_ID
+    else process.env.DSH_AGENT_SESSION_ID = previousAgent
+    await cleanup(plugin, registrationFile)
+  }
+})
+
 test('MCP read tools требуют явный product', async () => {
   const registrationFile = await tmpState()
   const plugin = await loadPlugin()

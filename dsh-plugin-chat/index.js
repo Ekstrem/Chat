@@ -139,6 +139,7 @@ function filterSelfEcho(raw, registration) {
 }
 
 function buildTools(config, registrations) {
+  const processRoles = new Map()
   return [
     {
       name: 'chat_send',
@@ -241,8 +242,10 @@ function buildTools(config, registrations) {
         const limit = Number.isFinite(args.limit) && args.limit > 0 ? Math.min(Math.trunc(args.limit), 50) : 10
         const productName = requiredProduct(args)
         const product = encodeURIComponent(productName)
-        const runtimeSessionId = globalThis.exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
-        const role = args.role ?? await registrations.roleForSession(runtimeSessionId, productName)
+        const runtimeSessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
+        let role = args.role
+        if (!role && runtimeSessionId) role = await registrations.roleForSession(runtimeSessionId, productName)
+        if (!role) role = processRoles.get(productName)
         if (!role) throw new Error('chat_recent: укажите role или выполните chat_register для текущей сессии')
         const raw = await chatFetch(config, `/messages/search?limit=${limit}&product=${product}`, { method: 'GET' }, role, productName)
         return { detail: truncate(`последние сообщения:\n${parseMessages(raw, limit)}`, 12000) }
@@ -276,10 +279,11 @@ function buildTools(config, registrations) {
         if (!role.startsWith('@') || !product || !session || /[\r\n]/.test(session)) {
           throw new Error('chat_register: role=@тег, product и однострочный session обязательны')
         }
-        const sessionId = exec?.agent?.session?.id ?? session
+        const sessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) ?? session
         const body = JSON.stringify({ correlationToken: randomUUID(), product, role, sessionId })
         await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body }, 3, args.role, product)
         await registrations.register({ role, product, session, sessionId })
+        processRoles.set(product, args.role)
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
       },
     },
