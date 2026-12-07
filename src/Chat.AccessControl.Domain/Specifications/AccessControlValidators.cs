@@ -10,7 +10,7 @@ namespace Chat.AccessControl.Domain.Specifications;
 internal sealed class AgentAccessRootValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AgentAccessRootValidator);
-    public string Reason => "product/role: идентичность агента обязательна и неизменяема";
+    public string Reason => "product/role: РёРґРµРЅС‚РёС‡РЅРѕСЃС‚СЊ Р°РіРµРЅС‚Р° РѕР±СЏР·Р°С‚РµР»СЊРЅР° Рё РЅРµРёР·РјРµРЅСЏРµРјР°";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -38,15 +38,15 @@ internal sealed class AgentAccessRootValidator : IBusinessOperationValidator<IAc
            && obj.Model.Managers.Count == 0;
 }
 
-/// <summary>AC1: правами управляет только AccessManager; владелец и LM действуют по умолчанию.</summary>
+/// <summary>AC1: РїСЂР°РІР°РјРё СѓРїСЂР°РІР»СЏРµС‚ С‚РѕР»СЊРєРѕ AccessManager; РІР»Р°РґРµР»РµС† Рё LM РґРµР№СЃС‚РІСѓСЋС‚ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ.</summary>
 internal sealed class AccessManagerAuthorizationValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessManagerAuthorizationValidator);
-    public string Reason => "AC1: инициатор не является AccessManager агента";
+    public string Reason => "AC1: РёРЅРёС†РёР°С‚РѕСЂ РЅРµ СЏРІР»СЏРµС‚СЃСЏ AccessManager Р°РіРµРЅС‚Р°";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
-        // Root кандидата несёт product субъекта даже на новом агрегате (RootFor).
+        // Root РєР°РЅРґРёРґР°С‚Р° РЅРµСЃС‘С‚ product СЃСѓР±СЉРµРєС‚Р° РґР°Р¶Рµ РЅР° РЅРѕРІРѕРј Р°РіСЂРµРіР°С‚Рµ (RootFor).
         => AgentAccessIdentity.IsAccessManager(obj.Model, obj.Model.SubjectName);
 
     public bool ValidateModel(IAnemicModel<IAccessControl> anemicModel)
@@ -57,7 +57,7 @@ internal sealed class AccessManagerAuthorizationValidator : IBusinessOperationVa
 internal sealed class OwnerAuthorizationValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(OwnerAuthorizationValidator);
-    public string Reason => "SetManagers: полную замену списка выполняет только владелец";
+    public string Reason => "SetManagers: РїРѕР»РЅСѓСЋ Р·Р°РјРµРЅСѓ СЃРїРёСЃРєР° РІС‹РїРѕР»РЅСЏРµС‚ С‚РѕР»СЊРєРѕ РІР»Р°РґРµР»РµС†";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -67,16 +67,34 @@ internal sealed class OwnerAuthorizationValidator : IBusinessOperationValidator<
         => anemicModel is IAgentAccessAnemicModel model && AgentAccessIdentity.IsOwner(model.SubjectName);
 }
 
+/// <summary>РљСЂРёС‚РµСЂРёР№ legacy-Р·Р°РїРёСЃРё: СЃСЂР°РІРЅРµРЅРёРµ РџРћ Р—РќРђР§Р•РќРР®, РЅРµ РїРѕ СЃСЃС‹Р»РєРµ.</summary>
+internal static class LegacyTarget
+{
+    /// <summary>
+    /// Р—Р°РїРёСЃСЊ Р±РµР· СЃСЂРѕРєР°, РєРѕС‚РѕСЂР°СЏ СѓР¶Рµ Р±С‹Р»Р° РІ Р°РіСЂРµРіР°С‚Рµ РґРѕ РєРѕРјР°РЅРґС‹ (С‚РѕС‚ Р¶Рµ target Рё grantedAt).
+    /// РџРѕ Р·РЅР°С‡РµРЅРёСЋ, Р° РЅРµ РїРѕ ReferenceEquals: GrantCandidate Рё СЂРµС…РёРґСЂР°С†РёСЏ РїРµСЂРµСЃС‚СЂР°РёРІР°СЋС‚
+    /// РєРѕР»Р»РµРєС†РёРё (Where/Append/ToArray), СЃСЃС‹Р»РєР° С‚РµСЂСЏРµС‚СЃСЏ РјРѕР»С‡Р°. РќРѕРІР°СЏ РєРѕРјР°РЅРґР° РІСЃРµРіРґР°
+    /// СЃРѕР·РґР°С‘С‚ Р·Р°РїРёСЃСЊ СЃ grantedAt == version, РїРѕСЌС‚РѕРјСѓ СЃРѕРІРїР°РґРµРЅРёРµ СЃ СѓРЅР°СЃР»РµРґРѕРІР°РЅРЅРѕР№
+    /// Р·Р°РїРёСЃСЊСЋ РїРѕРґРґРµР»Р°С‚СЊ РЅРµР»СЊР·СЏ.
+    /// </summary>
+    public static bool IsInherited(IAccessTarget target, IReadOnlyList<IAccessTarget> inherited)
+        => target.ExpiresAt == 0
+           && inherited.Any(existing =>
+               existing.ExpiresAt == 0
+               && existing.GrantedAt == target.GrantedAt
+               && string.Equals(existing.Target, target.Target, StringComparison.OrdinalIgnoreCase));
+}
+
 /// <summary>
-/// AC3: у каждого права, ВЫДАННОГО командой, обязателен конечный срок позже выдачи.
-/// Legacy-записи без срока (expiresAt == 0), унаследованные от агрегата до контракта,
-/// новую команду не блокируют: по AC6 они не активны и заменяются при перевыдаче.
-/// Новая запись без срока остаётся запрещённой — сравнение идёт с состоянием агрегата.
+/// AC3: Сѓ РєР°Р¶РґРѕРіРѕ РїСЂР°РІР°, Р’Р«Р”РђРќРќРћР“Рћ РєРѕРјР°РЅРґРѕР№, РѕР±СЏР·Р°С‚РµР»РµРЅ РєРѕРЅРµС‡РЅС‹Р№ СЃСЂРѕРє РїРѕР·Р¶Рµ РІС‹РґР°С‡Рё.
+/// Legacy-Р·Р°РїРёСЃРё Р±РµР· СЃСЂРѕРєР°, СѓРЅР°СЃР»РµРґРѕРІР°РЅРЅС‹Рµ РѕС‚ Р°РіСЂРµРіР°С‚Р° РґРѕ РєРѕРЅС‚СЂР°РєС‚Р°, РЅРѕРІСѓСЋ РєРѕРјР°РЅРґСѓ
+/// РЅРµ Р±Р»РѕРєРёСЂСѓСЋС‚: РїРѕ AC6 РѕРЅРё РЅРµ Р°РєС‚РёРІРЅС‹ Рё Р·Р°РјРµРЅСЏСЋС‚СЃСЏ РїСЂРё РїРµСЂРµРІС‹РґР°С‡Рµ.
+/// РќРѕРІР°СЏ Р·Р°РїРёСЃСЊ Р±РµР· СЃСЂРѕРєР° РѕСЃС‚Р°С‘С‚СЃСЏ Р·Р°РїСЂРµС‰С‘РЅРЅРѕР№.
 /// </summary>
 internal sealed class AccessGrantExpiryValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessGrantExpiryValidator);
-    public string Reason => "AC3: expiresAt обязателен и должен быть больше grantedAt";
+    public string Reason => "AC3: expiresAt РѕР±СЏР·Р°С‚РµР»РµРЅ Рё РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ grantedAt";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -90,21 +108,18 @@ internal sealed class AccessGrantExpiryValidator : IBusinessOperationValidator<I
 
     private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets, IReadOnlyList<IAccessTarget> inherited)
         => targets.All(target => target.ExpiresAt > target.GrantedAt
-                                 || (target.ExpiresAt == 0 && IsLegacy(target, inherited)));
-
-    private static bool IsLegacy(IAccessTarget target, IReadOnlyList<IAccessTarget> inherited)
-        => inherited.Any(existing => ReferenceEquals(existing, target));
+                                 || LegacyTarget.IsInherited(target, inherited));
 }
 
 /// <summary>
-/// AC5: цели уникальны по строке target внутри коллекции; VO и throttle валидны.
-/// Legacy-запись без срока (унаследована от агрегата до контракта) форму цели не ломает:
-/// она не активна по AC6 и заменяется при перевыдаче. Новая невалидная запись запрещена.
+/// AC5: С†РµР»Рё СѓРЅРёРєР°Р»СЊРЅС‹ РїРѕ СЃС‚СЂРѕРєРµ target РІРЅСѓС‚СЂРё РєРѕР»Р»РµРєС†РёРё; VO Рё throttle РІР°Р»РёРґРЅС‹.
+/// Legacy-Р·Р°РїРёСЃСЊ Р±РµР· СЃСЂРѕРєР° С„РѕСЂРјСѓ С†РµР»Рё РЅРµ Р»РѕРјР°РµС‚: РѕРЅР° РЅРµ Р°РєС‚РёРІРЅР° РїРѕ AC6 Рё Р·Р°РјРµРЅСЏРµС‚СЃСЏ
+/// РїСЂРё РїРµСЂРµРІС‹РґР°С‡Рµ. РќРѕРІР°СЏ РЅРµРІР°Р»РёРґРЅР°СЏ Р·Р°РїРёСЃСЊ Р·Р°РїСЂРµС‰РµРЅР°.
 /// </summary>
 internal sealed class AccessTargetsValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessTargetsValidator);
-    public string Reason => "target: невалидная цель, throttle или дубль активной/исторической цели";
+    public string Reason => "target: РЅРµРІР°Р»РёРґРЅР°СЏ С†РµР»СЊ, throttle РёР»Рё РґСѓР±Р»СЊ Р°РєС‚РёРІРЅРѕР№/РёСЃС‚РѕСЂРёС‡РµСЃРєРѕР№ С†РµР»Рё";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -117,17 +132,14 @@ internal sealed class AccessTargetsValidator : IBusinessOperationValidator<IAcce
            && ValidTargets(model.ReadAccess.Targets, Array.Empty<IAccessTarget>());
 
     private static bool ValidTargets(IReadOnlyList<IAccessTarget> targets, IReadOnlyList<IAccessTarget> inherited)
-        => targets.All(target => AccessTarget.IsValid(target) || IsLegacyWithoutExpiry(target, inherited))
+        => targets.All(target => AccessTarget.IsValid(target) || LegacyTarget.IsInherited(target, inherited))
            && targets.GroupBy(target => target.Target, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1);
-
-    private static bool IsLegacyWithoutExpiry(IAccessTarget target, IReadOnlyList<IAccessTarget> inherited)
-        => target.ExpiresAt == 0 && inherited.Any(existing => ReferenceEquals(existing, target));
 }
 
 internal sealed class ThrottleGrantValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(ThrottleGrantValidator);
-    public string Reason => "throttle: эксплуатационные лимиты при grant задаёт только LM";
+    public string Reason => "throttle: СЌРєСЃРїР»СѓР°С‚Р°С†РёРѕРЅРЅС‹Рµ Р»РёРјРёС‚С‹ РїСЂРё grant Р·Р°РґР°С‘С‚ С‚РѕР»СЊРєРѕ LM";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -151,7 +163,7 @@ internal sealed class ThrottleGrantValidator : IBusinessOperationValidator<IAcce
 internal sealed class AccessManagersValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(AccessManagersValidator);
-    public string Reason => "managers: managerRole/since невалидны или список содержит дубли";
+    public string Reason => "managers: managerRole/since РЅРµРІР°Р»РёРґРЅС‹ РёР»Рё СЃРїРёСЃРѕРє СЃРѕРґРµСЂР¶РёС‚ РґСѓР±Р»Рё";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -165,11 +177,11 @@ internal sealed class AccessManagersValidator : IBusinessOperationValidator<IAcc
            && managers.GroupBy(manager => manager.ManagerRole, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1);
 }
 
-/// <summary>Общая форма VO и уникальность (delegator, topicKind, topicId, topicProduct).</summary>
+/// <summary>РћР±С‰Р°СЏ С„РѕСЂРјР° VO Рё СѓРЅРёРєР°Р»СЊРЅРѕСЃС‚СЊ (delegator, topicKind, topicId, topicProduct).</summary>
 internal sealed class DelegationsValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(DelegationsValidator);
-    public string Reason => "delegation: невалидная тема, revokedBy или дубль делегации";
+    public string Reason => "delegation: РЅРµРІР°Р»РёРґРЅР°СЏ С‚РµРјР°, revokedBy РёР»Рё РґСѓР±Р»СЊ РґРµР»РµРіР°С†РёРё";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -210,11 +222,11 @@ internal sealed class DelegationsValidator : IBusinessOperationValidator<IAccess
                : string.IsNullOrEmpty(delegation.RevokedBy));
 }
 
-/// <summary>AC3 и источник delegator; AC2 проверяется Application над правами делегатора.</summary>
+/// <summary>AC3 Рё РёСЃС‚РѕС‡РЅРёРє delegator; AC2 РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ Application РЅР°Рґ РїСЂР°РІР°РјРё РґРµР»РµРіР°С‚РѕСЂР°.</summary>
 internal sealed class DelegateTopicValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(DelegateTopicValidator);
-    public string Reason => "AC3: expiresAt обязателен и должен быть в будущем; delegator должен совпадать с SubjectName";
+    public string Reason => "AC3: expiresAt РѕР±СЏР·Р°С‚РµР»РµРЅ Рё РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РІ Р±СѓРґСѓС‰РµРј; delegator РґРѕР»Р¶РµРЅ СЃРѕРІРїР°РґР°С‚СЊ СЃ SubjectName";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)
@@ -236,11 +248,11 @@ internal sealed class DelegateTopicValidator : IBusinessOperationValidator<IAcce
                .All(delegation => delegation.ExpiresAt > model.Version);
 }
 
-/// <summary>AC4: отзывает делегатор, владелец или LM; revokedBy берётся только из SubjectName.</summary>
+/// <summary>AC4: РѕС‚Р·С‹РІР°РµС‚ РґРµР»РµРіР°С‚РѕСЂ, РІР»Р°РґРµР»РµС† РёР»Рё LM; revokedBy Р±РµСЂС‘С‚СЃСЏ С‚РѕР»СЊРєРѕ РёР· SubjectName.</summary>
 internal sealed class DelegationRevokerValidator : IBusinessOperationValidator<IAccessControl, IAgentAccessAnemicModel>
 {
     public string Name => nameof(DelegationRevokerValidator);
-    public string Reason => "AC4: отозвать делегацию могут только делегатор, владелец или LM";
+    public string Reason => "AC4: РѕС‚РѕР·РІР°С‚СЊ РґРµР»РµРіР°С†РёСЋ РјРѕРіСѓС‚ С‚РѕР»СЊРєРѕ РґРµР»РµРіР°С‚РѕСЂ, РІР»Р°РґРµР»РµС† РёР»Рё LM";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
     public bool IsSatisfiedBy(BusinessOperationData<IAccessControl, IAgentAccessAnemicModel> obj)

@@ -62,6 +62,33 @@ internal static class AgentAccessFixture
         });
     }
 
+    /// <summary>
+    /// Тот же профиль, но коллекция WriteAccess ПЕРЕСТРОЕНА: записи — новые экземпляры
+    /// с теми же значениями (как после рехидрации из ES или Where/ToArray в GrantCandidate).
+    /// </summary>
+    public static IAgentAccessAggregate LegacyAggregateWithRebuiltWriteTargetsWithoutExpiry()
+    {
+        var source = Model(GrantedWrite());
+        var legacyTarget = AccessTarget.CreateInstance(WriteTarget, source.Version, 0, null, null);
+        // Коллекция перестроена: новая запись с теми же значениями, что была бы в агрегате.
+        var rebuilt = new[] { legacyTarget }
+            .Select(target => AccessTarget.CreateInstance(target.Target, target.GrantedAt, target.ExpiresAt, target.RevokedAt, target.Throttle))
+            .ToArray();
+        return Aggregate.CreateInstance(new AnemicModel
+        {
+            Id = Guid.NewGuid(),
+            Version = source.Version,
+            CommandName = source.CommandName,
+            SubjectName = source.SubjectName,
+            CorrelationToken = source.CorrelationToken,
+            Root = source.Root,
+            WriteAccess = Implementation.WriteAccess.CreateInstance(rebuilt),
+            ReadAccess = Implementation.ReadAccess.Empty(),
+            Delegations = source.Delegations,
+            Managers = source.Managers
+        });
+    }
+
     public static AggregateResult<IAccessControl, IAgentAccessAnemicModel> Delegated(
         string actor = Delegator,
         long version = 1_000,

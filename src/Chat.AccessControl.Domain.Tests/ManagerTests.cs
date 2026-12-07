@@ -80,6 +80,24 @@ public sealed class ManagerTests
     }
 
     [Fact]
+    public void Grant_WhenLegacyCollectionIsRebuiltNotSameReference_ShouldStillSucceedOnOtherTarget()
+    {
+        // LM 301e7a38 / AR cc7a58a7: рехидрация и GrantCandidate перестраивают коллекции
+        // (Where/Append/ToArray) — ссылки теряются. Legacy узнаётся ПО ЗНАЧЕНИЮ, не по ссылке.
+        var legacy = AgentAccessFixture.LegacyAggregateWithRebuiltWriteTargetsWithoutExpiry();
+
+        var result = legacy.GrantReadAccess(
+            AgentAccessFixture.Command("GrantReadAccess", "@LM@Chat", 2_000),
+            AgentAccessFixture.Product,
+            AgentAccessFixture.Role,
+            "@AR@XDiary",
+            5_000);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal("@AR@XDiary", Assert.Single(AgentAccessFixture.Model(result).ReadAccess.Targets).Target);
+    }
+
+    [Fact]
     public void Grant_WhenNewTargetHasNoExpiryOnLegacyAggregate_ShouldStillReject()
     {
         // Ослабление AC3 для legacy не должно открывать выдачу без срока.
