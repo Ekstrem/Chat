@@ -140,6 +140,28 @@ public sealed class AuthorizationApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
     }
 
+    [Fact]
+    public async Task Send_When_TargetMalformed_Should_Return400ButValidWithoutGrant403()
+    {
+        await using var factory = new ChatApiFactory(SigningKey, bypassAuth: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("Chat", "@BE"));
+        using var malformed = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "broken-target", text = "bad",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+        Assert.Contains("неверный формат", await malformed.Content.ReadAsStringAsync());
+
+        using var noGrant = await client.PostAsJsonAsync("/messages/send", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@BE", to = "@AR@XDiary", text = "denied",
+            attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, noGrant.StatusCode);
+    }
+
     private static object Request(string role, string text) => new
     {
         correlationToken = Guid.NewGuid(), product = "Chat", role, to = "@DO", text,

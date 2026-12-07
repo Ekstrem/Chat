@@ -54,6 +54,10 @@ public sealed class MessagesController : ControllerBase
             var target = token.StartsWith("ALL", StringComparison.OrdinalIgnoreCase)
                 ? targetProduct
                 : $"@{parts.ElementAtOrDefault(1)}@{targetProduct}";
+            if (!AccessTargetGuard.IsValid(target))
+            {
+                return BadRequest(new { reasons = new[] { $"to: неверный формат адресата {token}; ожидается @роль@product или product" } });
+            }
             var verdict = await _mediator.Send(new CanWriteQuery(Identity.Product, Identity.Role, target));
             if (!verdict.Allowed)
             {
