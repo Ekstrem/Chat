@@ -367,6 +367,15 @@ function Test-AnonAuth {
     Add-Result 'N3' 'auth: аноним hc -> 200 (allowlist)' ($a3.Code -eq 200) ('code=' + $a3.Code)
 }
 
+function Test-AccessGrant {
+    # G1 (модель BC-Access-Control §8в): управление грантами — только LM; не-LM попытка
+    # выдачи -> 403 (deny-by-default). «grant без expiresAt -> 400» требует identity
+    # grant-manager (гейт @DO по @LM 8b83a021 + AccessCommandTests) — смоуком не измеряется.
+    $body = @{ correlationToken = [guid]::NewGuid().ToString(); subjectProduct = $Product; subjectRole = $Role; target = '@AR@XDiary' }
+    $r = Invoke-Api 'POST' '/access/read/grant' $body
+    Add-Result 'G1' 'access: выдача гранта не-LM -> 403 (deny-by-default)' (Test-Deny403 $r) ('code=' + $r.Code)
+}
+
 function Test-SearchByTo {
     # R-6: поиск по адресату — обязателен по контракту.
     $q = [uri]::EscapeDataString($To)
@@ -456,6 +465,7 @@ Test-NegativeSend
 Test-RecentDirection
 Test-UnknownId4xx
 Test-AnonAuth
+Test-AccessGrant
 Test-SearchByTo
 if (-not $NoReplyTo -and $smokeId) { Test-ReplyToPassthrough $smokeId } else { Add-Result 'D3' 'replyTo: пропущен (NoReplyTo)' $true 'skip' }
 
