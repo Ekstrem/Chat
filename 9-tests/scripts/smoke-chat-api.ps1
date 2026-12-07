@@ -127,7 +127,7 @@ function Test-FourXX {
 }
 
 function Test-Deny403 {
-    param($Resp) # адресат без права (F-2/ADR-003): код 403 (no-grant); причина может меняться (target:<->нет права) до фикса формата @BE
+    param($Resp) # адресат без права (F-2, модель BC-Access-Control §8в): код 403 (no-grant); причина может меняться (target:<->нет права) до фикса формата @BE
     return ($Resp.Code -eq 403)
 }
 
