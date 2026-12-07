@@ -45,9 +45,9 @@ if ([string]::IsNullOrWhiteSpace($Marker)) {
 # Transport
 # ---------------------------------------------------------------------------
 function Invoke-Api {
-    param([string]$Method, [string]$Path, $Body = $null)
+    param([string]$Method, [string]$Path, $Body = $null, [switch]$Anon)
     $headers = @{}
-    if (-not [string]::IsNullOrWhiteSpace($Token)) { $headers['Authorization'] = 'Bearer ' + $Token }
+    if (-not $Anon -and -not [string]::IsNullOrWhiteSpace($Token)) { $headers['Authorization'] = 'Bearer ' + $Token }
     try {
         if ($Method -eq 'POST') {
             $json = $Body | ConvertTo-Json -Compress -Depth 6
@@ -129,6 +129,11 @@ function Test-FourXX {
 function Test-Deny403 {
     param($Resp) # адресат без права (F-2/ADR-003): код 403 (no-grant); причина может меняться (target:<->нет права) до фикса формата @BE
     return ($Resp.Code -eq 403)
+}
+
+function Test-Is401 {
+    param($Resp) # аноним/неавторизованный (N-критерии, AuthMode=optional/required)
+    return ($Resp.Code -eq 401)
 }
 
 function Test-No5xx {
@@ -230,6 +235,13 @@ function Invoke-Selftest {
     else { Add-Result 'H12' 'selftest: 400 reasons[to:] распознан' $true '' 'selftest' }
     if (Test-Validation400 $fake200 'to') { $selftestOk = $false; Add-Result 'H13' 'selftest: 200 не распознан как to-ошибка' $false '200 принят за валидацию to' 'selftest' }
     else { Add-Result 'H13' 'selftest: 200 не считается to-ошибкой' $true '' 'selftest' }
+
+    # H14/H15: детектор 401 (N-критерии) — фиктивный 401 обязан пройти, 200 — провалиться.
+    $fake401 = [pscustomobject]@{ Code = 401; Body = ''; CorrId = ''; Error = $null }
+    if (-not (Test-Is401 $fake401)) { $selftestOk = $false; Add-Result 'H14' 'selftest: 401 не распознан' $false 'валидный 401 не принят' 'selftest' }
+    else { Add-Result 'H14' 'selftest: 401 распознан' $true '' 'selftest' }
+    if (Test-Is401 $fake200) { $selftestOk = $false; Add-Result 'H15' 'selftest: 200 не распознан как 401' $false '200 принят за 401' 'selftest' }
+    else { Add-Result 'H15' 'selftest: 200 не считается 401' $true '' 'selftest' }
 
     return $selftestOk
 }
@@ -343,6 +355,18 @@ function Test-UnknownId4xx {
     Add-Result 'R3' 'auth: cross-read чужой addressee -> 403' ($r3.Code -eq 403) ('code=' + $r3.Code + ' addressee=' + $foreign)
 }
 
+function Test-AnonAuth {
+    # N1-N3 (дефект «аноним-дыра optional», 2c68d93): без токена inbox/recent -> 401,
+    # hc -> 200 (allowlist). Работает на стендах с AuthMode=optional/required.
+    $q1 = [uri]::EscapeDataString($Role) + '&product=' + [uri]::EscapeDataString($Product)
+    $a1 = Invoke-Api 'GET' ('/messages/inbox?role=' + $q1) -Anon
+    Add-Result 'N1' 'auth: аноним inbox (без токена) -> 401' (Test-Is401 $a1) ('code=' + $a1.Code)
+    $a2 = Invoke-Api 'GET' ('/messages/recent?limit=1&product=' + [uri]::EscapeDataString($Product)) -Anon
+    Add-Result 'N2' 'auth: аноним recent -> 401' (Test-Is401 $a2) ('code=' + $a2.Code)
+    $a3 = Invoke-Api 'GET' '/hc' -Anon
+    Add-Result 'N3' 'auth: аноним hc -> 200 (allowlist)' ($a3.Code -eq 200) ('code=' + $a3.Code)
+}
+
 function Test-SearchByTo {
     # R-6: поиск по адресату — обязателен по контракту.
     $q = [uri]::EscapeDataString($To)
@@ -431,6 +455,7 @@ Test-LastTimestamp
 Test-NegativeSend
 Test-RecentDirection
 Test-UnknownId4xx
+Test-AnonAuth
 Test-SearchByTo
 if (-not $NoReplyTo -and $smokeId) { Test-ReplyToPassthrough $smokeId } else { Add-Result 'D3' 'replyTo: пропущен (NoReplyTo)' $true 'skip' }
 
