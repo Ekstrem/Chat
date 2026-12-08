@@ -132,11 +132,17 @@ fi
 #  --restart on-failure:5 — НЕ бесконечный цикл: при падении миграций после 5 попыток
 #                       контейнер остаётся лежать, а не жжёт CPU вечно
 $P podman rm -f "$CONTAINER" >/dev/null 2>&1 || true
+# CPU-лимит применяется ТОЛЬКО если CHAT_CPUS задан и не пустой:
+# на rootless-хостах без делегированного контроллера cpu podman падает
+# («requested cgroup controller cpu is not available») — тогда потолок CPU
+# обеспечивает сторож (scripts/chat-cpu-watchdog.sh), а не cgroup.
+CPU_ARG=""
+[ -n "${CHAT_CPUS-}" ] && CPU_ARG="--cpus ${CHAT_CPUS}"
 $P podman run -d --name "$CONTAINER" \
   --network xdiary \
   --restart on-failure:5 \
   --memory "${CHAT_MEMORY:-384m}" \
-  --cpus "${CHAT_CPUS:-1.5}" \
+  $CPU_ARG \
   --pids-limit 512 \
   --read-only --tmpfs /tmp \
   -p "127.0.0.1:${HOST_PORT}:8080" \

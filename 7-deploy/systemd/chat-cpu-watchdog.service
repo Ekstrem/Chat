@@ -5,7 +5,9 @@ Documentation=file:/opt/chat/7-deploy/runbooks/cpu-protection.md
 
 [Service]
 Type=oneshot
+# ВАЖНО: от пользователя deploy, а не root — контейнеры rootless (podman root их не видит)
 User=deploy
+Group=deploy
 EnvironmentFile=-/opt/chat/7-deploy/chat-watchdog.env
 ExecStart=/opt/chat/7-deploy/scripts/chat-cpu-watchdog.sh
 # Сторож не должен сам стать проблемой: жёсткий таймаут
