@@ -1,0 +1,10 @@
+{
+  "name": "patch-dsh",
+  "private": true,
+  "description": "Локальный патчер DSH app.asar (HMR runExclusiveDetached) — same-size in-place",
+  "type": "module",
+  "dependencies": {
+    "@electron/asar": "^4.3.4",
+    "acorn": "^8.15.0"
+  }
+}
