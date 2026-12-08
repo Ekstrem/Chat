@@ -56,7 +56,7 @@ function fakeFetch(routes) {
     if (url.includes('/messages/read-cursor')) {
       return new Response(JSON.stringify({ product: 'Chat', role: '@DO', lastReadAt: null }), { status: 200 })
     }
-    return new Response('not found', { status: 404 });
+    return new Response(`not found: ${url}`, { status: 404 });
   };
   return { fetchMock, calls };
 }
@@ -75,6 +75,9 @@ async function loadPlugin() {
     ...loaded,
     apply: (ctx, config = {}) => realApply(ctx, {
       ...config,
+      // Персистентный реестр тоже изолирован: иначе cold-reconcile поднимает мосты для
+      // прод-сессий, а тест получает десятки heartbeat вместо ожидаемых тестовых.
+      ...(config.registrationFile ? {} : { registrationFile: path.join(diagDir, 'registrations.json') }),
       push: { ...(config.push ?? {}), diagFile: path.join(diagDir, 'diag.log') },
     }),
     restore: () => {
@@ -451,6 +454,44 @@ test('неактивный тред: мост стартует без актив
     const heartbeats = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
     assert.equal(heartbeats.length, 1, 'мост неактивного треда обязан опрашивать ленту')
     assert.ok(calls.some((call) => call.url.includes('/messages/recent')))
+  } finally {
+    unregister?.()
+    if (previous === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previous
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('холодный старт: ctx.agents.list() пуст — мосты поднимаются из персистентного реестра', async () => {
+  // DO 86d556ad / §4.5 п.4: cold reconcile all attempts agents=0. Реестр — обязательный
+  // источник, иначе роли остаются без heartbeat до первого действия в GUI.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-cold-registry-'))
+  const registrationFile = path.join(directory, 'registrations.json')
+  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
+    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', updatedAt: 1 },
+    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', updatedAt: 2 },
+  ] }))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext({ agents: new Map() })
+  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const previous = process.env.DSH_SESSION_ID
+  delete process.env.DSH_SESSION_ID
+  delete process.env.DSH_AGENT_SESSION_ID
+  const unregister = plugin.apply(ctx, {
+    registrationFile, product: 'Chat',
+    push: { enabled: true, stateDirectory: directory, pollMs: 20 },
+  })
+  try {
+    for (let i = 0; i < 150; i += 1) {
+      const files = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+      if (files.length >= 2) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const heartbeats = (await fs.readdir(directory)).filter((name) => name.endsWith('.heartbeat.json'))
+    assert.equal(heartbeats.length, 2, 'каждая запись реестра должна получить heartbeat без живого агента')
+    assert.ok(calls.some((call) => call.url.includes('/messages/read-cursor')))
   } finally {
     unregister?.()
     if (previous === undefined) delete process.env.DSH_SESSION_ID
@@ -1078,12 +1119,16 @@ test('push: ошибка запуска моста не мешает инстр�
     assert.equal(ctx.tools.registered.length, 7)
     assert.ok(dispose instanceof Function)
     dispose()
+    // startForSession ждёт registrations.list() до первой ошибки createPush.
+    for (let i = 0; i < 100 && errors.length === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 5))
+    }
   } finally {
     console.error = originalError
     plugin.restore()
   }
 
-  assert.ok(errors.some((line) => line.includes('мост не запустился')))
+  assert.ok(errors.some((line) => line.includes('мост не запустился')), errors.join('\n'))
 })
 
 test('push: состояние переживает перезапуск — прочитанное не будит повторно', async () => {

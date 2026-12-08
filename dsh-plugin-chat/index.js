@@ -456,15 +456,15 @@ export function apply(ctx, config) {
       fsSync.appendFileSync(diagFile, `${new Date().toISOString()} ${line}\n`)
     } catch { /* диагностика не должна ронять плагин */ }
   }
-  const startForAgent = async (agent) => {
-    const sessionId = agent?.session?.id
+  const startForSession = async (sessionId, owner) => {
     if (!sessionId || bridges.has(sessionId)) return
     let push
     try {
       push = createPush(ctx, { ...config?.push, sessionId },
-      { ...transport, token: config?.push?.serviceToken ?? transport.token, defaultRole: '@service', preferToken: Boolean(config?.push?.serviceToken) }, registrations)
+        { ...transport, token: config?.push?.serviceToken ?? transport.token, defaultRole: '@service', preferToken: Boolean(config?.push?.serviceToken) }, registrations)
     } catch (error) {
       console.error('[chat-push] мост не запустился:', error?.stack ?? error)
+      diag(`start failed session=${sessionId} error=${String(error?.stack ?? error)}`)
       return
     }
     if (!push) return
@@ -475,16 +475,16 @@ export function apply(ctx, config) {
     await push.start()
     bridges.set(sessionId, push)
     diag(`start session=${sessionId} bridges=${bridges.size}`)
-    const owner = agent.ctx ?? ctx
-    // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке контекста агента.
+    // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке владельца.
     owner.effect(async () => {
       return () => {
-        diag(`stop session=${sessionId} via agent-ctx dispose stack=${new Error().stack?.split('\n').slice(2, 5).join(' <- ')}`)
+        diag(`stop session=${sessionId} via owner dispose stack=${new Error().stack?.split('\n').slice(2, 5).join(' <- ')}`)
         push.stop()
         bridges.delete(sessionId)
       }
     })
   }
+  const startForAgent = async (agent) => startForSession(agent?.session?.id, agent.ctx ?? ctx)
   const offCreated = typeof ctx.on === 'function'
     ? ctx.on('agent/created', (agent) => {
       diag(`agent/created session=${agent?.session?.id}`)
@@ -493,33 +493,47 @@ export function apply(ctx, config) {
     : undefined
 
   // После рестарта DSH агент/created для восстановленных сессий не приходит, а список
-  // ctx.agents.list() на холодном старте заполняется ЧАСТИЧНО (факт 07.12, снимок DO
-  // 66307dfc: на apply list()=1 из 16 — только тред, тронутый в GUI). Поэтому выход
-  // не «подняли хоть один» и не «подняли всех из текущего списка» — список может быть
-  // неполным. Выход: список СТАБИЛЕН несколько проходов подряд и все из него подняты.
-  // Кто не поднялся за таймаут — строкой с sessionId. Таймер unref: не держит процесс.
+  // ctx.agents.list() на холодном старте может быть ПУСТЫМ или частичным (факт 08.12:
+  // cold reconcile all attempts agents=0). Персистентный registrationFile — второй,
+  // обязательный источник: мосты поднимаются по нему даже без живого агента; их
+  // heartbeat продолжает опрос ленты, доставка ждёт пробуждения сессии в очереди.
+  // Выход: объединённый список (агенты + реестр) стабилен несколько проходов подряд
+  // и все из него подняты. Таймер unref: цикл не держит процесс.
   let stopped = false
   let reconcileTimer
   const reconcile = async () => {
-    let previousSize = -1
+    let previousSignature = ''
     let stableFor = 0
     for (let attempt = 0; attempt < 600 && !stopped; attempt += 1) {
       const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
-      for (const agent of liveAgents) await startForAgent(agent)
-      if (attempt < 5 || attempt % 30 === 0) {
-        diag(`reconcile attempt=${attempt} agents=${liveAgents.length} bridges=${bridges.size}`)
+      const desired = new Map()
+      for (const agent of liveAgents) {
+        if (agent?.session?.id) desired.set(agent.session.id, { owner: agent.ctx ?? ctx })
       }
-      stableFor = liveAgents.length === previousSize ? stableFor + 1 : 0
-      previousSize = liveAgents.length
-      if (liveAgents.length > 0 && stableFor >= 5 && bridges.size >= liveAgents.length) return
+      const entries = await registrations.list()
+      for (const entry of entries) {
+        if (entry.sessionId && !desired.has(entry.sessionId)) desired.set(entry.sessionId, { owner: ctx })
+      }
+      for (const { 0: sessionId, 1: { owner } } of desired) await startForSession(sessionId, owner)
+      if (attempt < 5 || attempt % 30 === 0) {
+        diag(`reconcile attempt=${attempt} agents=${liveAgents.length} registry=${entries.length} bridges=${bridges.size}`)
+      }
+      const signature = [...desired.keys()].sort().join(',')
+      stableFor = signature === previousSignature ? stableFor + 1 : 0
+      previousSignature = signature
+      if (desired.size > 0 && stableFor >= 2 && bridges.size >= desired.size) return
       await new Promise((resolve) => {
         reconcileTimer = setTimeout(resolve, 1000)
         reconcileTimer?.unref?.()
       })
     }
     if (!stopped) {
-      const missing = (typeof ctx.agents.list === 'function' ? ctx.agents.list() : [])
-        .filter((agent) => !bridges.has(agent?.session?.id)).map((agent) => agent?.session?.id)
+      const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+      const entries = await registrations.list()
+      const missing = [...new Set([
+        ...liveAgents.map((agent) => agent?.session?.id),
+        ...entries.map((entry) => entry.sessionId),
+      ])].filter((sessionId) => sessionId && !bridges.has(sessionId))
       diag(`reconcile timeout bridges=${bridges.size} missing=${missing.join(',')}`)
     }
   }
