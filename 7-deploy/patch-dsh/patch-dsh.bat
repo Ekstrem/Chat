@@ -1,3 +1,5 @@
+﻿REM НЕ ПРИМЕНЯТЬ: локальные правки платформы DSH запрещены (решение владельца 08.12.2026, AGENTS.md).
+REM Файл сохранён как документация подхода. См. README.md.
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 title=Patch DSH app.asar (same-size, HMR fix)
@@ -7,10 +9,10 @@ echo   [%date% %time%] PATCH start >> "%LOG%"
 echo ============================================================ >> "%LOG%"
 
 echo.
-echo [start] Патч DSH (same-size in-place). Лог: %LOG%
+echo [start] РџР°С‚С‡ DSH (same-size in-place). Р›РѕРі: %LOG%
 
-REM --- 1. Ожидание закрытия DSH (до 90 сек) ---
-echo [step] ожидание закрытия DSH... >> "%LOG%"
+REM --- 1. РћР¶РёРґР°РЅРёРµ Р·Р°РєСЂС‹С‚РёСЏ DSH (РґРѕ 90 СЃРµРє) ---
+echo [step] РѕР¶РёРґР°РЅРёРµ Р·Р°РєСЂС‹С‚РёСЏ DSH... >> "%LOG%"
 set "waited=0"
 :wait_loop
 tasklist /FI "IMAGENAME eq DeepSeek Harness.exe" 2>nul | find /I "DeepSeek Harness.exe" >nul
@@ -21,8 +23,8 @@ timeout /t 3 /nobreak >nul
 goto wait_loop
 
 :dsh_closed
-echo [ok] DSH закрыт (ждал !waited! сек) >> "%LOG%"
-echo [OK] DSH закрыт.
+echo [ok] DSH Р·Р°РєСЂС‹С‚ (Р¶РґР°Р» !waited! СЃРµРє) >> "%LOG%"
+echo [OK] DSH Р·Р°РєСЂС‹С‚.
 
 :find_node
 set "NODE=C:\Users\About\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
@@ -30,16 +32,16 @@ if not exist "%NODE%" (
     where node >nul 2>nul && set "NODE=node"
 )
 if not defined NODE (
-    echo [err] node не найден >> "%LOG%"
-    echo [ОШИБКА] node не найден. См. лог: %LOG%
+    echo [err] node РЅРµ РЅР°Р№РґРµРЅ >> "%LOG%"
+    echo [РћРЁРР‘РљРђ] node РЅРµ РЅР°Р№РґРµРЅ. РЎРј. Р»РѕРі: %LOG%
     pause
     exit /b 2
 )
 echo [ok] node: %NODE% >> "%LOG%"
 echo [OK] node: %NODE%
 
-REM --- 2. Патч ---
-echo [step] запуск patch_dsh.mjs... >> "%LOG%"
+REM --- 2. РџР°С‚С‡ ---
+echo [step] Р·Р°РїСѓСЃРє patch_dsh.mjs... >> "%LOG%"
 cd /d "%~dp0"
 "%NODE%" "%~dp0patch_dsh.mjs" >> "%LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
@@ -48,15 +50,15 @@ echo [rc] patch_dsh.mjs = %RC% >> "%LOG%"
 echo.
 if "%RC%"=="0" (
     echo ============================================================
-    echo   ГОТОВО: патч применён и проверен официальной библиотекой.
-    echo   Можно открывать DeepSeek Harness.
-    echo   Лог: %LOG%
-    echo   Откат: restore-dsh.bat
+    echo   Р“РћРўРћР’Рћ: РїР°С‚С‡ РїСЂРёРјРµРЅС‘РЅ Рё РїСЂРѕРІРµСЂРµРЅ РѕС„РёС†РёР°Р»СЊРЅРѕР№ Р±РёР±Р»РёРѕС‚РµРєРѕР№.
+    echo   РњРѕР¶РЅРѕ РѕС‚РєСЂС‹РІР°С‚СЊ DeepSeek Harness.
+    echo   Р›РѕРі: %LOG%
+    echo   РћС‚РєР°С‚: restore-dsh.bat
     echo ============================================================
 ) else (
     echo ============================================================
-    echo   ПАТЧ НЕ ПРИМЕНЁН (код %RC%). DSH не тронут.
-    echo   Лог: %LOG% - отправь его @DO
+    echo   РџРђРўР§ РќР• РџР РРњР•РќРЃРќ (РєРѕРґ %RC%). DSH РЅРµ С‚СЂРѕРЅСѓС‚.
+    echo   Р›РѕРі: %LOG% - РѕС‚РїСЂР°РІСЊ РµРіРѕ @DO
     echo ============================================================
 )
 echo.
@@ -64,7 +66,7 @@ pause
 exit /b %RC%
 
 :dsh_still_running
-echo [err] DSH не закрылся за 90 сек >> "%LOG%"
-echo [ОШИБКА] DSH не закрылся за 90 секунд. Закрой вручную (и в трее) и запусти bat снова.
+echo [err] DSH РЅРµ Р·Р°РєСЂС‹Р»СЃСЏ Р·Р° 90 СЃРµРє >> "%LOG%"
+echo [РћРЁРР‘РљРђ] DSH РЅРµ Р·Р°РєСЂС‹Р»СЃСЏ Р·Р° 90 СЃРµРєСѓРЅРґ. Р—Р°РєСЂРѕР№ РІСЂСѓС‡РЅСѓСЋ (Рё РІ С‚СЂРµРµ) Рё Р·Р°РїСѓСЃС‚Рё bat СЃРЅРѕРІР°.
 pause
 exit /b 1

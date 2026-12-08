@@ -1,14 +1,16 @@
+﻿/* НЕ ПРИМЕНЯТЬ: локальные правки платформы DSH запрещены (решение владельца 08.12.2026, AGENTS.md).
+   Файл сохранён как документация подхода. См. README.md в этой папке. */
 #!/usr/bin/env node
 /**
- * patch_dsh.mjs — HMR runExclusiveDetached: same-size in-place патч app.asar.
+ * patch_dsh.mjs вЂ” HMR runExclusiveDetached: same-size in-place РїР°С‚С‡ app.asar.
  *
- * Принципы (после инцидента 08.12):
- *  - НИКАКОЙ перепаковки архива: размеры/offsets не меняются; правится только
- *    тело двух файлов той же длины + hex-строки integrity в header (та же длина).
- *    Поэтому unpacked-файлы (1666, вкл. native .node) не затрагиваются.
- *  - Верификация ДО и ПОСЛЕ swap — официальной библиотекой @electron/asar,
- *    плюс синтаксическая компиляция ESM двумя способами (vm.SourceTextModule).
- *  - Бэкап обязателен; при любой ошибке верификации — swap не выполняется.
+ * РџСЂРёРЅС†РёРїС‹ (РїРѕСЃР»Рµ РёРЅС†РёРґРµРЅС‚Р° 08.12):
+ *  - РќРРљРђРљРћР™ РїРµСЂРµРїР°РєРѕРІРєРё Р°СЂС…РёРІР°: СЂР°Р·РјРµСЂС‹/offsets РЅРµ РјРµРЅСЏСЋС‚СЃСЏ; РїСЂР°РІРёС‚СЃСЏ С‚РѕР»СЊРєРѕ
+ *    С‚РµР»Рѕ РґРІСѓС… С„Р°Р№Р»РѕРІ С‚РѕР№ Р¶Рµ РґР»РёРЅС‹ + hex-СЃС‚СЂРѕРєРё integrity РІ header (С‚Р° Р¶Рµ РґР»РёРЅР°).
+ *    РџРѕСЌС‚РѕРјСѓ unpacked-С„Р°Р№Р»С‹ (1666, РІРєР». native .node) РЅРµ Р·Р°С‚СЂР°РіРёРІР°СЋС‚СЃСЏ.
+ *  - Р’РµСЂРёС„РёРєР°С†РёСЏ Р”Рћ Рё РџРћРЎР›Р• swap вЂ” РѕС„РёС†РёР°Р»СЊРЅРѕР№ Р±РёР±Р»РёРѕС‚РµРєРѕР№ @electron/asar,
+ *    РїР»СЋСЃ СЃРёРЅС‚Р°РєСЃРёС‡РµСЃРєР°СЏ РєРѕРјРїРёР»СЏС†РёСЏ ESM РґРІСѓРјСЏ СЃРїРѕСЃРѕР±Р°РјРё (vm.SourceTextModule).
+ *  - Р‘СЌРєР°Рї РѕР±СЏР·Р°С‚РµР»РµРЅ; РїСЂРё Р»СЋР±РѕР№ РѕС€РёР±РєРµ РІРµСЂРёС„РёРєР°С†РёРё вЂ” swap РЅРµ РІС‹РїРѕР»РЅСЏРµС‚СЃСЏ.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +42,7 @@ const HMR_INSERT =
   "\t\t\treturn this.executing.exit(() => this.runExclusive(operation));\n" +
   "\t\t}";
 
-// === 1. Проверка блокировки ================================================
+// === 1. РџСЂРѕРІРµСЂРєР° Р±Р»РѕРєРёСЂРѕРІРєРё ================================================
 function isLocked() {
   try {
     const fd = fs.openSync(ASAR, "r+");
@@ -51,7 +53,7 @@ function isLocked() {
   }
 }
 
-// === 2. Парсинг архива =====================================================
+// === 2. РџР°СЂСЃРёРЅРі Р°СЂС…РёРІР° =====================================================
 function parseArchive(raw) {
   const jsonLen = raw.readUInt32LE(12);
   const dataStart = 16 + jsonLen + ((4 - (jsonLen % 4)) % 4);
@@ -63,17 +65,17 @@ function findEntry(header, targetPath) {
   const parts = targetPath.split("\\");
   let node = header;
   for (const p of parts) {
-    if (!node.files || !node.files[p]) throw new Error("не найден " + targetPath);
+    if (!node.files || !node.files[p]) throw new Error("РЅРµ РЅР°Р№РґРµРЅ " + targetPath);
     node = node.files[p];
-    if (node.files) node = { files: node.files, ...node }; // ветка
+    if (node.files) node = { files: node.files, ...node }; // РІРµС‚РєР°
   }
   return node;
 }
 
-// === 3. Компенсация длины внутри комментариев ==============================
-// УДАЛЯЕМ ровно needLen символов из /* ... */ блоков — синтаксис не ломается,
-// а длина файла уменьшается ровно на столько, сколько добавит вставка.
-// Не удаляем: \n, '*', '/', '\\', кавычки.
+// === 3. РљРѕРјРїРµРЅСЃР°С†РёСЏ РґР»РёРЅС‹ РІРЅСѓС‚СЂРё РєРѕРјРјРµРЅС‚Р°СЂРёРµРІ ==============================
+// РЈР”РђР›РЇР•Рњ СЂРѕРІРЅРѕ needLen СЃРёРјРІРѕР»РѕРІ РёР· /* ... */ Р±Р»РѕРєРѕРІ вЂ” СЃРёРЅС‚Р°РєСЃРёСЃ РЅРµ Р»РѕРјР°РµС‚СЃСЏ,
+// Р° РґР»РёРЅР° С„Р°Р№Р»Р° СѓРјРµРЅСЊС€Р°РµС‚СЃСЏ СЂРѕРІРЅРѕ РЅР° СЃС‚РѕР»СЊРєРѕ, СЃРєРѕР»СЊРєРѕ РґРѕР±Р°РІРёС‚ РІСЃС‚Р°РІРєР°.
+// РќРµ СѓРґР°Р»СЏРµРј: \n, '*', '/', '\\', РєР°РІС‹С‡РєРё.
 function removeFromCommentBlocks(content, needLen, where) {
   const re = /\/\*[\s\S]*?\*\//g;
   const removeIdx = new Set();
@@ -87,7 +89,7 @@ function removeFromCommentBlocks(content, needLen, where) {
     }
   }
   if (removeIdx.size < needLen) {
-    throw new Error(`[${where}] в комментариях недостаточно символов для компенсации: ${removeIdx.size}/${needLen}`);
+    throw new Error(`[${where}] РІ РєРѕРјРјРµРЅС‚Р°СЂРёСЏС… РЅРµРґРѕСЃС‚Р°С‚РѕС‡РЅРѕ СЃРёРјРІРѕР»РѕРІ РґР»СЏ РєРѕРјРїРµРЅСЃР°С†РёРё: ${removeIdx.size}/${needLen}`);
   }
   let out = "";
   for (let i = 0; i < content.length; i++) {
@@ -96,37 +98,37 @@ function removeFromCommentBlocks(content, needLen, where) {
   return out;
 }
 
-// === 4. Патч содержимого двух файлов =======================================
+// === 4. РџР°С‚С‡ СЃРѕРґРµСЂР¶РёРјРѕРіРѕ РґРІСѓС… С„Р°Р№Р»РѕРІ =======================================
 function patchHmr(content) {
   if (content.includes("runExclusiveDetached")) {
-    log("hmr: уже пропатчен");
+    log("hmr: СѓР¶Рµ РїСЂРѕРїР°С‚С‡РµРЅ");
     return content;
   }
   const origLen = content.length;
-  // 4.1 компенсация: удалить в комментариях столько же символов, сколько добавим
+  // 4.1 РєРѕРјРїРµРЅСЃР°С†РёСЏ: СѓРґР°Р»РёС‚СЊ РІ РєРѕРјРјРµРЅС‚Р°СЂРёСЏС… СЃС‚РѕР»СЊРєРѕ Р¶Рµ СЃРёРјРІРѕР»РѕРІ, СЃРєРѕР»СЊРєРѕ РґРѕР±Р°РІРёРј
   let out = removeFromCommentBlocks(content, HMR_INSERT.length, "hmr");
-  // 4.2 вставка метода перед runReload
+  // 4.2 РІСЃС‚Р°РІРєР° РјРµС‚РѕРґР° РїРµСЂРµРґ runReload
   const needle = "\n\t\trunReload(operation) {";
   const at = out.indexOf(needle);
-  if (at === -1) throw new Error("hmr: не найден runReload");
+  if (at === -1) throw new Error("hmr: РЅРµ РЅР°Р№РґРµРЅ runReload");
   out = out.slice(0, at) + HMR_INSERT + out.slice(at);
-  if (out.length !== origLen) throw new Error(`hmr: размер изменился ${origLen}->${out.length}`);
+  if (out.length !== origLen) throw new Error(`hmr: СЂР°Р·РјРµСЂ РёР·РјРµРЅРёР»СЃСЏ ${origLen}->${out.length}`);
   return out;
 }
 function patchPm(content) {
   const OLD = "hmr.runExclusive(apply)";
   const NEW = "hmr.runExclusiveDetached(apply)";
   if (content.includes(NEW)) {
-    log("pm: уже пропатчен");
+    log("pm: СѓР¶Рµ РїСЂРѕРїР°С‚С‡РµРЅ");
     return content;
   }
   const origLen = content.length;
   const n = content.split(OLD).length - 1;
-  if (n !== 1) throw new Error(`pm: вхождений ${OLD}: ${n} (ожидал 1)`);
+  if (n !== 1) throw new Error(`pm: РІС…РѕР¶РґРµРЅРёР№ ${OLD}: ${n} (РѕР¶РёРґР°Р» 1)`);
   const add = NEW.length - OLD.length;
   let out = removeFromCommentBlocks(content, add, "pm");
   out = out.replace(OLD, NEW);
-  if (out.length !== origLen) throw new Error(`pm: размер изменился ${origLen}->${out.length}`);
+  if (out.length !== origLen) throw new Error(`pm: СЂР°Р·РјРµСЂ РёР·РјРµРЅРёР»СЃСЏ ${origLen}->${out.length}`);
   return out;
 }
 
@@ -138,39 +140,39 @@ function blocksHex(buf, blockSize) {
   return out;
 }
 
-// Замена старой hex-строки на новую ТОЛЬКО в пределах JSON-заголовка.
-// При одном блоке integrity.hash == blocks[0] — заменяем ВСЕ вхождения (это одно значение).
+// Р—Р°РјРµРЅР° СЃС‚Р°СЂРѕР№ hex-СЃС‚СЂРѕРєРё РЅР° РЅРѕРІСѓСЋ РўРћР›Р¬РљРћ РІ РїСЂРµРґРµР»Р°С… JSON-Р·Р°РіРѕР»РѕРІРєР°.
+// РџСЂРё РѕРґРЅРѕРј Р±Р»РѕРєРµ integrity.hash == blocks[0] вЂ” Р·Р°РјРµРЅСЏРµРј Р’РЎР• РІС…РѕР¶РґРµРЅРёСЏ (СЌС‚Рѕ РѕРґРЅРѕ Р·РЅР°С‡РµРЅРёРµ).
 function replaceInHeader(raw, jsonLen, oldHex, newHex, label) {
-  if (oldHex.length !== newHex.length) throw new Error(`[${label}] длина hex изменилась`);
+  if (oldHex.length !== newHex.length) throw new Error(`[${label}] РґР»РёРЅР° hex РёР·РјРµРЅРёР»Р°СЃСЊ`);
   const from = 16, to = 16 + jsonLen;
   const hay = raw.subarray(from, to);
   const oldBuf = Buffer.from(oldHex, "utf8");
   const newBuf = Buffer.from(newHex, "utf8");
   let pos = hay.indexOf(oldBuf);
-  if (pos === -1) throw new Error(`[${label}] не найдена старая hex в header`);
+  if (pos === -1) throw new Error(`[${label}] РЅРµ РЅР°Р№РґРµРЅР° СЃС‚Р°СЂР°СЏ hex РІ header`);
   let count = 0;
   while (pos !== -1) {
     newBuf.copy(raw, from + pos);
     count++;
     pos = hay.indexOf(oldBuf, pos + 1);
-    if (count > 8) throw new Error(`[${label}] слишком много вхождений — ручная проверка`);
+    if (count > 8) throw new Error(`[${label}] СЃР»РёС€РєРѕРј РјРЅРѕРіРѕ РІС…РѕР¶РґРµРЅРёР№ вЂ” СЂСѓС‡РЅР°СЏ РїСЂРѕРІРµСЂРєР°`);
   }
   return raw;
 }
 
-// === 6. Верификация ========================================================
+// === 6. Р’РµСЂРёС„РёРєР°С†РёСЏ ========================================================
 function verifyWithOfficialAsar(filePath, expectHmr, expectPm) {
-  // 6.1 listPackage: парсит архив официальным путём; упадёт если header/формат битый
+  // 6.1 listPackage: РїР°СЂСЃРёС‚ Р°СЂС…РёРІ РѕС„РёС†РёР°Р»СЊРЅС‹Рј РїСѓС‚С‘Рј; СѓРїР°РґС‘С‚ РµСЃР»Рё header/С„РѕСЂРјР°С‚ Р±РёС‚С‹Р№
   const list = asar.listPackage(filePath);
-  if (!Array.isArray(list) || list.length < 1000) throw new Error("listPackage вернул подозрительно мало записей: " + (list && list.length));
-  // 6.2 extractFile для двух целевых путей
+  if (!Array.isArray(list) || list.length < 1000) throw new Error("listPackage РІРµСЂРЅСѓР» РїРѕРґРѕР·СЂРёС‚РµР»СЊРЅРѕ РјР°Р»Рѕ Р·Р°РїРёСЃРµР№: " + (list && list.length));
+  // 6.2 extractFile РґР»СЏ РґРІСѓС… С†РµР»РµРІС‹С… РїСѓС‚РµР№
   const hmr = asar.extractFile(filePath, HMR).toString("utf8");
   const pm = asar.extractFile(filePath, PM).toString("utf8");
-  if (expectHmr && !hmr.includes("runExclusiveDetached")) throw new Error("verify: hmr без runExclusiveDetached");
-  if (expectHmr && !hmr.includes("runReload")) throw new Error("verify: hmr повреждён (нет runReload)");
-  if (expectPm && !pm.includes("runExclusiveDetached(apply)")) throw new Error("verify: pm без замены");
-  if (!pm.includes("configure(operation)")) throw new Error("verify: pm повреждён (нет configure)");
-  // 6.3 синтаксический разбор как ESM (acorn, без исполнения кода)
+  if (expectHmr && !hmr.includes("runExclusiveDetached")) throw new Error("verify: hmr Р±РµР· runExclusiveDetached");
+  if (expectHmr && !hmr.includes("runReload")) throw new Error("verify: hmr РїРѕРІСЂРµР¶РґС‘РЅ (РЅРµС‚ runReload)");
+  if (expectPm && !pm.includes("runExclusiveDetached(apply)")) throw new Error("verify: pm Р±РµР· Р·Р°РјРµРЅС‹");
+  if (!pm.includes("configure(operation)")) throw new Error("verify: pm РїРѕРІСЂРµР¶РґС‘РЅ (РЅРµС‚ configure)");
+  // 6.3 СЃРёРЅС‚Р°РєСЃРёС‡РµСЃРєРёР№ СЂР°Р·Р±РѕСЂ РєР°Рє ESM (acorn, Р±РµР· РёСЃРїРѕР»РЅРµРЅРёСЏ РєРѕРґР°)
   compileModule(hmr, "hmr");
   compileModule(pm, "pm");
   return { hmrLen: hmr.length, pmLen: pm.length, files: list.length };
@@ -179,30 +181,30 @@ function compileModule(src, label) {
   try {
     acorn.parse(src, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
   } catch (e) {
-    throw new Error(`[${label}] синтаксис сломан: ${e.message}`);
+    throw new Error(`[${label}] СЃРёРЅС‚Р°РєСЃРёСЃ СЃР»РѕРјР°РЅ: ${e.message}`);
   }
 }
 
-// === 7. Главный путь =======================================================
+// === 7. Р“Р»Р°РІРЅС‹Р№ РїСѓС‚СЊ =======================================================
 function main() {
   log("=== patch_dsh.mjs (same-size in-place) ===");
   if (isLocked()) {
-    logErr("app.asar ЗАБЛОКИРОВАН — DSH запущен. Закрой DSH и запусти bat снова.");
+    logErr("app.asar Р—РђР‘Р›РћРљРР РћР’РђРќ вЂ” DSH Р·Р°РїСѓС‰РµРЅ. Р—Р°РєСЂРѕР№ DSH Рё Р·Р°РїСѓСЃС‚Рё bat СЃРЅРѕРІР°.");
     return 1;
   }
-  log("файл свободен");
+  log("С„Р°Р№Р» СЃРІРѕР±РѕРґРµРЅ");
   if (!fs.existsSync(BAK)) {
     fs.copyFileSync(ASAR, BAK);
-    log("бэкап создан:", BAK);
+    log("Р±СЌРєР°Рї СЃРѕР·РґР°РЅ:", BAK);
   } else {
-    log("бэкап уже есть:", BAK);
+    log("Р±СЌРєР°Рї СѓР¶Рµ РµСЃС‚СЊ:", BAK);
   }
   if (fs.existsSync(TMP)) fs.unlinkSync(TMP);
 
   const raw = Buffer.from(fs.readFileSync(ASAR));
   const origSize = raw.length;
   const { jsonLen, dataStart, header } = parseArchive(raw);
-  log(`архив: ${origSize} байт | jsonLen: ${jsonLen} | dataStart: ${dataStart}`);
+  log(`Р°СЂС…РёРІ: ${origSize} Р±Р°Р№С‚ | jsonLen: ${jsonLen} | dataStart: ${dataStart}`);
 
   const hEntry = findEntry(header, HMR);
   const pEntry = findEntry(header, PM);
@@ -214,64 +216,64 @@ function main() {
   const pOld = raw.subarray(dataStart + pOff, dataStart + pOff + pSize).toString("utf8");
   const hNew = patchHmr(hOld);
   const pNew = patchPm(pOld);
-  log(`патч подготовлен: hmr ${hSize} байт (та же длина: ${Buffer.byteLength(hNew) === hSize})`);
+  log(`РїР°С‚С‡ РїРѕРґРіРѕС‚РѕРІР»РµРЅ: hmr ${hSize} Р±Р°Р№С‚ (С‚Р° Р¶Рµ РґР»РёРЅР°: ${Buffer.byteLength(hNew) === hSize})`);
 
-  // 7.1 запись тела по тем же смещениям
+  // 7.1 Р·Р°РїРёСЃСЊ С‚РµР»Р° РїРѕ С‚РµРј Р¶Рµ СЃРјРµС‰РµРЅРёСЏРј
   const hBuf = Buffer.from(hNew, "utf8");
   const pBuf = Buffer.from(pNew, "utf8");
-  if (hBuf.length !== hSize) throw new Error("hmr: длина в байтах изменилась");
-  if (pBuf.length !== pSize) throw new Error("pm: длина в байтах изменилась");
+  if (hBuf.length !== hSize) throw new Error("hmr: РґР»РёРЅР° РІ Р±Р°Р№С‚Р°С… РёР·РјРµРЅРёР»Р°СЃСЊ");
+  if (pBuf.length !== pSize) throw new Error("pm: РґР»РёРЅР° РІ Р±Р°Р№С‚Р°С… РёР·РјРµРЅРёР»Р°СЃСЊ");
   hBuf.copy(raw, dataStart + hOff);
   pBuf.copy(raw, dataStart + pOff);
 
-  // 7.2 integrity: hash + blocks (та же длина строк)
+  // 7.2 integrity: hash + blocks (С‚Р° Р¶Рµ РґР»РёРЅР° СЃС‚СЂРѕРє)
   const blockSize = 4194304;
   for (const [label, entry, buf] of [["hmr", hEntry, hBuf], ["pm", pEntry, pBuf]]) {
     const oldI = entry.integrity || {};
     const newHash = sha256Hex(buf);
     const newBlocks = blocksHex(buf, blockSize);
     const oldBlocks = oldI.blocks || [];
-    if (newBlocks.length !== oldBlocks.length) throw new Error(`[${label}] число блоков изменилось`);
+    if (newBlocks.length !== oldBlocks.length) throw new Error(`[${label}] С‡РёСЃР»Рѕ Р±Р»РѕРєРѕРІ РёР·РјРµРЅРёР»РѕСЃСЊ`);
     replaceInHeader(raw, jsonLen, oldI.hash, newHash, label + ".hash");
     for (let i = 0; i < oldBlocks.length; i++) {
       if (oldBlocks[i] === oldI.hash) {
-        // хеш блока совпадает с хешем файла (файл < 4 МБ): уже заменён выше
-        if (newBlocks[i] !== newHash) throw new Error(`[${label}] блок ${i} != hash, а старый совпадал`);
+        // С…РµС€ Р±Р»РѕРєР° СЃРѕРІРїР°РґР°РµС‚ СЃ С…РµС€РµРј С„Р°Р№Р»Р° (С„Р°Р№Р» < 4 РњР‘): СѓР¶Рµ Р·Р°РјРµРЅС‘РЅ РІС‹С€Рµ
+        if (newBlocks[i] !== newHash) throw new Error(`[${label}] Р±Р»РѕРє ${i} != hash, Р° СЃС‚Р°СЂС‹Р№ СЃРѕРІРїР°РґР°Р»`);
         continue;
       }
       replaceInHeader(raw, jsonLen, oldBlocks[i], newBlocks[i], `${label}.block${i}`);
     }
-    // сверка с фактическим entry после замены (перечитываем JSON из raw)
+    // СЃРІРµСЂРєР° СЃ С„Р°РєС‚РёС‡РµСЃРєРёРј entry РїРѕСЃР»Рµ Р·Р°РјРµРЅС‹ (РїРµСЂРµС‡РёС‚С‹РІР°РµРј JSON РёР· raw)
     const hdr2 = JSON.parse(raw.subarray(16, 16 + jsonLen).toString("utf8"));
     const e2 = findEntry(hdr2, label === "hmr" ? HMR : PM);
-    if (e2.integrity.hash !== newHash) throw new Error(`[${label}] integrity не записался`);
-    log(`${label}: integrity обновлён (hash ${newHash.slice(0, 12)}…, blocks=${newBlocks.length})`);
+    if (e2.integrity.hash !== newHash) throw new Error(`[${label}] integrity РЅРµ Р·Р°РїРёСЃР°Р»СЃСЏ`);
+    log(`${label}: integrity РѕР±РЅРѕРІР»С‘РЅ (hash ${newHash.slice(0, 12)}вЂ¦, blocks=${newBlocks.length})`);
   }
 
-  // 7.3 сверка структуры: offsets/size не изменились
+  // 7.3 СЃРІРµСЂРєР° СЃС‚СЂСѓРєС‚СѓСЂС‹: offsets/size РЅРµ РёР·РјРµРЅРёР»РёСЃСЊ
   const hdrAfter = JSON.parse(raw.subarray(16, 16 + jsonLen).toString("utf8"));
   const h2 = findEntry(hdrAfter, HMR), p2 = findEntry(hdrAfter, PM);
-  if (Number(h2.offset) !== hOff || Number(h2.size) !== hSize) throw new Error("hmr: offset/size изменились!");
-  if (Number(p2.offset) !== pOff || Number(p2.size) !== pSize) throw new Error("pm: offset/size изменились!");
-  if (raw.length !== origSize) throw new Error("размер архива изменился!");
+  if (Number(h2.offset) !== hOff || Number(h2.size) !== hSize) throw new Error("hmr: offset/size РёР·РјРµРЅРёР»РёСЃСЊ!");
+  if (Number(p2.offset) !== pOff || Number(p2.size) !== pSize) throw new Error("pm: offset/size РёР·РјРµРЅРёР»РёСЃСЊ!");
+  if (raw.length !== origSize) throw new Error("СЂР°Р·РјРµСЂ Р°СЂС…РёРІР° РёР·РјРµРЅРёР»СЃСЏ!");
 
-  // 7.4 запись temp
+  // 7.4 Р·Р°РїРёСЃСЊ temp
   fs.writeFileSync(TMP, raw);
-  log("temp записан:", TMP, raw.length, "байт");
+  log("temp Р·Р°РїРёСЃР°РЅ:", TMP, raw.length, "Р±Р°Р№С‚");
 
-  // 7.5 верификация официальным asar ДО swap
+  // 7.5 РІРµСЂРёС„РёРєР°С†РёСЏ РѕС„РёС†РёР°Р»СЊРЅС‹Рј asar Р”Рћ swap
   const v1 = verifyWithOfficialAsar(TMP, true, true);
-  log(`verify(temp): OK | файлов ${v1.files} | hmr ${v1.hmrLen} | pm ${v1.pmLen}`);
+  log(`verify(temp): OK | С„Р°Р№Р»РѕРІ ${v1.files} | hmr ${v1.hmrLen} | pm ${v1.pmLen}`);
 
-  // 7.6 атомарный swap
+  // 7.6 Р°С‚РѕРјР°СЂРЅС‹Р№ swap
   fs.renameSync(TMP, ASAR);
-  log("swap выполнен");
+  log("swap РІС‹РїРѕР»РЅРµРЅ");
 
-  // 7.7 верификация после swap
+  // 7.7 РІРµСЂРёС„РёРєР°С†РёСЏ РїРѕСЃР»Рµ swap
   const v2 = verifyWithOfficialAsar(ASAR, true, true);
-  log(`verify(asar): OK | файлов ${v2.files}`);
+  log(`verify(asar): OK | С„Р°Р№Р»РѕРІ ${v2.files}`);
 
-  log("ГОТОВО: патч применён, архив проверен официальной библиотекой. Можно открывать DSH.");
+  log("Р“РћРўРћР’Рћ: РїР°С‚С‡ РїСЂРёРјРµРЅС‘РЅ, Р°СЂС…РёРІ РїСЂРѕРІРµСЂРµРЅ РѕС„РёС†РёР°Р»СЊРЅРѕР№ Р±РёР±Р»РёРѕС‚РµРєРѕР№. РњРѕР¶РЅРѕ РѕС‚РєСЂС‹РІР°С‚СЊ DSH.");
   return 0;
 }
 
