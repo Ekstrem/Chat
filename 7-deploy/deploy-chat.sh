@@ -125,11 +125,18 @@ if [ -n "$CUR_IMG" ]; then
 fi
 
 # --- 3) пересоздание ---
+# Лимиты (защита от троттлинга хостера, решение владельца 08.12):
+#  --memory 384m      — .NET держит 195–222 МБ; 256 МБ было 83% лимита (риск OOM)
+#  --cpus ${CHAT_CPUS} — жёсткий потолок CPU: даже при шторме миграций контейнер
+#                       не может выйти за него, хост не получает 80%+ нагрузки
+#  --restart on-failure:5 — НЕ бесконечный цикл: при падении миграций после 5 попыток
+#                       контейнер остаётся лежать, а не жжёт CPU вечно
 $P podman rm -f "$CONTAINER" >/dev/null 2>&1 || true
 $P podman run -d --name "$CONTAINER" \
   --network xdiary \
-  --restart unless-stopped \
-  --memory 256m \
+  --restart on-failure:5 \
+  --memory "${CHAT_MEMORY:-384m}" \
+  --cpus "${CHAT_CPUS:-1.5}" \
   --pids-limit 512 \
   --read-only --tmpfs /tmp \
   -p "127.0.0.1:${HOST_PORT}:8080" \

@@ -1,0 +1,14 @@
+[Unit]
+Description=Chat MS CPU watchdog (защита от троттлинга хостера)
+After=podman.service
+Documentation=file:/opt/chat/7-deploy/runbooks/cpu-protection.md
+
+[Service]
+Type=oneshot
+User=deploy
+EnvironmentFile=-/opt/chat/7-deploy/chat-watchdog.env
+ExecStart=/opt/chat/7-deploy/scripts/chat-cpu-watchdog.sh
+# Сторож не должен сам стать проблемой: жёсткий таймаут
+TimeoutStartSec=90
+Nice=10
+IOSchedulingClass=idle
