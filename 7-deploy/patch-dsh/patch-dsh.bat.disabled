@@ -1,0 +1,74 @@
+@echo off
+setlocal EnableExtensions EnableDelayedExpansion
+title=Patch DSH app.asar (HMR nested fix)
+set "LOG=%~dp0patch-dsh.log"
+echo ============================================================ > "%LOG%"
+echo   [%date% %time%] Patch DSH app.asar - start >> "%LOG%"
+echo ============================================================ >> "%LOG%"
+
+echo.
+echo [start] DSH app.asar patch - лог: %LOG%
+echo [start] %date% %time%  >> "%LOG%"
+
+REM --- 1. Ожидание закрытия DeepSeek Harness (до 90 сек) ---
+echo [step] ожидание закрытия DSH...  >> "%LOG%"
+set "waited=0"
+:wait_loop
+tasklist /FI "IMAGENAME eq DeepSeek Harness.exe" 2>nul | find /I "DeepSeek Harness.exe" >nul
+if errorlevel 1 goto dsh_closed
+set /a waited+=3
+if !waited! geq 90 goto dsh_still_running
+timeout /t 3 /nobreak >nul
+goto wait_loop
+
+:dsh_closed
+echo [ok] DSH закрыт (ждёте сек: !waited!)  >> "%LOG%"
+echo [OK] DSH закрыт %date% %time%
+goto find_python
+
+:dsh_still_running
+echo [err] DSH не закрылся за 90 сек  >> "%LOG%"
+echo [ОШИБКА] DSH не закрылся за 90 секунд. Закрой вручную и запусти bat снова.
+pause
+exit /b 1
+
+:find_python
+REM --- 2. Поиск python ---
+set "PYEXE="
+if exist "C:\Users\About\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe" (
+    set "PYEXE=C:\Users\About\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+) else (
+    where python >nul 2>nul && set "PYEXE=python"
+)
+if not defined PYEXE (
+    echo [err] python не найден  >> "%LOG%"
+    echo [ОШИБКА] Python не найден. См. лог: %LOG%
+    pause
+    exit /b 2
+)
+echo [ok] python: %PYEXE%  >> "%LOG%"
+echo [OK] python: %PYEXE%
+
+REM --- 3. Патч ---
+echo [step] запуск patch_dsh.py...  >> "%LOG%"
+"%PYEXE%" "%~dp0patch_dsh.py" >> "%LOG%" 2>&1
+set "RC=%ERRORLEVEL%"
+echo [rc] patch_dsh.py exit code: %RC%  >> "%LOG%"
+
+echo.
+if "%RC%"=="0" (
+    echo [done] ПАТЧ ПРИМЕНЁН (rc=0)  >> "%LOG%"
+    echo ============================================================
+    echo   ГОТОВО: патч применён и проверен.
+    echo   Можно открывать DeepSeek Harness. Лог: %LOG%
+    echo ============================================================
+) else (
+    echo [done] ПАТЧ НЕ ПРИМЕНЁН (rc=%RC%)  >> "%LOG%"
+    echo ============================================================
+    echo   ПАТЧ НЕ ПРИМЕНЁН (код %RC%).
+    echo   Лог: %LOG% - отправь его @DO.
+    echo ============================================================
+)
+echo.
+pause
+exit /b %RC%
