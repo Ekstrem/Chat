@@ -501,6 +501,52 @@ test('холодный старт: ctx.agents.list() пуст — мосты п�
   }
 })
 
+test('реестровый мост не забирается agent/created: закрытие треда не останавливает heartbeat', async () => {
+  // AR 4b04e798: реестровый мост живёт на plugin ctx, а не на активации треда. Это не leak:
+  // heartbeat неактивной сессии — обязанность §4.5, а не запуск владельца агента.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-registry-owner-'))
+  const registrationFile = path.join(directory, 'registrations.json')
+  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
+    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-late', updatedAt: 1 },
+  ] }))
+  const plugin = await loadPlugin()
+  const agents = new Map()
+  const ctx = fakeContext({ agents })
+  const { fetchMock } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  globalThis.fetch = fetchMock
+  const unregister = plugin.apply(ctx, {
+    registrationFile, product: 'Chat', push: { enabled: true, stateDirectory: directory, pollMs: 20 },
+  })
+  const heartbeat = path.join(directory, 'session-late.heartbeat.json')
+  try {
+    for (let i = 0; i < 100 && !(await fs.stat(heartbeat).catch(() => null)); i += 1) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const first = JSON.parse(await fs.readFile(heartbeat, 'utf8')).at
+    // Агент появился позже: его cleanup не должен гасить реестровый мост.
+    agents.set('session-late', {
+      session: { id: 'session-late' }, followup: () => {},
+      ctx: { effect: (setup) => { ctx.effects.push(setup) } },
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    const cleanup = await ctx.effects[ctx.effects.length - 1]()
+    cleanup()
+    for (let i = 0; i < 100; i += 1) {
+      await new Promise((r) => setTimeout(r, 20))
+      const current = JSON.parse(await fs.readFile(heartbeat, 'utf8')).at
+      if (current > first) {
+        assert.ok(current > first)
+        return
+      }
+    }
+    assert.fail('heartbeat остановился после dispose агента')
+  } finally {
+    unregister?.()
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('холодный старт: list() отдаёт 1 агента, остальные появляются позже — добирает до стабилизации', async () => {
   // Снимок DO 66307dfc: на apply list()=1 из 16 (только тронутый в GUI тред). Прежний
   // reconcile выходил при bridges >= liveAgents, т.е. после ПЕРВОГО подняты 1 и выход —
