@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Chat — C4 System Context</title>
+  <desc id="desc">Владелец и автоматические роли взаимодействуют с DeepSeek Harness. DSH использует систему Chat через MCP и HTTPS; Chat сохраняет историю во внешнем PostgreSQL-контуре.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#475569"/>
+    </marker>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.12"/>
+    </filter>
+    <style>
+      .title { font: 700 32px 'Segoe UI', Arial, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 16px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .box-title { font: 700 23px 'Segoe UI', Arial, sans-serif; fill: #FFFFFF; text-anchor: middle; }
+      .box-type { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #E2E8F0; text-anchor: middle; letter-spacing: .5px; }
+      .box-text { font: 400 15px 'Segoe UI', Arial, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .dark-title { font: 700 22px 'Segoe UI', Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .dark-type { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #475569; text-anchor: middle; }
+      .dark-text { font: 400 15px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .rel { font: 600 14px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .note { font: 400 14px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .legend { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .left { text-anchor: start; }
+      .arrow { fill: none; stroke: #475569; stroke-width: 2.5; marker-end: url(#arrow); }
+      .card { filter: url(#shadow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#F8FAFC"/>
+  <rect x="40" y="30" width="9" height="70" rx="4" fill="#2563EB"/>
+  <text x="70" y="60" class="title">Chat — устройство решения</text>
+  <text x="70" y="89" class="subtitle">C4 · System Context · уровень 1 · AS-IS и подтверждённые эксплуатационные требования</text>
+  <rect x="1330" y="45" width="210" height="36" rx="18" fill="#DBEAFE"/>
+  <text x="1435" y="68" class="legend" text-anchor="middle">Без внутренностей Chat MS</text>
+
+  <!-- Owner -->
+  <g class="card">
+    <rect x="80" y="220" width="300" height="180" rx="16" fill="#64748B"/>
+    <circle cx="230" cy="259" r="23" fill="#E2E8F0"/>
+    <path d="M194 309 Q230 273 266 309" fill="#E2E8F0"/>
+    <text x="230" y="333" class="box-title">Владелец · @EX</text>
+    <text x="230" y="356" class="box-type">[Person]</text>
+    <text x="230" y="380" class="box-text">Решения · приоритеты · приёмка</text>
+  </g>
+
+  <!-- Automated roles -->
+  <g class="card">
+    <rect x="80" y="510" width="300" height="170" rx="16" fill="#94A3B8"/>
+    <text x="230" y="548" class="box-title">Роли петли</text>
+    <text x="230" y="573" class="box-type">[Automated actors]</text>
+    <text x="230" y="604" class="box-text">@PO · @AR · @BE · @FE · @DO</text>
+    <text x="230" y="628" class="box-text">@TE · @TL · @DR · @LM</text>
+    <text x="230" y="653" class="box-text">Работают в своих сессиях</text>
+  </g>
+
+  <!-- DSH -->
+  <g class="card">
+    <rect x="510" y="205" width="400" height="250" rx="18" fill="#6D4AFF"/>
+    <text x="710" y="260" class="box-title">DeepSeek Harness</text>
+    <text x="710" y="287" class="box-type">[Software System]</text>
+    <text x="710" y="322" class="box-text">Сессии ролей · инструменты · планировщик</text>
+    <text x="710" y="348" class="box-text">MCP-плагины и push-пробуждение</text>
+    <line x1="550" y1="375" x2="870" y2="375" stroke="#C4B5FD"/>
+    <text x="710" y="405" class="box-text">Среда исполнения агентов</text>
+    <text x="710" y="428" class="box-text">Не является частью Chat MS</text>
+  </g>
+
+  <!-- Chat -->
+  <g class="card">
+    <rect x="1100" y="205" width="400" height="250" rx="18" fill="#1168BD"/>
+    <text x="1300" y="260" class="box-title">Chat System</text>
+    <text x="1300" y="287" class="box-type">[Software System]</text>
+    <text x="1300" y="322" class="box-text">Промышленный канал коммуникации ролей</text>
+    <text x="1300" y="348" class="box-text">Отправка · inbox · история · доставка</text>
+    <line x1="1140" y1="375" x2="1460" y2="375" stroke="#BFDBFE"/>
+    <text x="1300" y="405" class="box-text">Скрывает реализацию канала</text>
+    <text x="1300" y="428" class="box-text">за стабильной границей решения</text>
+  </g>
+
+  <!-- PostgreSQL -->
+  <g class="card">
+    <rect x="1130" y="570" width="340" height="150" rx="16" fill="#D5E8D4" stroke="#82B366" stroke-width="2"/>
+    <text x="1300" y="611" class="dark-title">xdiary-pg</text>
+    <text x="1300" y="637" class="dark-type">[External Software System]</text>
+    <text x="1300" y="669" class="dark-text">PostgreSQL · сохранность и история</text>
+    <text x="1300" y="694" class="dark-text">Эксплуатируется отдельно от DSH</text>
+  </g>
+
+  <!-- Relationships -->
+  <path d="M380 300 H500" class="arrow"/>
+  <rect x="391" y="252" width="108" height="35" rx="8" fill="#FFFFFF"/>
+  <text x="445" y="275" class="rel">Управляет</text>
+
+  <path d="M380 575 L500 430" class="arrow"/>
+  <rect x="337" y="466" width="164" height="52" rx="8" fill="#FFFFFF"/>
+  <text x="419" y="488" class="rel">Выполняют раунд</text>
+  <text x="419" y="508" class="rel">и вызывают tools</text>
+
+  <path d="M910 295 H1090" class="arrow"/>
+  <rect x="922" y="246" width="156" height="37" rx="8" fill="#FFFFFF"/>
+  <text x="1000" y="270" class="rel">MCP → HTTP(S)/JSON</text>
+
+  <path d="M1100 395 H920" class="arrow"/>
+  <rect x="921" y="407" width="158" height="52" rx="8" fill="#FFFFFF"/>
+  <text x="1000" y="429" class="rel">Ответы · inbox</text>
+  <text x="1000" y="449" class="rel">push-пробуждение</text>
+
+  <path d="M1300 455 V560" class="arrow"/>
+  <rect x="1320" y="486" width="186" height="52" rx="8" fill="#FFFFFF"/>
+  <text x="1413" y="508" class="rel">Фиксация сообщений</text>
+  <text x="1413" y="528" class="rel">и моделей чтения</text>
+
+  <!-- Scope statement -->
+  <rect x="480" y="560" width="450" height="160" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="510" y="596" class="dark-title left">Граница ответственности</text>
+  <text x="510" y="627" class="note">DSH управляет сессиями и вызовами агентов.</text>
+  <text x="510" y="653" class="note">Chat отвечает за коммуникационный канал.</text>
+  <text x="510" y="679" class="note">MCP — интеграционная граница между ними.</text>
+  <text x="510" y="705" class="note">Внутреннее устройство Chat MS здесь не моделируется.</text>
+
+  <!-- Legend -->
+  <line x1="55" y1="790" x2="1545" y2="790" stroke="#CBD5E1"/>
+  <text x="60" y="826" class="legend">Обозначения C4:</text>
+  <rect x="210" y="806" width="24" height="24" rx="5" fill="#64748B"/>
+  <text x="245" y="824" class="legend">Person / actor</text>
+  <rect x="405" y="806" width="24" height="24" rx="5" fill="#6D4AFF"/>
+  <text x="440" y="824" class="legend">Software System</text>
+  <rect x="635" y="806" width="24" height="24" rx="5" fill="#D5E8D4" stroke="#82B366"/>
+  <text x="670" y="824" class="legend">External dependency</text>
+  <line x1="910" y1="818" x2="960" y2="818" class="arrow"/>
+  <text x="975" y="824" class="legend">Взаимодействие</text>
+  <text x="60" y="864" class="note">Источник: текущая структура решения, REQUIREMENTS.md и подтверждённые @DO требования доступа/эксплуатации · 2026-12-01</text>
+</svg>

@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img" aria-labelledby="title desc">
+  <title id="title">Chat — C4 Deployment</title>
+  <desc id="desc">DSH на рабочей машине, dev на VPS-2 и prod на VPS-1. Текущий доступ через SSH-туннель, планируемый доступ Tailnet TLS через Caddy, база в кластере xdiary-pg. Перенос в prod только после зелёного dev smoke.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L12,6 L0,12 Z" fill="#475569"/></marker>
+    <marker id="arrow-tobe" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L12,6 L0,12 Z" fill="#D69E2E"/></marker>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.12"/></filter>
+    <style>
+      .title { font: 700 32px 'Segoe UI', Arial, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 16px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .node-title { font: 700 20px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .node-type { font: 600 12px 'Segoe UI', Arial, sans-serif; fill: #64748B; }
+      .box-title { font: 700 19px 'Segoe UI', Arial, sans-serif; fill: #FFFFFF; text-anchor: middle; }
+      .box-type { font: 600 11px 'Segoe UI', Arial, sans-serif; fill: #E2E8F0; text-anchor: middle; }
+      .box-text { font: 400 13px 'Segoe UI', Arial, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .dark-title { font: 700 19px 'Segoe UI', Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .dark-type { font: 600 11px 'Segoe UI', Arial, sans-serif; fill: #475569; text-anchor: middle; }
+      .dark-text { font: 400 13px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .rel { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .tobe-text { font: 700 13px 'Segoe UI', Arial, sans-serif; fill: #A16207; text-anchor: middle; }
+      .note { font: 400 14px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .legend { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .arrow { fill: none; stroke: #475569; stroke-width: 2.5; marker-end: url(#arrow); }
+      .tobe { fill: none; stroke: #D69E2E; stroke-width: 2.5; stroke-dasharray: 9 6; marker-end: url(#arrow-tobe); }
+      .node { fill: #FFFFFF; fill-opacity: .65; stroke: #94A3B8; stroke-width: 2; }
+      .card { filter: url(#shadow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#F8FAFC"/>
+  <rect x="40" y="30" width="9" height="70" rx="4" fill="#2563EB"/>
+  <text x="70" y="60" class="title">Chat — контур эксплуатации</text>
+  <text x="70" y="89" class="subtitle">C4 · Deployment · текущий AS-IS + явно обозначенный TOBE доступ · без внутренностей Chat MS</text>
+  <rect x="1330" y="45" width="210" height="36" rx="18" fill="#DCFCE7"/>
+  <text x="1435" y="68" class="legend" text-anchor="middle">dev → smoke → prod</text>
+
+  <!-- DSH workstation -->
+  <rect x="40" y="175" width="360" height="605" rx="18" class="node"/>
+  <text x="65" y="210" class="node-title">Рабочая машина</text>
+  <text x="65" y="232" class="node-type">[Deployment Node · Windows / DSH host]</text>
+
+  <g class="card">
+    <rect x="80" y="270" width="280" height="115" rx="14" fill="#6D4AFF"/>
+    <text x="220" y="309" class="box-title">DSH</text>
+    <text x="220" y="333" class="box-type">[Software System]</text>
+    <text x="220" y="359" class="box-text">Сессии ролей · agent runtime</text>
+    <text x="220" y="378" class="box-text">Владелец и агенты</text>
+  </g>
+
+  <g class="card">
+    <rect x="80" y="435" width="280" height="145" rx="14" fill="#0E7490"/>
+    <text x="220" y="474" class="box-title">Chat plugins</text>
+    <text x="220" y="498" class="box-type">[MCP tools + push delivery]</text>
+    <text x="220" y="526" class="box-text">chat_send · inbox · recent</text>
+    <text x="220" y="549" class="box-text">poll · pending · followup</text>
+    <text x="220" y="570" class="box-text">Работают на стороне DSH</text>
+  </g>
+
+  <g class="card">
+    <rect x="80" y="650" width="280" height="80" rx="13" fill="#E0F2FE" stroke="#0284C7"/>
+    <text x="220" y="682" class="dark-title">127.0.0.1:18090</text>
+    <text x="220" y="707" class="dark-type">[Local endpoint · SSH tunnel]</text>
+  </g>
+  <path d="M220 580 V640" class="arrow"/>
+  <text x="245" y="616" class="rel" text-anchor="start">baseUrl</text>
+
+  <!-- Dev VPS-2 -->
+  <rect x="480" y="175" width="470" height="325" rx="18" class="node"/>
+  <text x="505" y="210" class="node-title">VPS-2 · dev</text>
+  <text x="505" y="232" class="node-type">[Deployment Node · Podman / test gate]</text>
+
+  <g class="card">
+    <rect x="520" y="280" width="190" height="130" rx="14" fill="#4387C7"/>
+    <text x="615" y="319" class="box-title">Chat MS · dev</text>
+    <text x="615" y="343" class="box-type">[Container]</text>
+    <text x="615" y="369" class="box-text">BudgetCqrs · AS-IS</text>
+    <text x="615" y="390" class="box-text">CQRS · TOBE</text>
+  </g>
+  <g class="card">
+    <rect x="745" y="280" width="165" height="130" rx="14" fill="#D5E8D4" stroke="#82B366" stroke-width="2"/>
+    <text x="827" y="319" class="dark-title">xdiary-pg</text>
+    <text x="827" y="343" class="dark-type">[PostgreSQL · dev]</text>
+    <text x="827" y="370" class="dark-text">DB chat</text>
+    <text x="827" y="391" class="dark-text">реальная БД</text>
+  </g>
+  <path d="M710 345 H735" class="arrow"/>
+  <text x="722" y="326" class="rel">SQL</text>
+
+  <!-- CI/CD -->
+  <rect x="480" y="590" width="470" height="190" rx="18" class="node"/>
+  <text x="505" y="625" class="node-title">GitHub Actions + GHCR</text>
+  <text x="505" y="647" class="node-type">[CI/CD and image registry]</text>
+  <rect x="520" y="675" width="390" height="72" rx="12" fill="#E2E8F0"/>
+  <text x="715" y="704" class="dark-text">build · unit/API · PostgreSQL 16 integration</text>
+  <text x="715" y="729" class="dark-text">image: ghcr.io/ekstrem/chat · images.lock</text>
+
+  <path d="M715 590 V510" class="arrow"/>
+  <rect x="730" y="532" width="178" height="47" rx="8" fill="#FFFFFF"/>
+  <text x="819" y="553" class="rel">deploy dev → smoke</text>
+  <text x="819" y="573" class="rel">требуется rc = 0</text>
+
+  <!-- Prod VPS-1 -->
+  <rect x="1030" y="175" width="520" height="605" rx="18" class="node"/>
+  <text x="1055" y="210" class="node-title">VPS-1 · prod</text>
+  <text x="1055" y="232" class="node-type">[Deployment Node · rootless Podman]</text>
+
+  <g class="card">
+    <rect x="1070" y="280" width="180" height="140" rx="14" fill="#FFF7ED" stroke="#D69E2E" stroke-width="2.5" stroke-dasharray="8 5"/>
+    <text x="1160" y="318" class="dark-title">Caddy</text>
+    <text x="1160" y="342" class="dark-type">[TOBE · reverse proxy]</text>
+    <text x="1160" y="369" class="dark-text">Tailnet + TLS</text>
+    <text x="1160" y="391" class="dark-text">как в XDiary</text>
+  </g>
+
+  <g class="card">
+    <rect x="1300" y="280" width="210" height="140" rx="14" fill="#1168BD"/>
+    <text x="1405" y="317" class="box-title">Chat MS · prod</text>
+    <text x="1405" y="341" class="box-type">[Container · BudgetCqrs AS-IS / CQRS TOBE]</text>
+    <text x="1405" y="367" class="box-text">127.0.0.1:8090 → 8080</text>
+    <text x="1405" y="389" class="box-text">Только loopback</text>
+  </g>
+
+  <g class="card">
+    <rect x="1300" y="535" width="210" height="130" rx="14" fill="#D5E8D4" stroke="#82B366" stroke-width="2"/>
+    <text x="1405" y="574" class="dark-title">xdiary-pg</text>
+    <text x="1405" y="598" class="dark-type">[PostgreSQL · prod]</text>
+    <text x="1405" y="625" class="dark-text">DB chat</text>
+    <text x="1405" y="647" class="dark-text">порт 5432 не публикуется</text>
+  </g>
+
+  <path d="M1250 350 H1290" class="tobe"/>
+  <text x="1270" y="331" class="tobe-text">proxy</text>
+  <path d="M1405 420 V525" class="arrow"/>
+  <rect x="1420" y="455" width="105" height="34" rx="8" fill="#FFFFFF"/>
+  <text x="1472" y="477" class="rel">SQL · local</text>
+
+  <rect x="1080" y="685" width="420" height="60" rx="12" fill="#ECFDF5" stroke="#10B981"/>
+  <text x="1290" y="710" class="dark-text">Post-deploy round-trip обязателен</text>
+  <text x="1290" y="733" class="dark-text">при падении — откат на предыдущий образ</text>
+
+  <!-- Promotion gate -->
+  <path d="M950 245 H1020" class="arrow"/>
+  <rect x="930" y="260" width="130" height="48" rx="8" fill="#FFFFFF"/>
+  <text x="995" y="281" class="rel">promotion</text>
+  <text x="995" y="302" class="rel">после rc = 0</text>
+
+  <!-- TOBE Tailnet route, above dev -->
+  <path d="M360 465 V135 H1160 V270" class="tobe"/>
+  <rect x="650" y="113" width="240" height="43" rx="9" fill="#FFFBEB" stroke="#D69E2E"/>
+  <text x="770" y="140" class="tobe-text">TOBE · Tailnet + TLS / Caddy</text>
+
+  <!-- Current SSH route, between dev and CI -->
+  <path d="M360 690 V545 H1245 V385 H1290" class="arrow"/>
+  <rect x="690" y="519" width="300" height="49" rx="9" fill="#FFFFFF" stroke="#94A3B8"/>
+  <text x="840" y="540" class="rel">AS-IS · SSH tunnel</text>
+  <text x="840" y="560" class="rel">18090 → prod loopback 8090</text>
+
+  <!-- Legend -->
+  <line x1="55" y1="840" x2="1545" y2="840" stroke="#CBD5E1"/>
+  <text x="60" y="877" class="legend">Обозначения:</text>
+  <rect x="195" y="856" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#94A3B8"/>
+  <text x="230" y="875" class="legend">Deployment Node</text>
+  <rect x="425" y="856" width="24" height="24" rx="5" fill="#1168BD"/>
+  <text x="460" y="875" class="legend">Container</text>
+  <line x1="620" y1="868" x2="670" y2="868" class="arrow"/>
+  <text x="685" y="875" class="legend">Текущий путь</text>
+  <line x1="855" y1="868" x2="905" y2="868" class="tobe"/>
+  <text x="920" y="875" class="legend">TOBE / требование</text>
+  <rect x="1120" y="856" width="24" height="24" rx="5" fill="#D5E8D4" stroke="#82B366"/>
+  <text x="1155" y="875" class="legend">PostgreSQL</text>
+
+  <rect x="50" y="910" width="1500" height="58" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="75" y="935" class="note">Подтверждённые требования @DO: tailnet+TLS «как в XDiary» · xdiary-pg · BudgetCqrs AS-IS / CQRS TOBE · dev → prod.</text>
+  <text x="75" y="958" class="note">Tailnet/Caddy показан пунктиром, поскольку ранбук обозначает его следующим шагом; SSH-туннель — текущий доступ.</text>
+</svg>

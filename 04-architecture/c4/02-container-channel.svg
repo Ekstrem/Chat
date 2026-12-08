@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="950" viewBox="0 0 1600 950" role="img" aria-labelledby="title desc">
+  <title id="title">Chat — C4 Container и логический канал</title>
+  <desc id="desc">Отдельное представление DSH, MCP-инструментов, микросервиса Chat и логического канала. Показаны синхронные вызовы, хранение и push-доставка без внутренних слоёв микросервиса.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L12,6 L0,12 Z" fill="#475569"/></marker>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.12"/></filter>
+    <style>
+      .title { font: 700 32px 'Segoe UI', Arial, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 16px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .boundary-title { font: 700 18px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .boundary-type { font: 600 12px 'Segoe UI', Arial, sans-serif; fill: #64748B; }
+      .box-title { font: 700 21px 'Segoe UI', Arial, sans-serif; fill: #FFFFFF; text-anchor: middle; }
+      .box-type { font: 600 12px 'Segoe UI', Arial, sans-serif; fill: #E2E8F0; text-anchor: middle; }
+      .box-text { font: 400 14px 'Segoe UI', Arial, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .dark-title { font: 700 21px 'Segoe UI', Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .dark-type { font: 600 12px 'Segoe UI', Arial, sans-serif; fill: #475569; text-anchor: middle; }
+      .dark-text { font: 400 14px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .rel { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .note { font: 400 14px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .legend { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .left { text-anchor: start; }
+      .arrow { fill: none; stroke: #475569; stroke-width: 2.4; marker-end: url(#arrow); }
+      .card { filter: url(#shadow); }
+      .boundary { fill: #FFFFFF; fill-opacity: .55; stroke: #94A3B8; stroke-width: 2; stroke-dasharray: 8 6; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="950" fill="#F8FAFC"/>
+  <rect x="40" y="30" width="9" height="70" rx="4" fill="#2563EB"/>
+  <text x="70" y="60" class="title">DSH · MCP · Chat MS · канал</text>
+  <text x="70" y="89" class="subtitle">C4 · Container / interaction view · уровень 2 · без проектирования внутренних слоёв Chat MS</text>
+  <rect x="1330" y="45" width="210" height="36" rx="18" fill="#DBEAFE"/>
+  <text x="1435" y="68" class="legend" text-anchor="middle">Отдельный view канала</text>
+
+  <!-- Boundaries -->
+  <rect x="40" y="145" width="570" height="690" rx="18" class="boundary"/>
+  <text x="65" y="178" class="boundary-title">DeepSeek Harness</text>
+  <text x="65" y="198" class="boundary-type">[Software System boundary · среда агентов]</text>
+
+  <rect x="670" y="145" width="880" height="690" rx="18" class="boundary"/>
+  <text x="695" y="178" class="boundary-title">Chat System</text>
+  <text x="695" y="198" class="boundary-type">[Software System boundary · промышленная коммуникация]</text>
+
+  <!-- Author session -->
+  <g class="card">
+    <rect x="80" y="245" width="220" height="155" rx="15" fill="#6D4AFF"/>
+    <text x="190" y="286" class="box-title">Сессия автора</text>
+    <text x="190" y="310" class="box-type">[DSH agent session]</text>
+    <text x="190" y="340" class="box-text">Роль отправляет и читает</text>
+    <text x="190" y="363" class="box-text">через инструменты</text>
+    <text x="190" y="385" class="box-text">@AR · @BE · @DO · …</text>
+  </g>
+
+  <!-- MCP -->
+  <g class="card">
+    <rect x="350" y="235" width="230" height="175" rx="15" fill="#0E7490"/>
+    <text x="465" y="275" class="box-title">MCP tools</text>
+    <text x="465" y="299" class="box-type">[DSH plugin · adapter]</text>
+    <text x="465" y="328" class="box-text">chat_send</text>
+    <text x="465" y="351" class="box-text">chat_inbox · chat_recent</text>
+    <line x1="380" y1="370" x2="550" y2="370" stroke="#CFFAFE"/>
+    <text x="465" y="394" class="box-text">Не отдельный микросервис</text>
+  </g>
+
+  <!-- Recipient session -->
+  <g class="card">
+    <rect x="80" y="585" width="220" height="155" rx="15" fill="#6D4AFF"/>
+    <text x="190" y="626" class="box-title">Сессия адресата</text>
+    <text x="190" y="650" class="box-type">[DSH agent session]</text>
+    <text x="190" y="680" class="box-text">Пробуждение текущей роли</text>
+    <text x="190" y="703" class="box-text">Затем сама читает inbox</text>
+    <text x="190" y="725" class="box-text">Роль ≠ сессия</text>
+  </g>
+
+  <!-- Delivery -->
+  <g class="card">
+    <rect x="350" y="585" width="230" height="155" rx="15" fill="#7C3AED"/>
+    <text x="465" y="625" class="box-title">Push delivery</text>
+    <text x="465" y="649" class="box-type">[DSH plugin · adapter]</text>
+    <text x="465" y="679" class="box-text">Poll · pointer · pending</text>
+    <text x="465" y="702" class="box-text">agent.followup</text>
+    <text x="465" y="725" class="box-text">Прочитанное — в Chat MS</text>
+  </g>
+
+  <!-- Chat MS -->
+  <g class="card">
+    <rect x="730" y="255" width="340" height="220" rx="17" fill="#1168BD"/>
+    <text x="900" y="306" class="box-title">Chat Microservice</text>
+    <text x="900" y="332" class="box-type">[Container · BudgetCqrs]</text>
+    <text x="900" y="366" class="box-text">Единый HTTP API решения</text>
+    <text x="900" y="391" class="box-text">Фиксация · чтение · история</text>
+    <line x1="770" y1="414" x2="1030" y2="414" stroke="#BFDBFE"/>
+    <text x="900" y="442" class="box-text">Внутренние слои скрыты</text>
+    <text x="900" y="463" class="box-text">и проектируются отдельно</text>
+  </g>
+
+  <!-- Logical channel -->
+  <g class="card">
+    <rect x="1150" y="235" width="350" height="250" rx="17" fill="#FEF3C7" stroke="#D69E2E" stroke-width="2.5" stroke-dasharray="8 5"/>
+    <text x="1325" y="283" class="dark-title">Канал ролей</text>
+    <text x="1325" y="308" class="dark-type">[Logical capability · не процесс]</text>
+    <text x="1325" y="342" class="dark-text">OHS + Published Language</text>
+    <text x="1325" y="370" class="dark-text">send · inbox · recent · history</text>
+    <text x="1325" y="395" class="dark-text">подтверждение · доставка</text>
+    <line x1="1190" y1="417" x2="1460" y2="417" stroke="#D69E2E"/>
+    <text x="1325" y="445" class="dark-text">Скрывает файлы/БД/шину</text>
+    <text x="1325" y="468" class="dark-text">от потребителя канала</text>
+  </g>
+
+  <!-- Database -->
+  <g class="card">
+    <rect x="870" y="590" width="330" height="155" rx="15" fill="#D5E8D4" stroke="#82B366" stroke-width="2"/>
+    <text x="1035" y="630" class="dark-title">PostgreSQL · chat</text>
+    <text x="1035" y="655" class="dark-type">[Data Store · кластер xdiary-pg]</text>
+    <text x="1035" y="685" class="dark-text">Commands + ReadModel schemas</text>
+    <text x="1035" y="709" class="dark-text">Сохранность · история · чтение</text>
+    <text x="1035" y="731" class="dark-text">Физический адаптер канала</text>
+  </g>
+
+  <!-- Main flow -->
+  <path d="M300 315 H340" class="arrow"/>
+  <rect x="297" y="267" width="58" height="32" rx="7" fill="#FFFFFF"/>
+  <text x="326" y="288" class="rel">1 · call</text>
+
+  <path d="M580 315 H720" class="arrow"/>
+  <rect x="588" y="260" width="124" height="49" rx="8" fill="#FFFFFF"/>
+  <text x="650" y="281" class="rel">2 · HTTP(S)/JSON</text>
+  <text x="650" y="301" class="rel">request / response</text>
+
+  <path d="M1070 335 H1140" class="arrow"/>
+  <rect x="1058" y="286" width="94" height="34" rx="8" fill="#FFFFFF"/>
+  <text x="1105" y="309" class="rel">реализует</text>
+
+  <path d="M925 475 L1005 580" class="arrow"/>
+  <rect x="788" y="508" width="180" height="52" rx="8" fill="#FFFFFF"/>
+  <text x="878" y="530" class="rel">3 · фиксация</text>
+  <text x="878" y="550" class="rel">и модели чтения</text>
+
+  <!-- Push flow -->
+  <path d="M580 645 L850 475" class="arrow"/>
+  <rect x="605" y="519" width="184" height="52" rx="8" fill="#FFFFFF"/>
+  <text x="697" y="541" class="rel">4 · poll inbox / recent</text>
+  <text x="697" y="561" class="rel">тот же публичный канал</text>
+
+  <path d="M350 665 H310" class="arrow"/>
+  <rect x="294" y="611" width="122" height="35" rx="8" fill="#FFFFFF"/>
+  <text x="355" y="634" class="rel">5 · followup</text>
+
+  <path d="M300 630 C330 545 330 465 345 410" class="arrow"/>
+  <rect x="250" y="478" width="130" height="51" rx="8" fill="#FFFFFF"/>
+  <text x="315" y="500" class="rel">6 · chat_inbox</text>
+  <text x="315" y="520" class="rel">сам агент читает</text>
+
+  <!-- Key notes -->
+  <rect x="1240" y="590" width="260" height="155" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1265" y="622" class="dark-title left">Что где живёт</text>
+  <text x="1265" y="651" class="note">DSH: роли, сессии, вызовы.</text>
+  <text x="1265" y="677" class="note">MCP/push: адаптеры DSH.</text>
+  <text x="1265" y="703" class="note">Chat MS: сервис канала.</text>
+  <text x="1265" y="729" class="note">Канал: поведение решения.</text>
+
+  <!-- Legend -->
+  <line x1="55" y1="865" x2="1545" y2="865" stroke="#CBD5E1"/>
+  <text x="60" y="901" class="legend">C4:</text>
+  <rect x="110" y="881" width="24" height="24" rx="5" fill="#6D4AFF"/>
+  <text x="145" y="899" class="legend">DSH session</text>
+  <rect x="310" y="881" width="24" height="24" rx="5" fill="#0E7490"/>
+  <text x="345" y="899" class="legend">Adapter / container</text>
+  <rect x="545" y="881" width="24" height="24" rx="5" fill="#1168BD"/>
+  <text x="580" y="899" class="legend">Microservice</text>
+  <rect x="745" y="881" width="24" height="24" rx="5" fill="#FEF3C7" stroke="#D69E2E" stroke-dasharray="5 3"/>
+  <text x="780" y="899" class="legend">Logical capability</text>
+  <rect x="990" y="881" width="24" height="24" rx="5" fill="#D5E8D4" stroke="#82B366"/>
+  <text x="1025" y="899" class="legend">Data Store</text>
+  <text x="1240" y="901" class="note">Стрелки 1–6 — сквозной сценарий</text>
+</svg>
