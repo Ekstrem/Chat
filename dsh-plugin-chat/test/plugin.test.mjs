@@ -563,9 +563,10 @@ test('серверный мост не забирается agent/created: за�
       session: { id: 'session-late' }, followup: () => {},
       ctx: { effect: (setup) => { ctx.effects.push(setup) } },
     })
+    const effectsBefore = ctx.effects.length
     await new Promise((r) => setTimeout(r, 50))
-    const cleanup = await ctx.effects[ctx.effects.length - 1]()
-    cleanup()
+    // Мост уже принадлежит plugin ctx; новый агент не добавляет cleanup и не забирает его.
+    assert.equal(ctx.effects.length, effectsBefore)
     for (let i = 0; i < 100; i += 1) {
       await new Promise((r) => setTimeout(r, 20))
       const current = JSON.parse(await fs.readFile(heartbeat, 'utf8')).at
@@ -1337,18 +1338,26 @@ test('push: DSH_AGENT_SESSION_ID изолирует state и доставку в
     }, defaultTransport())
     provideSessions(ctx)
     await bridge.start()
-    bridge.stop()
 
     assert.equal(followups.length, 1)
     const state = JSON.parse(await fs.readFile(path.join(directory, 'session-do.json'), 'utf8'))
     assert.equal(state.role, '@DO')
     assert.equal(state.product, 'Chat')
     assert.equal('cursor' in state, false)
-    const heartbeat = JSON.parse(await fs.readFile(path.join(directory, 'session-do.heartbeat.json'), 'utf8'))
+    const heartbeatPath = path.join(directory, 'session-do.heartbeat.json')
+    const heartbeat = JSON.parse(await fs.readFile(heartbeatPath, 'utf8'))
     assert.equal(heartbeat.sessionId, 'session-do')
     assert.equal(heartbeat.lastPollOk, true)
     assert.equal(heartbeat.pollMs, 5000)
     assert.ok(heartbeat.at > 0)
+    await bridge.stop()
+    await assert.rejects(fs.stat(heartbeatPath), { code: 'ENOENT' })
+    // След предыдущего процесса удаляется до нового старта.
+    await fs.writeFile(heartbeatPath, JSON.stringify({ at: 1 }))
+    await bridge.start()
+    assert.ok(JSON.parse(await fs.readFile(heartbeatPath, 'utf8')).at > 1)
+    await bridge.stop()
+    await assert.rejects(fs.stat(heartbeatPath), { code: 'ENOENT' })
     await assert.rejects(fs.stat(path.join(directory, 'unscoped.json')), { code: 'ENOENT' })
   } finally {
     if (previous === undefined) delete process.env.DSH_AGENT_SESSION_ID

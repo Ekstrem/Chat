@@ -840,6 +840,25 @@ export function createPush(ctx, raw, transport, registrations) {
     },
   })
 
+  const heartbeatFile = path.join(options.stateDirectory, `${safeSessionId}.heartbeat.json`)
+  const removeHeartbeat = async () => {
+    await fs.unlink(heartbeatFile).catch((error) => {
+      if (error?.code !== 'ENOENT') logger.warn('[chat-push] heartbeat cleanup:', error?.message ?? error)
+    })
+  }
+  const originalStart = push.start.bind(push)
+  push.start = async () => {
+    // H2: crash без dispose не оставляет STALE от предыдущего процесса.
+    await removeHeartbeat()
+    return originalStart()
+  }
+  const originalStop = push.stop.bind(push)
+  push.stop = () => {
+    originalStop()
+    // H1: остановленный мост не оставляет файл, absent ≠ авария.
+    return removeHeartbeat()
+  }
+
   return push
 }
 
