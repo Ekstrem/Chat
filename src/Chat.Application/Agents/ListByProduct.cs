@@ -23,8 +23,11 @@ public sealed class ListByProductHandler :
         ListByProductQuery request,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<AgentView> result = _agents.GetQueryable()
-            .Where(agent => agent.Product == request.Product && agent.State != AgentState.Removed.Value)
+        var query = _agents.GetQueryable()
+            .Where(agent => agent.State != AgentState.Removed.Value);
+        if (!string.IsNullOrWhiteSpace(request.Product))
+            query = query.Where(agent => agent.Product == request.Product);
+        IReadOnlyList<AgentView> result = query
             .OrderBy(agent => agent.Role)
             .ToList()
             .Select(row => AgentViewMapper.ToAgentView(row, includeSession: false))

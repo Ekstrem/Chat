@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatPush, productOfTarget, roleOfTarget } from './lib/push.js';
-import { RegistrationStore } from './lib/registrations.js';
+import { ApiRegistrationStore } from './lib/agent-api.js';
 import { chooseTarget, collectSessions, titleMatches, wantedTitles } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
 
@@ -150,8 +150,7 @@ function filterSelfEcho(raw, registration) {
 
 function buildTools(config, registrations) {
   const processRoles = new Map()
-  // exec — второй параметр tool execute (как в chat_send/chat_inbox): несёт sessionId сессии,
-  // переживает таймер-пробуждение и рестарт, т.к. lookup идёт в персистентном registrationFile.
+  // exec — второй параметр tool execute: sessionId текущей сессии; lookup идёт в серверный /agents.
   const resolveRole = async (args, productName, exec) => {
     if (args.role) return args.role
     const sessionId = exec?.agent?.session?.id || process.env.DSH_AGENT_SESSION_ID || process.env.DSH_SESSION_ID || ''
@@ -328,8 +327,6 @@ function buildTools(config, registrations) {
           throw new Error('chat_register: role=@тег, product и однострочный session обязательны')
         }
         const sessionId = (typeof exec !== 'undefined' ? exec?.agent?.session?.id : undefined) ?? session
-        const body = JSON.stringify({ correlationToken: randomUUID(), product, role, sessionId })
-        await chatFetchWithRetry(config, '/agents/register', { method: 'POST', body }, 3, args.role, product)
         await registrations.register({ role, product, session, sessionId })
         processRoles.set(product, args.role)
         return { detail: `зарегистрировано: ${role} → ${product}, сессия ${session}` }
@@ -438,9 +435,10 @@ export function apply(ctx, config) {
     tokens: config?.tokens ?? {},
     tokensFile: config?.tokensFile ?? path.join(os.homedir(), '.dsh', 'chat-jwt', 'agent-tokens.json'),
   }
-  const registrations = new RegistrationStore({
-    file: config?.registrationFile ?? path.join(os.homedir(), '.dsh', 'chat-registrations.json'),
-    fs,
+  const registrations = new ApiRegistrationStore({
+    transport,
+    request: chatFetch,
+    requestWithRetry: chatFetchWithRetry,
   })
   const unregisters = buildTools(transport, registrations).map((tool) => ctx.tools.register(tool))
 
@@ -455,20 +453,6 @@ export function apply(ctx, config) {
     try {
       fsSync.appendFileSync(diagFile, `${new Date().toISOString()} ${line}\n`)
     } catch { /* диагностика не должна ронять плагин */ }
-  }
-  const reconcileRegistry = async () => {
-    try {
-      const entries = await registrations.list()
-      const products = new Set([transport.product, ...entries.map((entry) => entry.product)])
-      for (const product of products) {
-        const raw = await chatFetch(
-          transport, `/agents?product=${encodeURIComponent(product)}`, { method: 'GET' }, '@service', product)
-        await registrations.reconcileFromServer(async () => JSON.parse(raw))
-      }
-    } catch (error) {
-      // Серверный список может быть временно недоступен; локальный кэш остаётся рабочим.
-      diag(`registry server reconcile skipped: ${String(error?.message ?? error)}`)
-    }
   }
   const startForSession = async (sessionId, owner) => {
     if (!sessionId || bridges.has(sessionId)) return
@@ -487,7 +471,6 @@ export function apply(ctx, config) {
     // открытого в GUI треда, остальные 15 сессий молчали до их активации). Мост опрашивает
     // ленту по своему таймеру и не должен зависеть от того, открыт ли тред.
     await push.start()
-    await reconcileRegistry()
     bridges.set(sessionId, push)
     diag(`start session=${sessionId} bridges=${bridges.size}`)
     // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке владельца.
@@ -509,13 +492,20 @@ export function apply(ctx, config) {
 
   // После рестарта DSH агент/created для восстановленных сессий не приходит, а список
   // ctx.agents.list() на холодном старте может быть ПУСТЫМ или частичным (факт 08.12:
-  // cold reconcile all attempts agents=0). Персистентный registrationFile — второй,
-  // обязательный источник: мосты поднимаются по нему даже без живого агента; их
-  // heartbeat продолжает опрос ленты, доставка ждёт пробуждения сессии в очереди.
+  // cold reconcile all attempts agents=0). Серверный /agents — второй, обязательный источник:
+  // мосты поднимаются по Bound-записям даже без живого агента, без локального registration-файла.
   // Выход: объединённый список (агенты + реестр) стабилен несколько проходов подряд
   // и все из него подняты. Таймер unref: цикл не держит процесс.
   let stopped = false
   let reconcileTimer
+  const readServerAgents = async () => {
+    try {
+      return await registrations.listWithSessions()
+    } catch (error) {
+      diag(`registry read failed: ${String(error?.message ?? error)}`)
+      return []
+    }
+  }
   const reconcile = async () => {
     let previousSignature = ''
     let stableFor = 0
@@ -525,7 +515,7 @@ export function apply(ctx, config) {
       for (const agent of liveAgents) {
         if (agent?.session?.id) desired.set(agent.session.id, { owner: agent.ctx ?? ctx })
       }
-      const entries = await registrations.list()
+      const entries = await readServerAgents()
       for (const entry of entries) {
         if (entry.sessionId && !desired.has(entry.sessionId)) desired.set(entry.sessionId, { owner: ctx })
       }
@@ -544,7 +534,7 @@ export function apply(ctx, config) {
     }
     if (!stopped) {
       const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
-      const entries = await registrations.list()
+      const entries = await readServerAgents()
       const missing = [...new Set([
         ...liveAgents.map((agent) => agent?.session?.id),
         ...entries.map((entry) => entry.sessionId),
@@ -552,7 +542,7 @@ export function apply(ctx, config) {
       diag(`reconcile timeout bridges=${bridges.size} missing=${missing.join(',')}`)
     }
   }
-  void reconcile()
+  if (config?.push?.enabled !== false) void reconcile()
 
   ctx.effect(async () => {
     return () => {
@@ -565,6 +555,8 @@ export function apply(ctx, config) {
   })
 
   return () => {
+    stopped = true
+    if (reconcileTimer) clearTimeout(reconcileTimer)
     for (const unregister of unregisters) unregister()
     offCreated?.()
     for (const push of bridges.values()) push.stop()
@@ -681,7 +673,7 @@ export function createPush(ctx, raw, transport, registrations) {
   const getScope = async () => {
     let scope
     if (ownerSessionId && registrations) {
-      const entries = await registrations.list()
+      const entries = await registrations.listWithSessions()
       scope = entries.filter((entry) => entry.sessionId === ownerSessionId).at(-1)
     }
     if (!scope && options.role) {

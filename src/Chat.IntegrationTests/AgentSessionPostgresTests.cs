@@ -31,23 +31,41 @@ public sealed class AgentSessionPostgresTests
         Assert.Null(unbound.SessionId);
     }
 
-    private static async Task Register(HttpClient client, string role, string sessionId)
+    [Fact]
+    public async Task Agents_WithoutProduct_Should_ListAllRegisteredProducts()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync();
+        using var client = factory.CreateClient();
+        var chatRole = $"@chat{Guid.NewGuid():N}";
+        var xdiaryRole = $"@xd{Guid.NewGuid():N}";
+        await Register(client, chatRole, "chat-session", "Chat");
+        await Register(client, xdiaryRole, "xdiary-session", "XDiary");
+        _ = await WaitForState(client, chatRole, true, "chat-session", "Chat");
+        _ = await WaitForState(client, xdiaryRole, true, "xdiary-session", "XDiary");
+
+        var listed = await client.GetFromJsonAsync<AgentView[]>("/agents");
+
+        Assert.Contains(listed!, item => item.Role == chatRole && item.Product == "Chat" && item.SessionId is null);
+        Assert.Contains(listed!, item => item.Role == xdiaryRole && item.Product == "XDiary" && item.SessionId is null);
+    }
+
+    private static async Task Register(HttpClient client, string role, string sessionId, string product = "Chat")
     {
         using var response = await client.PostAsJsonAsync("/agents/register", new
         {
-            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId
+            correlationToken = Guid.NewGuid(), product, role, sessionId
         });
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task<AgentView> WaitForState(HttpClient client, string role, bool registered, string? sessionId = null)
+    private static async Task<AgentView> WaitForState(HttpClient client, string role, bool registered, string? sessionId = null, string product = "Chat")
     {
         for (var attempt = 0; attempt < 100; attempt++)
         {
             try
             {
                 var view = await client.GetFromJsonAsync<AgentView>(
-                    $"/agents/resolve?product=Chat&role={Uri.EscapeDataString(role)}");
+                    $"/agents/resolve?product={Uri.EscapeDataString(product)}&role={Uri.EscapeDataString(role)}");
                 if (view?.Registered == registered && (sessionId is null || view.SessionId == sessionId)) return view;
             }
             catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)

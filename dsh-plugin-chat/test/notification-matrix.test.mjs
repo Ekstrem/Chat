@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 const pluginUrl = new URL('../index.js', import.meta.url).href;
-const registrationsUrl = new URL('../lib/registrations.js', import.meta.url).href;
+const registrationsUrl = new URL('./memory-registration.js', import.meta.url).href;
 
 function context(agents) {
   const ctx = {

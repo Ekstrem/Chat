@@ -54,10 +54,10 @@ public sealed class AgentsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<AgentView>>> List(string product, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<AgentView>>> List(string? product, CancellationToken cancellationToken)
     {
-        if (!Identity.IsBypass && !Identity.CanUseProduct(product)) return StatusCode(403);
-        return Ok(await _mediator.Send(new ListByProductQuery(product), cancellationToken));
+        if (!Identity.IsBypass && !Identity.CanUseProduct(product ?? string.Empty)) return StatusCode(403);
+        return Ok(await _mediator.Send(new ListByProductQuery(product ?? string.Empty), cancellationToken));
     }
 
     private string Actor(string targetRole) => Identity.IsBypass ? targetRole : Identity.Role;

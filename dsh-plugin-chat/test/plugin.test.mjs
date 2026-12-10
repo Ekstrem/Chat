@@ -39,7 +39,19 @@ function fakeContext({ agents = new Map(), logger } = {}) {
 
 function fakeFetch(routes) {
   const calls = [];
+  const agents = [];
+  const rememberAgent = (init) => {
+    const body = JSON.parse(init?.body ?? '{}');
+    const entry = {
+      role: body.role, product: body.product, session: body.sessionId,
+      sessionId: body.sessionId, registered: true, registeredAt: Date.now(),
+    };
+    const index = agents.findIndex((item) => item.role === entry.role && item.product === entry.product);
+    if (index >= 0) agents[index] = entry;
+    else agents.push(entry);
+  };
   const fetchMock = async (url, init = {}) => {
+    if (url.includes('/agents/register')) rememberAgent(init);
     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers ?? {} });
     for (const [pattern, handler] of routes) {
       if (url.includes(pattern)) {
@@ -51,7 +63,32 @@ function fakeFetch(routes) {
       }
     }
     if (url.includes('/agents/register')) {
+      const body = JSON.parse(init.body ?? '{}');
+      const entry = {
+        role: body.role, product: body.product, session: body.sessionId,
+        sessionId: body.sessionId, registered: true, registeredAt: Date.now(),
+      };
+      const index = agents.findIndex((item) => item.role === entry.role && item.product === entry.product);
+      if (index >= 0) agents[index] = entry;
+      else agents.push(entry);
       return new Response(JSON.stringify({ success: true, agentId: '00000000-0000-0000-0000-000000000001' }), { status: 200 })
+    }
+    if (url.includes('/agents/deregister')) {
+      const body = JSON.parse(init.body ?? '{}');
+      const index = agents.findIndex((item) => item.role === body.role && item.product === body.product);
+      if (index >= 0) agents.splice(index, 1);
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    if (url.includes('/agents/current-session')) {
+      const parsed = new URL(url);
+      const entry = agents.find((item) => item.product === parsed.searchParams.get('product') && item.role === parsed.searchParams.get('role'));
+      return entry
+        ? new Response(JSON.stringify(entry), { status: 200 })
+        : new Response('not found', { status: 404 });
+    }
+    if (url.includes('/agents')) {
+      const product = new URL(url).searchParams.get('product');
+      return new Response(JSON.stringify(agents.filter((item) => !product || item.product === product)), { status: 200 })
     }
     if (url.includes('/messages/read-cursor')) {
       return new Response(JSON.stringify({ product: 'Chat', role: '@DO', lastReadAt: null }), { status: 200 })
@@ -75,9 +112,6 @@ async function loadPlugin() {
     ...loaded,
     apply: (ctx, config = {}) => realApply(ctx, {
       ...config,
-      // Персистентный реестр тоже изолирован: иначе cold-reconcile поднимает мосты для
-      // прод-сессий, а тест получает десятки heartbeat вместо ожидаемых тестовых.
-      ...(config.registrationFile ? {} : { registrationFile: path.join(diagDir, 'registrations.json') }),
       push: { ...(config.push ?? {}), diagFile: path.join(diagDir, 'diag.log') },
     }),
     restore: () => {
@@ -316,16 +350,15 @@ test('chat_recent берёт role текущей регистрации и не 
   const registrationFile = await tmpState()
   const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
   await fs.writeFile(tokensFile, JSON.stringify({ '@BE@Chat': 'be-chat' }))
-  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
-    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-current' },
-  ] }))
   const plugin = await loadPlugin()
   const ctx = fakeContext()
-  const previousExec = globalThis.exec
   const previousSession = process.env.DSH_SESSION_ID
   globalThis.exec = undefined
   delete process.env.DSH_SESSION_ID
-  const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
+  const { fetchMock, calls } = fakeFetch([
+    ['/agents', () => [{ role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-current', registered: true, registeredAt: 1 }]],
+    ['/messages/search', () => []],
+  ])
   globalThis.fetch = fetchMock
   try {
     plugin.apply(ctx, { product: 'Chat', tokensFile, registrationFile, push: { enabled: false } })
@@ -333,9 +366,11 @@ test('chat_recent берёт role текущей регистрации и не 
     const exec = { agent: { session: { id: 'session-current' } } }
     const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
     await tools.chat_recent.execute({ product: 'Chat' }, exec)
-    assert.equal(calls[0].headers.Authorization, 'Bearer be-chat')
+    const searchCalls = calls.filter((call) => call.url.includes('/messages/search'))
+    assert.equal(searchCalls[0].headers.Authorization, 'Bearer be-chat')
     await tools.chat_recent.execute({ product: 'Chat', role: '@AR' }, exec)
-    assert.equal('Authorization' in calls[1].headers, false)
+    const secondSearchCalls = calls.filter((call) => call.url.includes('/messages/search'))
+    assert.equal('Authorization' in secondSearchCalls[1].headers, false)
   } finally {
     if (previousSession === undefined) delete process.env.DSH_SESSION_ID
     else process.env.DSH_SESSION_ID = previousSession
@@ -365,7 +400,8 @@ test('новая сессия: chat_register → chat_recent без exec и args
     const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
     await tools.chat_register.execute({ role: '@BE', product: 'Chat', session: 'Chat | BackEnd' })
     await tools.chat_recent.execute({ product: 'Chat' })
-    assert.equal(calls[1].headers.Authorization, 'Bearer be-chat')
+    const searchCall = calls.find((call) => call.url.includes('/messages/search'))
+    assert.equal(searchCall.headers.Authorization, 'Bearer be-chat')
   } finally {
     globalThis.exec = previousExec
     if (previousSession === undefined) delete process.env.DSH_SESSION_ID
@@ -463,25 +499,25 @@ test('неактивный тред: мост стартует без актив
   }
 })
 
-test('холодный старт: ctx.agents.list() пуст — мосты поднимаются из персистентного реестра', async () => {
-  // DO 86d556ad / §4.5 п.4: cold reconcile all attempts agents=0. Реестр — обязательный
-  // источник, иначе роли остаются без heartbeat до первого действия в GUI.
+test('холодный старт: ctx.agents.list() пуст — мосты поднимаются из серверного списка', async () => {
+  // DO 86d556ad / §4.5 п.4: cold reconcile all attempts agents=0. Серверный список —
+  // источник привязок; локального registration-файла больше нет.
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-cold-registry-'))
-  const registrationFile = path.join(directory, 'registrations.json')
-  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
-    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', updatedAt: 1 },
-    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', updatedAt: 2 },
-  ] }))
   const plugin = await loadPlugin()
   const ctx = fakeContext({ agents: new Map() })
-  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  const { fetchMock, calls } = fakeFetch([
+    ['/agents', () => [
+      { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', registered: true, registeredAt: 1 },
+      { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', registered: true, registeredAt: 2 },
+    ]],
+    ['/messages/recent', () => ({ since: 0, messages: [] })],
+  ])
   globalThis.fetch = fetchMock
   const previous = process.env.DSH_SESSION_ID
   delete process.env.DSH_SESSION_ID
   delete process.env.DSH_AGENT_SESSION_ID
   const unregister = plugin.apply(ctx, {
-    registrationFile, product: 'Chat',
-    push: { enabled: true, stateDirectory: directory, pollMs: 20 },
+    product: 'Chat', push: { enabled: true, stateDirectory: directory, pollMs: 20 },
   })
   try {
     for (let i = 0; i < 150; i += 1) {
@@ -501,21 +537,20 @@ test('холодный старт: ctx.agents.list() пуст — мосты п�
   }
 })
 
-test('реестровый мост не забирается agent/created: закрытие треда не останавливает heartbeat', async () => {
-  // AR 4b04e798: реестровый мост живёт на plugin ctx, а не на активации треда. Это не leak:
+test('серверный мост не забирается agent/created: закрытие треда не останавливает heartbeat', async () => {
+  // AR 4b04e798: мост живёт на plugin ctx, а не на активации треда. Это не leak:
   // heartbeat неактивной сессии — обязанность §4.5, а не запуск владельца агента.
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-registry-owner-'))
-  const registrationFile = path.join(directory, 'registrations.json')
-  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
-    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-late', updatedAt: 1 },
-  ] }))
   const plugin = await loadPlugin()
   const agents = new Map()
   const ctx = fakeContext({ agents })
-  const { fetchMock } = fakeFetch([['/messages/recent', () => ({ since: 0, messages: [] })]])
+  const { fetchMock } = fakeFetch([
+    ['/agents', () => [{ role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-late', registered: true, registeredAt: 1 }]],
+    ['/messages/recent', () => ({ since: 0, messages: [] })],
+  ])
   globalThis.fetch = fetchMock
   const unregister = plugin.apply(ctx, {
-    registrationFile, product: 'Chat', push: { enabled: true, stateDirectory: directory, pollMs: 20 },
+    product: 'Chat', push: { enabled: true, stateDirectory: directory, pollMs: 20 },
   })
   const heartbeat = path.join(directory, 'session-late.heartbeat.json')
   try {
@@ -657,21 +692,23 @@ test('рестарт DSH: агенты появляются после apply —
   }
 })
 
-test('таймер-пробуждение: chat_recent находит роль по exec.agent.session.id из персистентного файла', async () => {
+test('таймер-пробуждение: chat_recent находит роль по exec.agent.session.id через сервер', async () => {
   const registrationFile = await tmpState()
   const tokensFile = path.join(path.dirname(registrationFile), 'agent-tokens.json')
   await fs.writeFile(tokensFile, JSON.stringify({ '@LM@Chat': 'lm-chat' }))
-  // Роль зарегистрирована ранее (пережила рестарт): на диске, не в Map нового plugin-контекста.
-  await fs.writeFile(registrationFile, JSON.stringify({ version: 1, entries: [
-    { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', updatedAt: 1 },
-    { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', updatedAt: 2 },
-  ] }))
+  // Роль зарегистрирована ранее на сервере; новый plugin-контекст не имеет локального Map.
   const plugin = await loadPlugin()
   const ctx = fakeContext()
   const previous = process.env.DSH_SESSION_ID
   delete process.env.DSH_SESSION_ID
   delete process.env.DSH_AGENT_SESSION_ID
-  const { fetchMock, calls } = fakeFetch([['/messages/search', () => []]])
+  const { fetchMock, calls } = fakeFetch([
+    ['/agents', () => [
+      { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster', sessionId: 'session-lm', registered: true, registeredAt: 1 },
+      { role: '@BE', product: 'Chat', session: 'Chat | BackEnd', sessionId: 'session-be', registered: true, registeredAt: 2 },
+    ]],
+    ['/messages/search', () => []],
+  ])
   globalThis.fetch = fetchMock
   try {
     // Новый plugin-контекст (пробуждение по расписанию): Map processRoles пуст.
@@ -679,10 +716,12 @@ test('таймер-пробуждение: chat_recent находит роль �
     const tools = Object.fromEntries(ctx.tools.registered.map((tool) => [tool.name, tool]))
     const woken = { agent: { session: { id: 'session-lm' } } }
     await tools.chat_recent.execute({ product: 'Chat' }, woken)
-    assert.equal(calls[0].headers.Authorization, 'Bearer lm-chat')
+    const searchCalls = calls.filter((call) => call.url.includes('/messages/search'))
+    assert.equal(searchCalls[0].headers.Authorization, 'Bearer lm-chat')
     // Другая сессия того же product — своя роль, не первая попавшаяся.
     await tools.chat_recent.execute({ product: 'Chat' }, { agent: { session: { id: 'session-be' } } })
-    assert.equal('Authorization' in calls[1].headers, false)
+    const secondSearchCalls = calls.filter((call) => call.url.includes('/messages/search'))
+    assert.equal('Authorization' in secondSearchCalls[1].headers, false)
     // Без sessionId роль не угадывается по product.
     await assert.rejects(() => tools.chat_recent.execute({ product: 'Chat' }, {}), /укажите role/)
   } finally {
@@ -747,19 +786,20 @@ test('chat_register сохраняет биндинги; product обязате�
       { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster' },
       exec('session-chat'),
     )
-    const persisted = JSON.parse(await fs.readFile(registrationFile, 'utf8'))
-    assert.equal(persisted.entries.length, 2)
+    const registerCalls = calls.filter((call) => call.url.includes('/agents/register'))
+    assert.equal(registerCalls.length, 2)
+    await assert.rejects(() => fs.stat(registrationFile), { code: 'ENOENT' })
 
-    // S6 interim: перерегистрация той же сессии обновляет binding без дубля.
+    // S6 interim: перерегистрация той же сессии обновляет server binding без дубля.
     await register.execute(
       { role: '@LM', product: 'Chat', session: 'Chat | LoopMaster v2' },
       exec('session-chat'),
     )
-    const updated = JSON.parse(await fs.readFile(registrationFile, 'utf8'))
-    assert.equal(updated.entries.length, 2)
-    assert.equal(updated.entries.find((entry) => entry.sessionId === 'session-chat').session, 'Chat | LoopMaster v2')
+    assert.equal(calls.filter((call) => call.url.includes('/agents/register')).length, 3)
+    assert.equal(registerCalls[0].body.sessionId, 'session-xdiary')
+    assert.equal(registerCalls[1].body.sessionId, 'session-chat')
 
-    // Перезапуск плагина: биндинги прочитаны из файла, одинаковый @LM не смешивает продукты.
+    // Перезапуск плагина: биндинги читаются с сервера, одинаковый @LM не смешивает продукты.
     const restarted = fakeContext()
     plugin.apply(restarted, { product: 'Chat', registrationFile, push: { enabled: false } })
     const inbox = restarted.tools.registered.find((tool) => tool.name === 'chat_inbox')
@@ -910,7 +950,7 @@ test('push: одинаковый тег отправителя и адресат
 test('R4: новая сессия той же (role, product) заменяет старую без fanout-дубля', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
-  const { RegistrationStore } = await import('../lib/registrations.js')
+  const { RegistrationStore } = await import('./memory-registration.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@LM', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
   await registrations.register({ role: '@LM', product: 'Chat', session: 'Chat second', sessionId: 'other' })
@@ -948,7 +988,7 @@ test('R4: новая сессия той же (role, product) заменяет �
 test('push product filter: Chat не будит XDiary-сессию', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
-  const { RegistrationStore } = await import('../lib/registrations.js')
+  const { RegistrationStore } = await import('./memory-registration.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
   await registrations.register({ role: '@DO', product: 'XDiary', session: 'XDiary', sessionId: 'other' })
@@ -984,7 +1024,7 @@ test('push product filter: Chat не будит XDiary-сессию', async () =
 test('push same-tag: отправителю тихо, чужая сессия получает уведомление', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
-  const { RegistrationStore } = await import('../lib/registrations.js')
+  const { RegistrationStore } = await import('./memory-registration.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat', sessionId: 'session-do' })
   await registrations.register({ role: '@DO', product: 'Chat', session: 'Chat second', sessionId: 'other' })
@@ -1021,7 +1061,7 @@ test('push same-tag: отправителю тихо, чужая сессия п
 test('push использует sessionId из chat_register для role→session', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
-  const { RegistrationStore } = await import('../lib/registrations.js')
+  const { RegistrationStore } = await import('./memory-registration.js')
   const registrations = new RegistrationStore({ file: registrationFile, fs })
   await registrations.register({ role: '@DO', product: 'Chat', session: 'custom', sessionId: 'session-do' })
   const plugin = await loadPlugin()
@@ -1153,6 +1193,7 @@ test('push: ошибка запуска моста не мешает инстр�
   const plugin = await loadPlugin()
   const agents = new Map([['session-do', { session: { id: 'session-do' } }]])
   const ctx = fakeContext({ agents })
+  globalThis.fetch = fakeFetch([]).fetchMock
   const errors = []
   const originalError = console.error
   console.error = (...args) => errors.push(args.join(' '))
