@@ -55,7 +55,7 @@ function fakeFetch(routes) {
     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers ?? {} });
     for (const [pattern, handler] of routes) {
       if (url.includes(pattern)) {
-        const result = handler(init);
+        const result = await handler(init);
         if (result instanceof Error) throw result;
         return typeof result === 'string'
           ? new Response(result, { status: 200 })
@@ -1218,6 +1218,37 @@ test('push: ошибка запуска моста не мешает инстр�
   }
 
   assert.ok(errors.some((line) => line.includes('мост не запустился')), errors.join('\n'))
+})
+
+test('heartbeat: stop ждёт завершения poll и не даёт ему пересоздать файл', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-heartbeat-race-'))
+  const plugin = await loadPlugin()
+  const ctx = fakeContext({ agents: new Map([['session-do', { followup: () => {} }]]) })
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const { fetchMock, calls } = fakeFetch([['/messages/recent', () => gate]])
+  globalThis.fetch = fetchMock
+  const bridge = plugin.createPush(ctx, {
+    stateDirectory: directory, role: '@DO', product: 'Chat', pollMs: 60000, batchWindowMs: 0,
+  }, defaultTransport())
+  provideSessions(ctx)
+  try {
+    const starting = bridge.start()
+    for (let i = 0; i < 100 && !calls.some((call) => call.url.includes('/messages/recent')); i += 1) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    assert.ok(calls.some((call) => call.url.includes('/messages/recent')))
+    const stopping = bridge.stop()
+    release({ since: 0, messages: [] })
+    await starting
+    await stopping
+    await assert.rejects(fs.stat(path.join(directory, 'session-do.heartbeat.json')), { code: 'ENOENT' })
+  } finally {
+    release({ since: 0, messages: [] })
+    await bridge.stop()
+    plugin.restore()
+    await fs.rm(directory, { recursive: true, force: true })
+  }
 })
 
 test('push: состояние переживает перезапуск — прочитанное не будит повторно', async () => {

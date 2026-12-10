@@ -60,7 +60,9 @@ export class ChatPush {
     this.now = deps.now ?? (() => Date.now());
     this.timer = undefined;
     this.stopped = true;
+    this.stopRequested = false;
     this.running = false;
+    this.inFlight = undefined;
     /** Когда последний раз писали в лог про одно и то же, чтобы не спамить каждый проход. */
     this.loggedAt = new Map();
   }
@@ -68,17 +70,21 @@ export class ChatPush {
   async start() {
     await this.state.load();
     this.stopped = false;
+    this.stopRequested = false;
     await this.safePoll();
     this.schedule();
     return this;
   }
 
-  stop() {
+  async stop() {
     this.stopped = true;
+    this.stopRequested = true;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    // H1: «остановлен» означает, что текущий poll завершён и больше никто не запишет heartbeat.
+    if (this.inFlight) await this.inFlight;
   }
 
   schedule() {
@@ -93,25 +99,35 @@ export class ChatPush {
 
   /** Ошибка одного прохода не должна убивать мост. */
   async safePoll() {
-    if (this.running) return { skipped: true };
+    if (this.inFlight) return { skipped: true };
     this.running = true;
-    let outcome;
-    try {
-      outcome = await this.poll();
-      return outcome;
-    } catch (error) {
-      outcome = { failed: true };
-      this.logger.error?.('[chat-push] проход упал', String(error?.stack ?? error));
-      return outcome;
-    } finally {
-      this.running = false;
+    const task = (async () => {
+      let outcome;
       try {
-        await this.heartbeat({ ok: !outcome?.failed });
+        outcome = await this.poll();
+        return outcome;
       } catch (error) {
-        this.logOnce('heartbeat', 60000, () =>
-          this.logger.warn?.('[chat-push] heartbeat не записан', String(error?.message ?? error)),
-        );
+        outcome = { failed: true };
+        this.logger.error?.('[chat-push] проход упал', String(error?.stack ?? error));
+        return outcome;
+      } finally {
+        this.running = false;
+        if (!this.stopRequested) {
+          try {
+            await this.heartbeat({ ok: !outcome?.failed });
+          } catch (error) {
+            this.logOnce('heartbeat', 60000, () =>
+              this.logger.warn?.('[chat-push] heartbeat не записан', String(error?.message ?? error)),
+            );
+          }
+        }
       }
+    })();
+    this.inFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (this.inFlight === task) this.inFlight = undefined;
     }
   }
 

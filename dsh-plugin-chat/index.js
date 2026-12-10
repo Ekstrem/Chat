@@ -475,9 +475,9 @@ export function apply(ctx, config) {
     diag(`start session=${sessionId} bridges=${bridges.size}`)
     // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке владельца.
     owner.effect(async () => {
-      return () => {
+      return async () => {
         diag(`stop session=${sessionId} via owner dispose stack=${new Error().stack?.split('\n').slice(2, 5).join(' <- ')}`)
-        push.stop()
+        await push.stop()
         bridges.delete(sessionId)
       }
     })
@@ -853,10 +853,10 @@ export function createPush(ctx, raw, transport, registrations) {
     return originalStart()
   }
   const originalStop = push.stop.bind(push)
-  push.stop = () => {
-    originalStop()
+  push.stop = async () => {
+    await originalStop()
     // H1: остановленный мост не оставляет файл, absent ≠ авария.
-    return removeHeartbeat()
+    await removeHeartbeat()
   }
 
   return push
