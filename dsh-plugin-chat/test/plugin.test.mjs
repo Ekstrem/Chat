@@ -1228,6 +1228,8 @@ test('heartbeat: stop ждёт завершения poll и не даёт ему
   const gate = new Promise((resolve) => { release = resolve })
   const { fetchMock, calls } = fakeFetch([['/messages/recent', () => gate]])
   globalThis.fetch = fetchMock
+  const previousSession = process.env.DSH_SESSION_ID
+  process.env.DSH_SESSION_ID = 'session-do'
   const bridge = plugin.createPush(ctx, {
     stateDirectory: directory, role: '@DO', product: 'Chat', pollMs: 60000, batchWindowMs: 0,
   }, defaultTransport())
@@ -1246,6 +1248,8 @@ test('heartbeat: stop ждёт завершения poll и не даёт ему
   } finally {
     release({ since: 0, messages: [] })
     await bridge.stop()
+    if (previousSession === undefined) delete process.env.DSH_SESSION_ID
+    else process.env.DSH_SESSION_ID = previousSession
     plugin.restore()
     await fs.rm(directory, { recursive: true, force: true })
   }
