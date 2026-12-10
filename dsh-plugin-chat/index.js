@@ -456,6 +456,20 @@ export function apply(ctx, config) {
       fsSync.appendFileSync(diagFile, `${new Date().toISOString()} ${line}\n`)
     } catch { /* диагностика не должна ронять плагин */ }
   }
+  const reconcileRegistry = async () => {
+    try {
+      const entries = await registrations.list()
+      const products = new Set([transport.product, ...entries.map((entry) => entry.product)])
+      for (const product of products) {
+        const raw = await chatFetch(
+          transport, `/agents?product=${encodeURIComponent(product)}`, { method: 'GET' }, '@service', product)
+        await registrations.reconcileFromServer(async () => JSON.parse(raw))
+      }
+    } catch (error) {
+      // Серверный список может быть временно недоступен; локальный кэш остаётся рабочим.
+      diag(`registry server reconcile skipped: ${String(error?.message ?? error)}`)
+    }
+  }
   const startForSession = async (sessionId, owner) => {
     if (!sessionId || bridges.has(sessionId)) return
     let push
@@ -473,6 +487,7 @@ export function apply(ctx, config) {
     // открытого в GUI треда, остальные 15 сессий молчали до их активации). Мост опрашивает
     // ленту по своему таймеру и не должен зависеть от того, открыт ли тред.
     await push.start()
+    await reconcileRegistry()
     bridges.set(sessionId, push)
     diag(`start session=${sessionId} bridges=${bridges.size}`)
     // Эффект нужен ТОЛЬКО для cleanup: остановить мост при выгрузке владельца.
@@ -667,7 +682,7 @@ export function createPush(ctx, raw, transport, registrations) {
     let scope
     if (ownerSessionId && registrations) {
       const entries = await registrations.list()
-      scope = entries.find((entry) => entry.sessionId === ownerSessionId)
+      scope = entries.filter((entry) => entry.sessionId === ownerSessionId).at(-1)
     }
     if (!scope && options.role) {
       scope = {

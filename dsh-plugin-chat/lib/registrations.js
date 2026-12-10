@@ -16,8 +16,17 @@ export class RegistrationStore {
       const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
       this.entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
     } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-      this.entries = [];
+      if (error?.code === 'ENOENT') {
+        this.entries = [];
+        return;
+      }
+      if (error instanceof SyntaxError) {
+        // R7: повреждённый JSON не затираем пустым; сохраняем .corrupt и начинаем с сервера.
+        await this.fs.rename(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {});
+        this.entries = [];
+        return;
+      }
+      throw error;
     }
   }
 
@@ -30,9 +39,22 @@ export class RegistrationStore {
         sessionId: sessionId || session,
         updatedAt: Date.now(),
       };
-      const index = entries.findIndex((item) => item.sessionId === entry.sessionId);
-      if (index >= 0) entries[index] = entry;
-      else entries.push(entry);
+      // Смена продукта — перенос ЭТОЙ ЖЕ сессии, а не вторая привязка. Иначе fanout
+      // продолжит доставлять в старый продукт (регрессия M7).
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        if (entries[index].sessionId === entry.sessionId && entries[index].product !== product) {
+          entries.splice(index, 1);
+        }
+      }
+      const index = entries.findIndex((item) =>
+        normalizeRole(item.role) === normalizeRole(role) && item.product === product);
+      if (index >= 0) {
+        // R4: ключ (role, product); новая сессия заменяет старую без дубля.
+        const previous = entries[index];
+        entries[index] = { ...previous, ...entry, sentMessageIds: previous.sentMessageIds };
+      } else {
+        entries.push(entry);
+      }
       return entry;
     });
   }
@@ -46,6 +68,43 @@ export class RegistrationStore {
         : !(normalizeRole(item.role) === normalized && item.product === product));
       entries.splice(0, entries.length, ...retained);
       return retained.length;
+    });
+  }
+
+  /**
+   * R6: файл — кэш, сервер авторитетен. Восстанавливаем Bound-записи, отсутствующие
+   * локально; локальные записи, которых на сервере нет (legacy), не удаляем.
+   */
+  async reconcileFromServer(fetchAgents) {
+    const remote = await fetchAgents();
+    return this.mutate((entries) => {
+      for (const agent of remote) {
+        if (!agent?.registered || !agent.sessionId || !agent.role || !agent.product) continue;
+        const index = entries.findIndex((item) =>
+          normalizeRole(item.role) === normalizeRole(agent.role) && item.product === agent.product);
+        if (index < 0) {
+          entries.push({
+            role: agent.role,
+            product: agent.product,
+            session: agent.session ?? '',
+            sessionId: agent.sessionId,
+            registeredAt: agent.registeredAt,
+            updatedAt: agent.registeredAt ?? Date.now(),
+          });
+          continue;
+        }
+        const local = entries[index];
+        // Серверный Bound — текущая активная сессия; sentMessageIds локальные сохраняем.
+        entries[index] = {
+          ...local,
+          session: agent.session ?? local.session,
+          sessionId: agent.sessionId,
+          registeredAt: agent.registeredAt ?? local.registeredAt,
+          updatedAt: Math.max(local.updatedAt ?? 0, agent.registeredAt ?? 0),
+          sentMessageIds: local.sentMessageIds,
+        };
+      }
+      return entries.length;
     });
   }
 
@@ -126,11 +185,13 @@ export class RegistrationStore {
     const release = await this.acquireLock();
     try {
       await this.load();
-      const result = await mutator(this.entries);
+      const entries = this.entries;
+      const result = await mutator(entries);
       await this.fs.mkdir(dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
-      await this.fs.writeFile(tmp, JSON.stringify({ version: 1, entries: this.entries }), 'utf8');
+      await this.fs.writeFile(tmp, JSON.stringify({ version: 1, entries }), 'utf8');
       await this.fs.rename(tmp, this.file);
+      this.entries = entries;
       return result;
     } finally {
       await release();

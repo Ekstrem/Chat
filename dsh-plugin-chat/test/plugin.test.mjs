@@ -907,7 +907,7 @@ test('push: одинаковый тег отправителя и адресат
   }
 })
 
-test('push fanout: same-product сессии получают сообщение', async () => {
+test('R4: новая сессия той же (role, product) заменяет старую без fanout-дубля', async () => {
   const stateFile = await tmpState()
   const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
   const { RegistrationStore } = await import('../lib/registrations.js')
@@ -936,7 +936,8 @@ test('push fanout: same-product сессии получают сообщение
     await bridge.poll()
     bridge.stop()
 
-    assert.deepEqual(calls.map((call) => call.id).sort(), ['other', 'session-do'])
+    // §4.7 R4: (role, product) имеет одну активную сессию; старая не получает дубль.
+    assert.deepEqual(calls.map((call) => call.id).sort(), ['other'])
     assert.ok(calls.every((call) => call.message.content[0].text.includes('обеим LM')))
     assert.ok(calls.every((call) => call.message.content[0].text.includes('product=Chat')))
   } finally {
