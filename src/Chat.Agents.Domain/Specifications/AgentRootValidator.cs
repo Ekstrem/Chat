@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Chat.Agents.Domain.Abstraction;
 using DigiTFactory.Libraries.SeedWorks.Definition;
 using DigiTFactory.Libraries.SeedWorks.Invariants;
@@ -11,7 +12,7 @@ public sealed class AgentRootValidator : IBusinessOperationValidator<IAgents, IA
 {
     public string Name => nameof(AgentRootValidator);
 
-    public string Reason => "product/role: продукт и роль агента обязательны и не могут быть whitespace";
+    public string Reason => "product/role: обязательны; composite role not allowed";
 
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
@@ -22,5 +23,7 @@ public sealed class AgentRootValidator : IBusinessOperationValidator<IAgents, IA
         => anemicModel is IAgentAnemicModel agent && IsValid(agent.Root);
 
     private static bool IsValid(IAgentRoot root)
-        => !string.IsNullOrWhiteSpace(root.Product) && !string.IsNullOrWhiteSpace(root.Role);
+        => !string.IsNullOrWhiteSpace(root.Product)
+           && !string.IsNullOrWhiteSpace(root.Role)
+           && Regex.IsMatch(root.Role, "^@[A-Za-z][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
 }

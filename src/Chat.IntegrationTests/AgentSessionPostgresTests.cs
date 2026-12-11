@@ -49,6 +49,29 @@ public sealed class AgentSessionPostgresTests
         Assert.Contains(listed!, item => item.Role == xdiaryRole && item.Product == "XDiary" && item.SessionId is null);
     }
 
+    [Fact]
+    public async Task Agent_WhenSessionBoundToAnotherIdentity_ShouldRejectWithoutRebind()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync();
+        using var client = factory.CreateClient();
+        var owner = $"@owner{Guid.NewGuid():N}";
+        var intruder = $"@other{Guid.NewGuid():N}";
+        const string sessionId = "shared-session";
+        await Register(client, owner, sessionId, "Chat");
+        _ = await WaitForState(client, owner, true, sessionId, "Chat");
+
+        using var rejected = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "XDiary", role = intruder, sessionId
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        var body = await rejected.Content.ReadAsStringAsync();
+        Assert.Contains("session bound to another identity", body, StringComparison.Ordinal);
+        var original = await WaitForState(client, owner, true, sessionId, "Chat");
+        Assert.Equal(sessionId, original.SessionId);
+    }
+
     private static async Task Register(HttpClient client, string role, string sessionId, string product = "Chat")
     {
         using var response = await client.PostAsJsonAsync("/agents/register", new

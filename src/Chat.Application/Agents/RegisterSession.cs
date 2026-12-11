@@ -2,6 +2,7 @@ using Chat.Agents.Domain;
 using Chat.Agents.Domain.Abstraction;
 using Chat.Application.Commands;
 using Chat.InternalContracts;
+using Chat.InternalContracts.Agents;
 using DigiTFactory.Libraries.SeedWorks.Result;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
@@ -25,13 +26,16 @@ public sealed class RegisterSessionHandler :
 {
     private readonly IAggregateProvider<IAgents, IAgentsAggregate> _provider;
     private readonly IAnemicModelRepository<IAgents, IAgentAnemicModel> _repository;
+    private readonly IQueryableReadRepository<IAgents, AgentReadModel> _agents;
 
     public RegisterSessionHandler(
         IAggregateProvider<IAgents, IAgentsAggregate> provider,
-        IAnemicModelRepository<IAgents, IAgentAnemicModel> repository)
+        IAnemicModelRepository<IAgents, IAgentAnemicModel> repository,
+        IQueryableReadRepository<IAgents, AgentReadModel> agents)
     {
         _provider = provider;
         _repository = repository;
+        _agents = agents;
     }
 
     private IAggregateProviderWithCompletion<IAgents, IAgentsAggregate> CompletionProvider
@@ -51,6 +55,17 @@ public sealed class RegisterSessionHandler :
         }
 
         var agentId = DeterministicId.For("agent", request.Product, request.Role);
+        // A6 — инвариант между агрегатами: читаем активную ReadModel ДО операции агрегата.
+        // Гонку двух процессов добивает частичный unique index в Read Store.
+        var boundToAnotherIdentity = _agents.GetQueryable().Any(agent =>
+            agent.SessionId == request.SessionId
+            && agent.State == AgentState.Bound.Value
+            && agent.Id != agentId);
+        if (boundToAnotherIdentity)
+        {
+            return AgentOperationResult.Fail("session bound to another identity");
+        }
+
         var (aggregate, completion) = await CompletionProvider
             .GetAggregateWithCompletionAsync(agentId, cancellationToken)
             .ConfigureAwait(false);

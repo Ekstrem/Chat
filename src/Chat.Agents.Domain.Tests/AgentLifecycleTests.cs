@@ -66,6 +66,31 @@ public sealed class AgentLifecycleTests
         Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
     }
 
+    [Theory]
+    [InlineData("@DO@DigiTFactory")]
+    [InlineData("@X@Y")]
+    [InlineData("DO")]
+    [InlineData("@DO ")]
+    public void RegisterSession_WhenRoleNotAtomic_ShouldReject(string role)
+    {
+        var result = AgentFixture.EmptyAggregate().RegisterSession(
+            AgentFixture.Command("RegisterSession"), AgentFixture.Product, role, "session-1");
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+        Assert.Contains(result.Reason, reason => reason.Contains("composite role not allowed", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("@R2")]
+    [InlineData("@DO_2")]
+    public void RegisterSession_WhenRoleHasDigitsOrUnderscore_ShouldAllow(string role)
+    {
+        var result = AgentFixture.EmptyAggregate().RegisterSession(
+            AgentFixture.Command("RegisterSession"), AgentFixture.Product, role, "session-1");
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+    }
+
     [Fact]
     public void RegisterSession_WhenNewSession_ShouldReplaceBindingWithoutChangingIdentity()
     {

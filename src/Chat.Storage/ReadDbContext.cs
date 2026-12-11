@@ -119,6 +119,9 @@ public sealed class ReadDbContext : DbContext
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.Property(model => model.State).HasMaxLength(16).IsRequired();
             entity.HasIndex(model => new { model.Product, model.Role }).IsUnique();
+            entity.HasIndex(model => model.SessionId)
+                .IsUnique()
+                .HasFilter("\"SessionId\" IS NOT NULL AND \"State\" = 'Bound'");
         });
 
         modelBuilder.Entity<AgentAccessReadModel>(entity =>
