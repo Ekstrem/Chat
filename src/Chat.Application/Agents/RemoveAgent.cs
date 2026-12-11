@@ -24,13 +24,16 @@ public sealed class RemoveAgentHandler :
 {
     private readonly IAggregateProvider<IAgents, IAgentsAggregate> _provider;
     private readonly IAnemicModelRepository<IAgents, IAgentAnemicModel> _repository;
+    private readonly IAgentSessionRegistry _sessionRegistry;
 
     public RemoveAgentHandler(
         IAggregateProvider<IAgents, IAgentsAggregate> provider,
-        IAnemicModelRepository<IAgents, IAgentAnemicModel> repository)
+        IAnemicModelRepository<IAgents, IAgentAnemicModel> repository,
+        IAgentSessionRegistry sessionRegistry)
     {
         _provider = provider;
         _repository = repository;
+        _sessionRegistry = sessionRegistry;
     }
 
     private IAggregateProviderWithCompletion<IAgents, IAgentsAggregate> CompletionProvider
@@ -78,10 +81,13 @@ public sealed class RemoveAgentHandler :
             throw;
         }
 
-        return result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings
-            ? AgentOperationResult.Ok(
+        if (result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings)
+        {
+            await _sessionRegistry.ReleaseAsync(request.Product, request.Role, cancellationToken).ConfigureAwait(false);
+            return AgentOperationResult.Ok(
                 agentId,
-                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning))
-            : AgentOperationResult.Fail(result.Reason);
+                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning));
+        }
+        return AgentOperationResult.Fail(result.Reason);
     }
 }

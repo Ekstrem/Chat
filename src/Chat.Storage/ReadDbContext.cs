@@ -2,6 +2,7 @@ using System.Text.Json;
 using Chat.InternalContracts;
 using Chat.InternalContracts.Agents;
 using Chat.InternalContracts.Access;
+using Chat.Storage.Agents;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chat.Storage;
@@ -30,6 +31,9 @@ public sealed class ReadDbContext : DbContext
 
     /// <summary>MV agents.</summary>
     public DbSet<AgentReadModel> Agents => Set<AgentReadModel>();
+
+    /// <summary>Command-side reservation активных SessionId.</summary>
+    public DbSet<AgentSessionReservationRow> AgentSessionReservations => Set<AgentSessionReservationRow>();
 
     public DbSet<AgentAccessReadModel> AgentAccess => Set<AgentAccessReadModel>();
     public DbSet<DelegationAuditReadModel> DelegationAudit => Set<DelegationAuditReadModel>();
@@ -122,6 +126,15 @@ public sealed class ReadDbContext : DbContext
             entity.HasIndex(model => model.SessionId)
                 .IsUnique()
                 .HasFilter("\"SessionId\" IS NOT NULL AND \"State\" = 'Bound'");
+        });
+
+        modelBuilder.Entity<AgentSessionReservationRow>(entity =>
+        {
+            entity.ToTable("agent_session_reservations");
+            entity.HasKey(model => new { model.Product, model.Role });
+            entity.Property(model => model.Product).HasMaxLength(64).IsRequired();
+            entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
+            entity.HasIndex(model => model.SessionId).IsUnique();
         });
 
         modelBuilder.Entity<AgentAccessReadModel>(entity =>

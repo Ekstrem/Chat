@@ -29,10 +29,21 @@ public sealed class AgentSessionUniqueness : Migration
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_agents_ActiveSessionId"
                 ON "ReadModel"."agents" ("SessionId")
                 WHERE "SessionId" IS NOT NULL AND "State" = 'Bound';
+
+            CREATE TABLE IF NOT EXISTS "ReadModel"."agent_session_reservations" (
+                "Product" character varying(64) NOT NULL,
+                "Role" character varying(64) NOT NULL,
+                "SessionId" text NOT NULL,
+                "RegisteredAt" bigint NOT NULL,
+                CONSTRAINT "PK_agent_session_reservations" PRIMARY KEY ("Product", "Role")
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_agent_session_reservations_SessionId"
+                ON "ReadModel"."agent_session_reservations" ("SessionId");
             """);
 
     protected override void Down(MigrationBuilder migrationBuilder)
         => migrationBuilder.Sql("""
+            DROP TABLE IF EXISTS "ReadModel"."agent_session_reservations";
             DROP INDEX IF EXISTS "ReadModel"."IX_agents_ActiveSessionId";
             """);
 }

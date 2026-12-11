@@ -124,6 +124,7 @@ builder.Services.AddDbContext<ReadDbContext>(options =>
         .EnableRetryOnFailure())
     .ConfigureWarnings(warnings => warnings.Ignore(
         Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
+builder.Services.AddScoped<IAgentSessionRegistry, AgentSessionRegistry>();
 
 // Durable-запись и проекции — независимые подписчики шины.
 builder.Services.AddSingleton<MessageEventStoreHandler>();

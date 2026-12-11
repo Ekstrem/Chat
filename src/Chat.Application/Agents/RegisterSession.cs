@@ -27,15 +27,18 @@ public sealed class RegisterSessionHandler :
     private readonly IAggregateProvider<IAgents, IAgentsAggregate> _provider;
     private readonly IAnemicModelRepository<IAgents, IAgentAnemicModel> _repository;
     private readonly IQueryableReadRepository<IAgents, AgentReadModel> _agents;
+    private readonly IAgentSessionRegistry _sessionRegistry;
 
     public RegisterSessionHandler(
         IAggregateProvider<IAgents, IAgentsAggregate> provider,
         IAnemicModelRepository<IAgents, IAgentAnemicModel> repository,
-        IQueryableReadRepository<IAgents, AgentReadModel> agents)
+        IQueryableReadRepository<IAgents, AgentReadModel> agents,
+        IAgentSessionRegistry sessionRegistry)
     {
         _provider = provider;
         _repository = repository;
         _agents = agents;
+        _sessionRegistry = sessionRegistry;
     }
 
     private IAggregateProviderWithCompletion<IAgents, IAgentsAggregate> CompletionProvider
@@ -66,24 +69,42 @@ public sealed class RegisterSessionHandler :
             return AgentOperationResult.Fail("session bound to another identity");
         }
 
-        var (aggregate, completion) = await CompletionProvider
-            .GetAggregateWithCompletionAsync(agentId, cancellationToken)
-            .ConfigureAwait(false);
-        var (command, versionWarning) = CommandVersion.Resolve(
-            aggregate.Version,
-            request.CorrelationToken,
-            "RegisterSession",
-            request.SubjectName,
-            request.Version);
+        var reservation = await _sessionRegistry.TryReserveAsync(
+            request.Product, request.Role, request.SessionId, cancellationToken).ConfigureAwait(false);
+        if (!reservation.Reserved)
+        {
+            return AgentOperationResult.Fail("session bound to another identity");
+        }
 
-        var result = aggregate.RegisterSession(
-            command,
-            request.Product,
-            request.Role,
-            request.SessionId);
         try
         {
+            var (aggregate, completion) = await CompletionProvider
+                .GetAggregateWithCompletionAsync(agentId, cancellationToken)
+                .ConfigureAwait(false);
+            var (command, versionWarning) = CommandVersion.Resolve(
+                aggregate.Version,
+                request.CorrelationToken,
+                "RegisterSession",
+                request.SubjectName,
+                request.Version);
+
+            var result = aggregate.RegisterSession(
+                command,
+                request.Product,
+                request.Role,
+                request.SessionId);
             await completion.ConfigureAwait(false);
+
+            if (result.Result is not (DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings))
+            {
+                await _sessionRegistry.RollbackAsync(
+                    request.Product, request.Role, request.SessionId, reservation.PreviousSessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                return AgentOperationResult.Fail(result.Reason);
+            }
+            return AgentOperationResult.Ok(
+                agentId,
+                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning));
         }
         catch
         {
@@ -95,13 +116,10 @@ public sealed class RegisterSessionHandler :
                 return AgentOperationResult.Ok(existing.Id);
             }
 
+            await _sessionRegistry.RollbackAsync(
+                request.Product, request.Role, request.SessionId, reservation.PreviousSessionId, CancellationToken.None)
+                .ConfigureAwait(false);
             throw;
         }
-
-        return result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings
-            ? AgentOperationResult.Ok(
-                agentId,
-                versionWarning is null ? result.Reason : result.Reason.Append(versionWarning))
-            : AgentOperationResult.Fail(result.Reason);
     }
 }

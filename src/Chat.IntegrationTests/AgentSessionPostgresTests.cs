@@ -97,6 +97,34 @@ public sealed class AgentSessionPostgresTests
         Assert.Contains("session bound to another identity", await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Agent_WhenRejectedOrDeregistered_Should_ReleaseSessionReservation()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync();
+        using var client = factory.CreateClient();
+        var sessionId = $"released-{Guid.NewGuid():N}";
+        using var rejected = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role = "@DO@DigiTFactory", sessionId
+        });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        var first = $"@first{Guid.NewGuid():N}";
+        await Register(client, first, sessionId, "XDiary");
+        _ = await WaitForState(client, first, true, sessionId, "XDiary");
+        using var deregister = await client.PostAsJsonAsync("/agents/deregister", new
+        {
+            correlationToken = Guid.NewGuid(), product = "XDiary", role = first
+        });
+        deregister.EnsureSuccessStatusCode();
+        _ = await WaitForState(client, first, false, product: "XDiary");
+
+        var second = $"@second{Guid.NewGuid():N}";
+        await Register(client, second, sessionId, "Chat");
+        var rebound = await WaitForState(client, second, true, sessionId, "Chat");
+        Assert.Equal(sessionId, rebound.SessionId);
+    }
+
     private static async Task Register(HttpClient client, string role, string sessionId, string product = "Chat")
     {
         using var response = await client.PostAsJsonAsync("/agents/register", new
