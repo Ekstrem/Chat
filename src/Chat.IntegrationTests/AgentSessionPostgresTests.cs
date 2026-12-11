@@ -72,6 +72,31 @@ public sealed class AgentSessionPostgresTests
         Assert.Equal(sessionId, original.SessionId);
     }
 
+    [Fact]
+    public async Task Agent_WhenConcurrentRegisterSharesSession_Should_ReturnDomainConflictNot500()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync();
+        using var client = factory.CreateClient();
+        var sessionId = $"race-{Guid.NewGuid():N}";
+        var firstRole = $"@first{Guid.NewGuid():N}";
+        var secondRole = $"@second{Guid.NewGuid():N}";
+
+        var responses = await Task.WhenAll(
+            client.PostAsJsonAsync("/agents/register", new
+            {
+                correlationToken = Guid.NewGuid(), product = "Chat", role = firstRole, sessionId
+            }),
+            client.PostAsJsonAsync("/agents/register", new
+            {
+                correlationToken = Guid.NewGuid(), product = "XDiary", role = secondRole, sessionId
+            }));
+
+        Assert.DoesNotContain(responses, response => (int)response.StatusCode >= 500);
+        var conflict = responses.SingleOrDefault(response => response.StatusCode == System.Net.HttpStatusCode.BadRequest);
+        Assert.NotNull(conflict);
+        Assert.Contains("session bound to another identity", await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     private static async Task Register(HttpClient client, string role, string sessionId, string product = "Chat")
     {
         using var response = await client.PostAsJsonAsync("/agents/register", new

@@ -24,11 +24,14 @@ public sealed class AgentSessionUniquenessMigrationTests
 
         var oldId = Guid.NewGuid();
         var currentId = Guid.NewGuid();
+        var compositeId = Guid.NewGuid();
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
             await connection.OpenAsync();
             await Insert(connection, oldId, "Chat", "@OLD", 1);
             await Insert(connection, currentId, "XDiary", "@NEW", 2);
+            // Самая свежая запись — составная: она НЕ должна пережить миграцию.
+            await Insert(connection, compositeId, "XDiary", "@DO@DigiTFactory", 3);
         }
 
         await context.GetService<IMigrator>().MigrateAsync();
@@ -45,6 +48,7 @@ public sealed class AgentSessionUniquenessMigrationTests
                 rows.Add((reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
             Assert.Contains(rows, row => row.Id == oldId && row.State == "Unbound" && row.SessionId is null);
             Assert.Contains(rows, row => row.Id == currentId && row.State == "Bound" && row.SessionId == "shared-session");
+            Assert.Contains(rows, row => row.Id == compositeId && row.State == "Unbound" && row.SessionId is null);
         }
 
         await Assert.ThrowsAsync<PostgresException>(() => Insert(verify, Guid.NewGuid(), "Chat", "@RACE", 3));
