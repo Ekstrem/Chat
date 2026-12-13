@@ -899,6 +899,7 @@ export function createPush(ctx, raw, transport, registrations) {
   let sseReconnectTimer
   let sseStarted = false
   let sseLastChunkAt = 0
+  let sseEnsureTimer
 
   const stopSse = () => {
     sseStarted = false
@@ -912,12 +913,24 @@ export function createPush(ctx, raw, transport, registrations) {
       clearInterval(sseWatchdog)
       sseWatchdog = undefined
     }
+    if (sseEnsureTimer) {
+      clearInterval(sseEnsureTimer)
+      sseEnsureTimer = undefined
+    }
     push.resumePolling()
   }
 
   const startSse = () => {
-    if (!sseAdapter || sseStarted || push.stopped) return
+    if (!sseAdapter) {
+      logger.warn?.('[chat-sse] адаптер не создан: sse.disabled в конфиге плагина')
+      return
+    }
+    if (sseStarted || push.stopped) {
+      logger.info?.(`[chat-sse] старт пропущен started=${sseStarted} stopped=${push.stopped}`)
+      return
+    }
     sseStarted = true
+    logger.info?.(`[chat-sse] старт url=${transport.baseUrl}/notifications/stream product=${sseProduct}`)
     sseAbort = new AbortController()
     const signal = sseAbort.signal
     sseLastChunkAt = Date.now()
@@ -927,7 +940,11 @@ export function createPush(ctx, raw, transport, registrations) {
     sseWatchdog?.unref?.()
 
     const loop = async () => {
-      await sseState.load()
+      try {
+        await sseState.load()
+      } catch (error) {
+        logger.warn?.('[chat-sse] состояние не загружено:', error?.message ?? error)
+      }
       while (sseStarted && !signal.aborted && !push.stopped) {
         try {
           const token = await resolveToken(transport, '@service', sseProduct)
@@ -945,6 +962,7 @@ export function createPush(ctx, raw, transport, registrations) {
           if (!response.ok) throw new Error(`SSE ${response.status}`)
           const reader = response.body?.getReader?.()
           if (!reader) throw new Error('SSE: тело потока недоступно')
+          logger.info?.('[chat-sse] поток открыт, polling пауза')
           sseLastChunkAt = Date.now()
           // S1: поток жив — steady-state polling не нужен.
           push.pausePolling()
@@ -983,8 +1001,18 @@ export function createPush(ctx, raw, transport, registrations) {
   push.start = async () => {
     // H2: crash без dispose не оставляет STALE от предыдущего процесса.
     await removeHeartbeat()
-    const started = await originalStart()
-    startSse()
+    let started
+    try {
+      started = await originalStart()
+    } finally {
+      // SSE не должен зависеть от успеха первого poll: запускаем в любом случае.
+      startSse()
+    }
+    // Страховка после ребута/реконсиляции: если поток так и не открылся — пробуем снова.
+    sseEnsureTimer = setInterval(() => {
+      if (!push.stopped && !sseStarted && sseAdapter) startSse()
+    }, 30000)
+    sseEnsureTimer?.unref?.()
     return started
   }
   const originalStop = push.stop.bind(push)
