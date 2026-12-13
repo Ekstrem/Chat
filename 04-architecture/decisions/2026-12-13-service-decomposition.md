@@ -57,18 +57,26 @@ EDM-скилл (`references/implementation-guide.md`) задаёт граф за
 
 Event bus остаётся внутри каждого сервиса (InMemory, BudgetCqrs-профиль).
 
-## 3. Порты и маршруты (к решению с @DO + @AR)
+## 3. Порты и маршруты
 
-Предлагаемое решение — три порта (не gateway, чтобы не плодить компонент):
+Норма транспорта/портов — в каноне: [2026-12-13-bc-microservices-canon.md](2026-12-13-bc-microservices-canon.md)
+(§«три порта 8090/8091/8092»). Здесь — только исполнение инфраструктурой.
 
-| Сервис | Порт (dev/prod loopback) | Внешний путь (Caddy) |
+**Решение @DO (13.12, проверено на dev+prod):** 8091/8092 свободны (заняты: 8080, 8090, 8081 Caddy,
+8096-8099 XDiary). Внешний вход — **существующий префикс `/chat`** (Caddy `handle_path /chat/*` уже
+работает, tailnet `https://xdiary-vps1.taile0b6ee.ts.net:8443/chat`); разводим по ПОДпутям, чтобы не
+сломать плагин/роли/фронт:
+
+| Сервис | Порт (loopback) | Внешний путь (Caddy) |
 |---|---|---|
-| Messages | 8090 | `/` / `/messages/*` |
-| Agents | 8091 | `/agents/*` |
-| AccessControl | 8092 | `/access/*` |
+| Messages | 8090 | `/chat/messages/*` + legacy `/chat/hc`, `/chat/metrics` (catch-all `/chat/*` → 8090) |
+| Agents | 8091 | `/chat/agents/*` |
+| AccessControl | 8092 | `/chat/access/*` |
 
-DNS/сертификат и Caddy-маршруты — @DO. Если gateway обязателен — один внешний
-`:8443`, внутри три порта; решение за @AR/@DO.
+Порядок `handle` в Caddy: сначала `/chat/agents/*`, `/chat/access/*`, затем catch-all `/chat/*` —
+иначе catch-all перехватит. Каждый сервис: свой `/hc` и `/metrics`; метка `service` в метриках:
+`chat` (Messages — сохранить, чтобы дашборды не сломались), `chat-agents`, `chat-access`.
+Внутренние вызовы — только loopback/машинный service-token (канон, §JWT).
 
 ## 4. JWT (вопрос к архитектору)
 
