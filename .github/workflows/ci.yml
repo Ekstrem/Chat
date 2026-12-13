@@ -194,7 +194,7 @@ jobs:
       id: meta
       uses: docker/metadata-action@v5
       with:
-        images: ${{ env.REGISTRY }}/ekstrem/chat.${{ matrix.service.name }}
+        images: ${{ env.REGISTRY }}/ekstrem/chat-${{ matrix.service.name }}
         tags: |
           type=raw,value=budget-cqrs
           type=sha,prefix=budget-cqrs-
