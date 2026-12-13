@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatPush, productOfTarget, roleOfTarget } from './lib/push.js';
+import { SseNotificationAdapter } from './lib/sse.js';
 import { ApiRegistrationStore } from './lib/agent-api.js';
 import { chooseTarget, collectSessions, titleMatches, wantedTitles } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
@@ -43,7 +44,8 @@ function truncate(text, max = MAX_TEXT) {
   return s.length <= max ? s : s.slice(0, max) + `… (+${s.length - max} символов)`
 }
 
-async function chatFetch(config, path, init, role, product) {
+/** Токен по правилу tokensFile[role@product] → tokensFile[role] → config.token. */
+async function resolveToken(config, role, product) {
   let token = config.token
   const tokenRole = role ?? config.defaultRole
   const tokenProduct = product ?? config.product
@@ -59,6 +61,11 @@ async function chatFetch(config, path, init, role, product) {
       if (error?.code !== 'ENOENT') throw error
     }
   }
+  return token
+}
+
+async function chatFetch(config, path, init, role, product) {
+  const token = await resolveToken(config, role, product)
   const response = await fetch(config.baseUrl + path, {
     ...init,
     signal: AbortSignal.timeout(config.timeoutMs),
@@ -621,6 +628,11 @@ function normalizeOptions(raw = {}) {
     stateFile: raw.stateFile ? String(raw.stateFile) : '',
     logFile: String(raw.logFile ?? ''),
     systemRole: String(raw.systemRole ?? 'chat-loop'),
+    sse: {
+      enabled: raw.sse?.enabled !== false,
+      reconnectMs: num(raw.sse?.reconnectMs, 5000, 500),
+      staleMs: num(raw.sse?.staleMs, 45000, 10000),
+    },
   }
 }
 
@@ -840,6 +852,127 @@ export function createPush(ctx, raw, transport, registrations) {
     },
   })
 
+  // ===== SSE primary (ADR-001 / BE-173: адаптер активирован, polling — fallback) =====
+  const sseEnabled = options.sse?.enabled !== false
+  const sseProduct = options.product || transport.product
+  // Отдельное состояние: pending SSE не смешивается с pending polling-доставки.
+  const sseState = sseEnabled
+    ? new PushState({
+        file: `${stateFile}.sse`,
+        role: options.role || '',
+        product: sseProduct,
+        logger,
+        fs,
+      })
+    : undefined
+  let sseAdapter
+  if (sseEnabled && sseState) {
+    sseAdapter = new SseNotificationAdapter({
+      state: sseState,
+      expectedProduct: sseProduct,
+      product: sseProduct,
+      logger,
+      maxAttempts: options.maxAttempts,
+      pendingTtlMs: options.pendingTtlMs,
+      // S3: событие может опередить проекцию — адаптер ретраит inbox, потом будит.
+      inboxFn: async () => {
+        const scope = await getScope()
+        if (!scope) return { storeVersion: 0, readUpTo: 0, messages: [] }
+        const raw = await chatFetch(
+          transport,
+          `/messages/inbox?role=${encodeURIComponent(scope.role)}&product=${encodeURIComponent(scope.product)}`,
+          { method: 'GET' },
+          scope.role,
+          scope.product,
+        )
+        return JSON.parse(raw)
+      },
+      // Доставку/дедуп/очередь держит ChatPush: SSE-событие лишь будит проход.
+      followup: async () => {
+        void push.pollNow()
+        return true
+      },
+    })
+  }
+  let sseAbort
+  let sseWatchdog
+  let sseReconnectTimer
+  let sseStarted = false
+  let sseLastChunkAt = 0
+
+  const stopSse = () => {
+    sseStarted = false
+    sseAbort?.abort()
+    sseAbort = undefined
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer)
+      sseReconnectTimer = undefined
+    }
+    if (sseWatchdog) {
+      clearInterval(sseWatchdog)
+      sseWatchdog = undefined
+    }
+    push.resumePolling()
+  }
+
+  const startSse = () => {
+    if (!sseAdapter || sseStarted || push.stopped) return
+    sseStarted = true
+    sseAbort = new AbortController()
+    const signal = sseAbort.signal
+    sseLastChunkAt = Date.now()
+    sseWatchdog = setInterval(() => {
+      if (Date.now() - sseLastChunkAt > options.sse.staleMs) sseAbort?.abort()
+    }, Math.max(1000, Math.floor(options.sse.staleMs / 3)))
+    sseWatchdog?.unref?.()
+
+    const loop = async () => {
+      await sseState.load()
+      while (sseStarted && !signal.aborted && !push.stopped) {
+        try {
+          const token = await resolveToken(transport, '@service', sseProduct)
+          const response = await fetch(
+            `${transport.baseUrl}/notifications/stream?product=${encodeURIComponent(sseProduct)}`,
+            {
+              headers: {
+                Accept: 'text/event-stream',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                ...(sseAdapter.lastEventId ? { 'Last-Event-ID': sseAdapter.lastEventId } : {}),
+              },
+              signal,
+            },
+          )
+          if (!response.ok) throw new Error(`SSE ${response.status}`)
+          const reader = response.body?.getReader?.()
+          if (!reader) throw new Error('SSE: тело потока недоступно')
+          sseLastChunkAt = Date.now()
+          // S1: поток жив — steady-state polling не нужен.
+          push.pausePolling()
+          const decoder = new TextDecoder()
+          while (sseStarted && !signal.aborted) {
+            const { done, value } = await reader.read()
+            if (done) break
+            sseLastChunkAt = Date.now()
+            const text = decoder.decode(value, { stream: true })
+            if (text) await sseAdapter.handleChunk(text)
+          }
+        } catch (error) {
+          if (signal.aborted || push.stopped) return
+          logger.warn?.('[chat-sse] поток недоступен, fallback на polling:', error?.message ?? error)
+        } finally {
+          // S2: без SSE поллинг снова активен; дубли режет state ChatPush по messageId.
+          push.resumePolling()
+        }
+        if (!sseStarted || signal.aborted || push.stopped) return
+        await new Promise((resolve) => {
+          sseReconnectTimer = setTimeout(resolve, options.sse.reconnectMs)
+          sseReconnectTimer?.unref?.()
+        })
+      }
+    }
+    void loop()
+  }
+
   const heartbeatFile = path.join(options.stateDirectory, `${safeSessionId}.heartbeat.json`)
   const removeHeartbeat = async () => {
     await fs.unlink(heartbeatFile).catch((error) => {
@@ -850,10 +983,13 @@ export function createPush(ctx, raw, transport, registrations) {
   push.start = async () => {
     // H2: crash без dispose не оставляет STALE от предыдущего процесса.
     await removeHeartbeat()
-    return originalStart()
+    const started = await originalStart()
+    startSse()
+    return started
   }
   const originalStop = push.stop.bind(push)
   push.stop = async () => {
+    stopSse()
     await originalStop()
     // H1: остановленный мост не оставляет файл, absent ≠ авария.
     await removeHeartbeat()

@@ -98,8 +98,18 @@ function fakeFetch(routes) {
   return { fetchMock, calls };
 }
 
-const pluginUrl = new URL('../index.js', import.meta.url).href;
+/** Управляемый SSE-поток для S1–S3: сервер шлёт чанки через send. */
+function sseStream() {
+  let controller;
+  const stream = new ReadableStream({ start(c) { controller = c } });
+  return {
+    response: new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    send(text) { controller.enqueue(new TextEncoder().encode(text)) },
+    close() { controller.close() },
+  };
+}
 
+const pluginUrl = new URL('../index.js', import.meta.url).href;
 async function loadPlugin() {
   const previous = globalThis.fetch;
   const loaded = await import(pluginUrl);
@@ -112,7 +122,13 @@ async function loadPlugin() {
     ...loaded,
     apply: (ctx, config = {}) => realApply(ctx, {
       ...config,
-      push: { ...(config.push ?? {}), diagFile: path.join(diagDir, 'diag.log') },
+      push: {
+        ...(config.push ?? {}),
+        diagFile: path.join(diagDir, 'diag.log'),
+        // SSE по умолчанию выключен в тестах: иначе фоновые reconnect-циклы
+        // переживают тест и мешают следующим. S1–S3 включают явно.
+        sse: { ...(config.push?.sse ?? {}), enabled: config.push?.sse?.enabled === true },
+      },
     }),
     restore: () => {
       globalThis.fetch = previous;
@@ -1473,6 +1489,115 @@ test('push service: defaultRole @service читает tokensFile, явный ser
   } finally {
     plugin.restore()
     await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+// ===== BE-005: SSE primary, polling fallback (S1–S3) =====
+
+async function sseFixture({ onInbox } = {}) {
+  const stateFile = await tmpState()
+  const plugin = await loadPlugin()
+  const followups = []
+  const agents = new Map([['session-do', { session: { id: 'session-do' }, followup: (message) => followups.push(message) }]])
+  const ctx = fakeContext({ agents })
+  const sse = sseStream()
+  const counters = { recent: 0, stream: 0, inbox: 0 }
+  let feed = []
+  globalThis.fetch = async (url) => {
+    if (url.includes('/notifications/stream')) {
+      counters.stream += 1
+      return sse.response
+    }
+    if (url.includes('/messages/inbox')) {
+      counters.inbox += 1
+      if (onInbox) return new Response(JSON.stringify(onInbox(counters.inbox)), { status: 200 })
+      return new Response(JSON.stringify({ storeVersion: 1000, readUpTo: 0, messages: [] }), { status: 200 })
+    }
+    if (url.includes('/messages/recent')) {
+      counters.recent += 1
+      return new Response(JSON.stringify({ messages: feed }), { status: 200 })
+    }
+    if (url.includes('/messages/read-cursor')) {
+      return new Response(JSON.stringify({ lastReadAt: 0 }), { status: 200 })
+    }
+    return new Response('{}', { status: 200 })
+  }
+  const bridge = plugin.createPush(ctx, {
+    stateDirectory: path.dirname(stateFile), batchWindowMs: 0, pollMs: 20,
+    sessionId: 'session-do', role: '@DO', product: 'Chat',
+    sse: { enabled: true, reconnectMs: 60000 },
+  }, defaultTransport())
+  provideSessions(ctx)
+  return {
+    plugin, bridge, sse, counters, followups, feed: (value) => { feed = value },
+    async close() {
+      await bridge.stop()
+      plugin.restore()
+      await fs.rm(path.dirname(stateFile), { recursive: true, force: true })
+    },
+  }
+}
+
+async function waitFor(predicate, attempts = 200, delay = 10) {
+  for (let i = 0; i < attempts; i += 1) {
+    if (await predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, delay))
+  }
+  return false
+}
+
+test('S1: живой SSE останавливает steady-state polling', async () => {
+  const fixture = await sseFixture()
+  try {
+    await fixture.bridge.start()
+    assert.ok(await waitFor(() => fixture.counters.stream === 1))
+    assert.ok(await waitFor(() => fixture.bridge.pollingPaused === true), 'после подключения SSE polling должен быть на паузе')
+    const before = fixture.counters.recent
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.equal(fixture.counters.recent, before, 'steady-state polling не должен идти при живом SSE')
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('S2: обрыв SSE возвращает polling fallback без дублей', async () => {
+  const fixture = await sseFixture()
+  try {
+    fixture.feed([{ messageId: 'm-fallback', from: '@BE', to: ['@DO'], text: 'fallback', timestamp: 501, product: 'Chat' }])
+    await fixture.bridge.start()
+    assert.ok(await waitFor(() => fixture.bridge.pollingPaused === true))
+    fixture.sse.close()
+    assert.ok(await waitFor(() => fixture.bridge.pollingPaused === false), 'fallback polling должен включиться')
+    const before = fixture.counters.recent
+    assert.ok(await waitFor(() => fixture.counters.recent > before), 'polling должен возобновиться')
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(fixture.followups.length, 1, 'SSE/polling не должны доставить сообщение дважды')
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('S3: событие раньше проекции — один followup после появления в inbox', async () => {
+  const event = {
+    eventId: 'evt-sse-1', eventType: 'chat.message-addressed.v1', occurredAt: 501, version: 100,
+    product: 'Chat', messageId: 'm-sse', from: '@BE', to: '@DO',
+  }
+  const fixture = await sseFixture({
+    onInbox: (attempt) => attempt <= 1
+      ? { storeVersion: 0, readUpTo: 0, messages: [] }
+      : { storeVersion: 100, readUpTo: 0, messages: [{ messageId: 'm-sse' }] },
+  })
+  try {
+    fixture.feed([{ messageId: 'm-sse', from: '@BE', to: ['@DO'], text: 'sse', timestamp: 501, product: 'Chat' }])
+    await fixture.bridge.start()
+    assert.ok(await waitFor(() => fixture.counters.stream === 1))
+    fixture.sse.send(`id: ${event.eventId}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event)}\n\n`)
+    assert.ok(await waitFor(() => fixture.followups.length === 1), 'ожидался ровно один followup')
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(fixture.followups.length, 1)
+    assert.ok(fixture.counters.inbox >= 2, 'адаптер должен дождаться проекции (retry)')
+  } finally {
+    await fixture.close()
   }
 })
 

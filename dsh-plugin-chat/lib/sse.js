@@ -272,6 +272,8 @@ export class SseNotificationAdapter {
     this.logger = logger;
     this.parser = new SseFrameParser();
     this.inFlight = new Map();
+    /** Последний id для Last-Event-ID при reconnect. */
+    this.lastEventId = undefined;
   }
 
   async handleChunk(chunk) {
@@ -287,6 +289,7 @@ export class SseNotificationAdapter {
   }
 
   async handleFrame(frame) {
+    if (frame?.id) this.lastEventId = String(frame.id);
     const parsed = parseMessageAddressedFrame(frame, { expectedProduct: this.expectedProduct });
     if (!parsed.ok) return this.reject(parsed);
     return this.handleEvent(parsed.event);

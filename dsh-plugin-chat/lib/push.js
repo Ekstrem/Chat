@@ -61,6 +61,7 @@ export class ChatPush {
     this.timer = undefined;
     this.stopped = true;
     this.stopRequested = false;
+    this.pollingPaused = false;
     this.running = false;
     this.inFlight = undefined;
     /** Когда последний раз писали в лог про одно и то же, чтобы не спамить каждый проход. */
@@ -71,9 +72,31 @@ export class ChatPush {
     await this.state.load();
     this.stopped = false;
     this.stopRequested = false;
+    this.pollingPaused = false;
     await this.safePoll();
     this.schedule();
     return this;
+  }
+
+  /** Немедленный проход (SSE-событие); in-flight коалессируется. */
+  pollNow() {
+    if (this.stopRequested) return { skipped: true };
+    return this.safePoll();
+  }
+
+  /** S1: при живом SSE steady-state таймер не крутится. */
+  pausePolling() {
+    this.pollingPaused = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  /** S2: SSE недоступен — возвращаем поллинг как fallback. */
+  resumePolling() {
+    this.pollingPaused = false;
+    if (!this.stopped) this.schedule();
   }
 
   async stop() {
@@ -88,7 +111,7 @@ export class ChatPush {
   }
 
   schedule() {
-    if (this.stopped) return;
+    if (this.stopped || this.pollingPaused) return;
     this.timer = setTimeout(async () => {
       await this.safePoll();
       this.schedule();
