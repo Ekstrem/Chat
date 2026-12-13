@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
-    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Domain" Version="0.4.0" PrivateAssets="all" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Master" Version="0.1.0" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
