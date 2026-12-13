@@ -98,4 +98,43 @@ Blue-green по маршрутам — это **временный dual-run**, �
 3. **Затягивание dual-run дольше одного цикла работ = нарушение нормы → стоп** и возврат
    в single-source состояние одной правкой (п.3).
 
+## 7. Готовность прокси к SSE (проверено 13.12, Caddy v2.11.7, прод)
+
+Два пути клиента и что уже мешает:
+
+**Плагин (мосты) — SSH-туннель `127.0.0.1:18090 → prod 8090`:** туннель long-lived потоки держит,
+доп. настройки не нужны; проверить по падению req/s после активации BE-005.
+
+**Tailnet-клиенты (`…:8443/chat/*` → Caddy → 8090) — СЕЙЧАС НЕ ГОТОВО:**
+
+1. `encode gzip` (строка 72 Caddyfile) буферизует/сжимает поток → SSE обязан идти мимо сжатия;
+2. `transport http { read_timeout 60s }` (строки 76-79) прибьёт долгое соединение через 60 с.
+
+**Правка (после того как @BE назовёт точный путь SSE-эндпоинта, напр. `/chat/agents/events`):**
+новый `handle` ДО catch-all, без `encode`; catch-all/encode остаются для остальных путей:
+
+```caddy
+@sse_path path /chat/agents/events* /chat/events*
+handle @sse_path {
+	reverse_proxy 127.0.0.1:8090 {
+		flush_interval -1        # не буферизовать поток
+		transport http {
+			read_timeout 0       # не рвать долгое соединение
+			dial_timeout 10s
+		}
+	}
+}
+@not_sse not path /chat/agents/events* /chat/events*
+encode @not_sse gzip
+```
+
+Применение — окно ≤2 мин (сигнал @LM заранее), `caddy validate --config /etc/caddy/Caddyfile` →
+`systemctl reload caddy`, проверка `curl -N --max-time 10 …/chat/agents/events` (событие/keepalive
+приходит потоком, без 60-секундного обрыва). Откат — убрать `@sse_path`-блок, reload.
+
+**Что нужно от @BE для правки:** точный путь SSE-эндпоинта, формат keepalive (комментарий/пинг и
+интервал), заголовки (`Content-Type: text/event-stream`, `Cache-Control: no-cache`), требуется ли
+аутентификация на потоке (Bearer в заголовке).
+
+
 
