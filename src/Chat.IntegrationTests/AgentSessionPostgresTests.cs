@@ -125,6 +125,22 @@ public sealed class AgentSessionPostgresTests
         Assert.Equal(sessionId, rebound.SessionId);
     }
 
+    [Fact]
+    public async Task Agent_WhenSessionIdEmpty_Should_RejectWithoutRebind()
+    {
+        await using var factory = await PostgresApiFactory.CreateAsync();
+        using var client = factory.CreateClient();
+        var role = $"@empty{Guid.NewGuid():N}";
+        using var rejected = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId = ""
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        var body = await rejected.Content.ReadAsStringAsync();
+        Assert.Contains("sessionId", body, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async Task Register(HttpClient client, string role, string sessionId, string product = "Chat")
     {
         using var response = await client.PostAsJsonAsync("/agents/register", new
