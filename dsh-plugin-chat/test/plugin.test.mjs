@@ -1601,6 +1601,41 @@ test('S3: событие раньше проекции — один followup п�
   }
 })
 
+test('ARCH-TD-002: heartbeat и повторные poll не дёргают listWithSessions (кэш scope)', async () => {
+  const stateFile = await tmpState()
+  const registrationFile = path.join(path.dirname(stateFile), 'registrations.json')
+  const { RegistrationStore } = await import('./memory-registration.js')
+  const registrations = new RegistrationStore({ file: registrationFile, fs })
+  await registrations.register({ role: '@BE', product: 'Chat', session: 'Chat', sessionId: 'session-be' })
+  const original = registrations.listWithSessions.bind(registrations)
+  let calls = 0
+  registrations.listWithSessions = async () => {
+    calls += 1
+    return original()
+  }
+  const plugin = await loadPlugin()
+  const ctx = fakeContext({ agents: new Map([['session-be', { followup() {} }]]) })
+  const { fetchMock } = fakeFetch([
+    ['/messages/last-timestamp', () => '0'],
+    ['/messages/recent', () => ({ since: 0, messages: [] })],
+  ])
+  globalThis.fetch = fetchMock
+  try {
+    const bridge = plugin.createPush(
+      ctx,
+      { stateFile, sessionId: 'session-be', batchWindowMs: 0, history: 'skip' },
+      defaultTransport(),
+      registrations,
+    )
+    await bridge.start()
+    for (let i = 0; i < 5; i += 1) await bridge.poll()
+    assert.ok(calls <= 1, `listWithSessions вызван ${calls} раз(а) вместо кэша`)
+    await bridge.stop()
+  } finally {
+    await cleanup(plugin, stateFile)
+  }
+})
+
   function defaultTransport() {
   return { baseUrl: 'http://chat.test', product: 'Chat', timeoutMs: 5000 }
 }

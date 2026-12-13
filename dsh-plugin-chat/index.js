@@ -682,7 +682,10 @@ export function createPush(ctx, raw, transport, registrations) {
   const stateFile = ownerSessionId
     ? path.join(options.stateDirectory, `${safeSessionId}.json`)
     : options.stateFile || path.join(options.stateDirectory, 'unscoped.json')
-  const getScope = async () => {
+  let scopeCache
+  const SCOPE_TTL_MS = 15000
+  const getScope = async (force = false) => {
+    if (!force && scopeCache && Date.now() - scopeCache.at < SCOPE_TTL_MS) return scopeCache.value
     let scope
     if (ownerSessionId && registrations) {
       const entries = await registrations.listWithSessions()
@@ -701,6 +704,7 @@ export function createPush(ctx, raw, transport, registrations) {
       state.data.role = scope.role
       state.data.product = scope.product
     }
+    scopeCache = { value: scope, at: Date.now() }
     return scope
   }
   const state = new PushState({
@@ -808,13 +812,13 @@ export function createPush(ctx, raw, transport, registrations) {
     getScope,
     heartbeat: async ({ ok }) => {
       if (!ownerSessionId) return
-      const scope = await getScope()
+      // ARCH-TD-002: heartbeat не ходит в registrations/agents — только локальное состояние.
       const file = path.join(options.stateDirectory, `${safeSessionId}.heartbeat.json`)
       const tmp = `${file}.${process.pid}.tmp`
       const payload = {
         sessionId: ownerSessionId,
-        role: scope?.role ?? state.role,
-        product: scope?.product ?? state.product,
+        role: state.data.role ?? state.role,
+        product: state.data.product ?? state.product,
         at: Date.now(),
         pollMs: options.pollMs,
         lastPollOk: ok,
