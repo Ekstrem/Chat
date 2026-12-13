@@ -1,0 +1,53 @@
+name: chat-microservices
+
+# Cutover-манифест: Chat.Messages / Chat.Agents / Chat.AccessControl.
+# Образы публикуются CI репозиториев (ghcr.io/ekstrem/chat.*:budget-cqrs).
+# Запуск: docker compose --env-file .env -f docker-compose.yml up -d
+
+services:
+  chat-accesscontrol:
+    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat.accesscontrol:budget-cqrs}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8092
+      AuthMode: required
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required}
+      ConnectionStrings__CommandDb: ${ACCESS_DB:?ACCESS_DB is required}
+      ConnectionStrings__ReadDb: ${ACCESS_DB:?ACCESS_DB is required}
+      EventStore__SchemaName: Commands
+      ReadStore__SchemaName: ReadModel
+    ports:
+      - "127.0.0.1:8092:8092"
+
+  chat-agents:
+    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat.agents:budget-cqrs}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8091
+      AuthMode: required
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required}
+      ConnectionStrings__CommandDb: ${AGENTS_DB:?AGENTS_DB is required}
+      ConnectionStrings__ReadDb: ${AGENTS_DB:?AGENTS_DB is required}
+      EventStore__SchemaName: Commands
+      ReadStore__SchemaName: ReadModel
+    ports:
+      - "127.0.0.1:8091:8091"
+
+  chat-messages:
+    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat.messages:budget-cqrs}
+    restart: unless-stopped
+    depends_on:
+      - chat-accesscontrol
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8090
+      AuthMode: required
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required}
+      ConnectionStrings__CommandDb: ${MESSAGES_DB:?MESSAGES_DB is required}
+      ConnectionStrings__ReadDb: ${MESSAGES_DB:?MESSAGES_DB is required}
+      EventStore__SchemaName: Commands
+      ReadStore__SchemaName: ReadModel
+      Services__AccessControl: http://chat-accesscontrol:8092/
+      Services__AccessControlToken: ${ACCESS_SERVICE_TOKEN:?ACCESS_SERVICE_TOKEN is required}
+      Sse__HeartbeatMs: "15000"
+    ports:
+      - "127.0.0.1:8090:8090"

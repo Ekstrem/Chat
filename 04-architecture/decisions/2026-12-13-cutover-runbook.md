@@ -6,6 +6,9 @@
 
 ## 1. Сервисы
 
+Манифест: `deploy/microservices/docker-compose.yml` + `.env.example` (образы, порты, DSN,
+service-token, heartbeat).
+
 | Сервис | Образ | Порт | БД | Health |
 |---|---|---|---|---|
 | Messages | `ghcr.io/ekstrem/chat.messages:budget-cqrs` | 8090 | `chat_messages` | `/hc` |
