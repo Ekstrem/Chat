@@ -108,8 +108,8 @@ C:\Users\About\Documents\GitHub\
 | `Chat.Shared` | JWT/identity пакет 0.1.0 | `f63fc86` | — (библиотека) |
 | `Chat.Agents` | Domain+Storage+Api+8091+Docker+CI+integration | `c5f2a78` | [49132882796](https://github.com/Ekstrem/Chat.Agents/actions/runs/49132882796) ✅ |
 | `Chat.AccessControl` | Domain+Storage+Api+8092+Docker+CI | `7de142f` | [49133460041](https://github.com/Ekstrem/Chat.AccessControl/actions/runs/49133460041) ✅ |
-| `Chat.Messages` | не начат | — | — |
-| blue-green cutover | не начат | — | — |
+| `Chat.Messages` | Domain+Storage+Api+8090+Docker+CI+SSE | `6d78aa5` | [49136263691](https://github.com/Ekstrem/Chat.Messages/actions/runs/49136263691) ✅ |
+| blue-green cutover | требует инфраструктуры @DO | — | — |
 
 ## 1.1 Целевое состояние проектов
 
