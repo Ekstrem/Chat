@@ -592,7 +592,7 @@ function normalizeOptions(raw = {}) {
     matchTag: raw.matchTag !== false,
     cwdPrefix: String(raw.cwdPrefix ?? ''),
     history: raw.history === 'deliver' ? 'deliver' : 'skip',
-    pollMs: num(raw.pollMs, 5000, 500),
+    pollMs: num(raw.pollMs, 300000, 1000),
     limit: Math.round(num(raw.limit, 100, 1)),
     broadcast: raw.broadcast === true,
     messageTemplate: String(
@@ -683,7 +683,7 @@ export function createPush(ctx, raw, transport, registrations) {
     ? path.join(options.stateDirectory, `${safeSessionId}.json`)
     : options.stateFile || path.join(options.stateDirectory, 'unscoped.json')
   let scopeCache
-  const SCOPE_TTL_MS = 15000
+  const SCOPE_TTL_MS = 300000
   const getScope = async (force = false) => {
     if (!force && scopeCache && Date.now() - scopeCache.at < SCOPE_TTL_MS) return scopeCache.value
     let scope
