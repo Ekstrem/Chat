@@ -7,7 +7,9 @@
 ## 1. Сервисы
 
 Манифест: `deploy/microservices/docker-compose.yml` + `.env.example` (образы, порты, DSN,
-service-token, heartbeat).
+service-token, heartbeat). Теги образов — `deploy/microservices/images.lock`
+(`ghcr.io/ekstrem/chat-messages|chat-agents|chat-accesscontrol:budget-cqrs`).
+Compose умеет и `pull` (образ по умолчанию), и локальную сборку (`docker compose build`).
 
 | Сервис | Образ | Порт | БД | Health |
 |---|---|---|---|---|

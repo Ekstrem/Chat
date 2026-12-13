@@ -1,0 +1,5 @@
+# Образы трёх сервисов Chat (публикуются CI workflow ci.yml, job docker-services).
+# Формат: <service> <image>:<tag>
+messages      ghcr.io/ekstrem/chat-messages:budget-cqrs
+agents        ghcr.io/ekstrem/chat-agents:budget-cqrs
+accesscontrol ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs
