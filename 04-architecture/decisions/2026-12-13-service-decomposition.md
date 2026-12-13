@@ -32,7 +32,76 @@ EDM-скилл (`references/implementation-guide.md`) задаёт граф за
 вместо того чтобы поднять конфликт «документы vs скилл» на согласование.
 **Последствие:** требуется разделение на 3 микросервиса — крупный реворк.
 
-## 1. Целевое состояние
+## 1. Раскладка: отдельный репозиторий на микросервис
+
+Норма edm-net: **один микросервис = один репозиторий**, внутри `src/{Context}.sln` и
+проекты `src/{Context}.*` (`implementation-guide.md`, `github-actions.md`).
+Код микросервисов **не складывается в `src/` репозитория Chat**. Целевые пути:
+
+```
+C:\Users\About\Documents\GitHub\
+  Chat\                  # платформа: 03-ddd, 04-architecture, 7-deploy, dsh-plugin-chat, LoopMaker
+                         # (кода микросервисов больше нет)
+  Chat.Messages\         # репозиторий микросервиса Messages
+  Chat.Agents\           # репозиторий микросервиса Agents
+  Chat.AccessControl\    # репозиторий микросервиса AccessControl
+  Chat.Shared\           # общий NuGet-пакет: JWT/identity/service-token
+```
+
+Каждый репозиторий микросервиса повторяет структуру edm-net:
+
+```
+{Repo}\
+  .github\workflows\ci.yml      # шаблон edm-net github-actions.md, {Context}
+  Dockerfile                    # шаблон edm-net github-actions.md, {Context}
+  Directory.Build.props         # NU1603 в WarningsAsErrors
+  src\
+    {Context}.sln
+    {Context}.Api\
+    {Context}.Application\
+    {Context}.Domain\
+    {Context}.DomainServices\
+    {Context}.Storage\
+    {Context}.InternalContracts\
+    {Context}.Domain.Tests\
+    {Context}.IntegrationTests\
+```
+
+Конкретно:
+
+| Репозиторий (папка) | solution | проекты |
+|---|---|---|
+| `C:\Users\About\Documents\GitHub\Chat.Messages` | `src\Messages.sln` | `Messages.Api`, `Messages.Application`, `Messages.Domain`, `Messages.DomainServices`, `Messages.Storage`, `Messages.InternalContracts`, `Messages.Domain.Tests`, `Messages.IntegrationTests` |
+| `C:\Users\About\Documents\GitHub\Chat.Agents` | `src\Agents.sln` | `Agents.Api`, `Agents.Application`, `Agents.Domain`, `Agents.DomainServices`, `Agents.Storage`, `Agents.InternalContracts`, `Agents.Domain.Tests`, `Agents.IntegrationTests` |
+| `C:\Users\About\Documents\GitHub\Chat.AccessControl` | `src\AccessControl.sln` | `AccessControl.Api`, `AccessControl.Application`, `AccessControl.Domain`, `AccessControl.DomainServices`, `AccessControl.Storage`, `AccessControl.InternalContracts`, `AccessControl.Domain.Tests`, `AccessControl.IntegrationTests` |
+| `C:\Users\About\Documents\GitHub\Chat.Shared` | `src\Chat.Shared.sln` | `Chat.Shared` (NuGet: JWT-миддлвар, identity, service-token) |
+
+`Chat.Shared` подключается в три сервиса как versioned NuGet-пакет (не project reference
+между репозиториями): каждый сервис собирается независимо.
+
+### Сохранение истории при переносе
+
+- `Chat.Agents.Domain` / `Chat.AccessControl.Domain` / Messages-проекты переносятся в новые
+  репозитории через `git subtree split -P <path>` → отдельная ветка → новый репозиторий.
+- `Chat.Api` не переносится целиком: контроллеры делятся по сервисам, history сохраняется
+  только для доменных проектов; композиционные проекты создаются заново по шаблону.
+
+### Таблица «контекст → дискавери → репозиторий кода»
+
+| Имя контекста | Артефакты дискавери | Репозиторий кода микросервиса |
+|---|---|---|
+| **Messages** | `03-ddd/BC-Messages/` (`01`–`08`) | `C:\Users\About\Documents\GitHub\Chat.Messages\` → `src\Messages.*` |
+| **Agents** | `03-ddd/BC-Agents/` (`01`–`06`) | `C:\Users\About\Documents\GitHub\Chat.Agents\` → `src\Agents.*` |
+| **AccessControl** | `03-ddd/BC-Access-Control/` (`01`–`05` + `client-paths.md`) | `C:\Users\About\Documents\GitHub\Chat.AccessControl\` → `src\AccessControl.*` |
+| **Communication** | `03-ddd/BC-Communication/01-context-canvas.md` | кода нет (только дискавери) |
+| **Registry** (заменён Agents) | `03-ddd/BC-Registry/01-context-canvas.md` | кода нет (легаси) |
+| **Board** (TOBE) | `03-ddd/BC-Board/01-context-canvas.md` | кода нет (analysis) |
+
+> **Принято этим планом:** репозиторий `Chat` остаётся платформенным (документы, deploy,
+> плагин); три микросервиса получают отдельные репозитории-папки. Если владелец захочет
+> иное имя/место — это правится здесь одной строкой до старта Фазы 1.
+
+## 1.1 Целевое состояние проектов
 
 Три самостоятельных микросервиса, каждый по EDM-конвенции:
 
@@ -42,10 +111,8 @@ EDM-скилл (`references/implementation-guide.md`) задаёт граф за
 | **Agents** | `IAgents` | `Agents.Api`, `Agents.Application`, `Agents.Domain`, `Agents.DomainServices`, `Agents.Storage`, `Agents.InternalContracts` |
 | **AccessControl** | `IAccessControl` | `AccessControl.Api`, `AccessControl.Application`, `AccessControl.Domain`, `AccessControl.DomainServices`, `AccessControl.Storage`, `AccessControl.InternalContracts` |
 
-Общее выносится в переиспользуемый модуль (не отдельный сервис):
-`Chat.Shared` — JWT-миддлвар, identity, общие контракты ошибок.
+Общее выносится в отдельный пакет `Chat.Shared` (репозиторий `Chat.Shared`).
 
-> **Переименование подтверждено владельцем (2026-12-13):** по скиллу — да.
 
 ## 2. Транспорт между сервисами
 
@@ -59,7 +126,7 @@ Event bus остаётся внутри каждого сервиса (InMemory,
 
 ## 3. Порты и маршруты
 
-Норма транспорта/портов — в каноне: [2026-12-13-bc-microservices-canon.md](2026-12-13-bc-microservices-canon.md)
+Норма транспорта/портов — в решении: [2026-12-13-bc-microservices.md](2026-12-13-bc-microservices.md)
 (§«три порта 8090/8091/8092»). Здесь — только исполнение инфраструктурой.
 
 **Решение @DO (13.12, проверено на dev+prod):** 8091/8092 свободны (заняты: 8080, 8090, 8081 Caddy,
@@ -76,38 +143,41 @@ Event bus остаётся внутри каждого сервиса (InMemory,
 Порядок `handle` в Caddy: сначала `/chat/agents/*`, `/chat/access/*`, затем catch-all `/chat/*` —
 иначе catch-all перехватит. Каждый сервис: свой `/hc` и `/metrics`; метка `service` в метриках:
 `chat` (Messages — сохранить, чтобы дашборды не сломались), `chat-agents`, `chat-access`.
-Внутренние вызовы — только loopback/машинный service-token (канон, §JWT).
+Внутренние вызовы — только loopback/машинный service-token (решение, §JWT).
 
-## 4. JWT (вопрос к архитектору)
+## 4. JWT
 
-Сейчас JWT валидирует `Chat.Api` (ADR-002 «JWT в Chat MS»). После разделения варианты:
-
-- (а) общий `Chat.Shared` JWT-миддлвар, подключённый в каждом сервисе — единый ключ;
-- (б) валидация только в Messages, Agents/AccessControl доверяют только internal-сети;
-- (в) APIM/gateway валидирует, сервисы — нет.
-
-**Решение принимает @AR**; от него зависит объём `Chat.Shared`.
+Норма — [2026-12-13-bc-microservices.md](2026-12-13-bc-microservices.md): вариант **(а)**
+общий `Chat.Shared` JWT-миддлвар в каждом сервисе, единый `iss=chat`/`aud=chat`, внутренние
+вызовы — машинный `service-token` (`kind=service`). Здесь только следствие для раскладки:
+`Chat.Shared` — отдельный репозиторий/пакет, подключается в три сервиса.
 
 ## 5. Фазы
 
-### Фаза 0 — канон
+### Фаза 0 — согласование решения
 - @AR согласует этот документ.
 - @LM фиксирует в плане; @BE/DO получают задачи.
 
-### Фаза 1 — механическое разделение проектов
-- Создать `Messages.*`, `Agents.*`, `AccessControl.*`; разнести файлы по контекстам.
-- Сменить root namespace и BC-маркеры, переименовать `IChat` → `IMessages`.
-- `Chat.Shared`: JWT/identity/общие ошибки.
-- `dotnet build` зелёный; тесты компилируются.
+### Фаза 1 — репозиторий `Chat.Agents` (первый сервис)
+- Создать папку-репозиторий `C:\Users\About\Documents\GitHub\Chat.Agents` (git init + remote).
+- `src\Agents.sln` и проекты: `Agents.Api/.Application/.Domain/.DomainServices/.Storage/.InternalContracts`,
+  тесты `Agents.Domain.Tests/.IntegrationTests`.
+- Перенести `Chat.Agents.Domain` через `git subtree split` (история сохраняется).
+- `Chat.Shared` как NuGet (JWT/identity/service-token).
+- Своя БД `chat_agents`, порт 8091, свой `Dockerfile`, свои `Migrations/`, свой CI.
+- Старый `Chat` продолжает работать; маршрут `/chat/agents/*` включается blue-green.
+- Критерий: сборка, тесты, smoke rc=0, обратная совместимость.
 
-### Фаза 2 — раздельные точки композиции
-- `Messages.Api`, `Agents.Api`, `AccessControl.Api` с отдельными `Program.cs`.
-- Убрать прямые ссылки Application→чужой DbContext; только HTTP-клиенты.
+### Фаза 2 — репозиторий `Chat.AccessControl`
+- Аналогично: `C:\Users\About\Documents\GitHub\Chat.AccessControl`, `src\AccessControl.sln`.
+- БД `chat_access`, порт 8092, маршрут `/chat/access/*`.
 
-### Фаза 3 — раздельные Storage и миграции
-- `Messages.Storage` / `Agents.Storage` / `AccessControl.Storage`.
-- Разнести `ReadDbContext` на три контекста; миграции — по сервисам.
-- Таблицы: `messages/inbox/last_read` → Messages; `agents/agent_session_reservations` → Agents; `agent_access/delegation_audit` → AccessControl.
+### Фаза 3 — репозиторий `Chat.Messages`
+- `C:\Users\About\Documents\GitHub\Chat.Messages`, `src\Messages.sln`.
+- Перенос Messages-проектов; БД `chat_messages`, порт 8090.
+- После cutover старый `Chat\src` очищается: в `Chat` остаются только docs/deploy/plugin.
+
+> **Порядок:** Agents → AccessControl → Messages (Agents — upstream для остальных).
 
 ### Фаза 4 — межсервисные HTTP-клиенты
 - `Messages` → Agents (resolve/current-session), → AccessControl (verdict).
@@ -126,13 +196,14 @@ Event bus остаётся внутри каждого сервиса (InMemory,
 
 ## 6. Критерии приёмки
 
-- [ ] В `src/` нет BC, вложенных в чужой `.Api`.
-- [ ] Три сервиса собираются и поднимаются независимо.
-- [ ] Соответствие «один BC = один `.Api`» подтверждено @AR по структуре проекта.
-- [ ] Межсервисные вызовы только HTTP.
-- [ ] Миграции применяются на чистой БД по каждому сервису.
-- [ ] Полный smoke rc=0 на dev, затем prod.
-- [ ] Функциональные инварианты A5/A6/A7, 401/403, доставка — без регресса.
+- [ ] Каждый микросервис лежит в **своём репозитории-папке**: `Chat.Messages`, `Chat.Agents`, `Chat.AccessControl`.
+- [ ] В каждом репозитории есть `src/{Context}.sln` и полный набор `{Context}.*` по edm-net.
+- [ ] В `Chat\src` не остаётся кода чужих контекстов; `Chat` — платформа (docs/deploy/plugin).
+- [ ] `Chat.Shared` — отдельный NuGet-пакет, три сервиса собираются независимо.
+- [ ] Межсервисные вызовы только HTTP; общих таблиц/БД нет (database per service).
+- [ ] У каждого сервиса свой `Dockerfile`, свой CI, свой `/hc` и `/metrics`.
+- [ ] Миграции применяются на чистой БД каждого сервиса.
+- [ ] Полный smoke rc=0 на dev, затем prod; A5/A6/A7, 401/403, доставка — без регресса.
 
 ## 7. Риски
 
@@ -140,11 +211,14 @@ Event bus остаётся внутри каждого сервиса (InMemory,
 |---|---|
 | Прод работает на слитом сервисе | cutover по одному сервису, бэкап, откат |
 | HTTP-вызовы добавляют отказную точку | fail-closed verdict, ретраи, таймауты, мониторинг |
-| Дублирование JWT-логики | единый `Chat.Shared` (решение @AR) |
-| Смешение миграций | отдельные `Migrations/` на сервис, проверка на чистой БД |
+| Дублирование JWT-логики | единый `Chat.Shared` NuGet-пакет |
+| Потеря git-истории при переносе | `git subtree split` для доменных проектов |
+| Смешение миграций | отдельные `Migrations/` в каждом репозитории |
 
-## 8. Открытые вопросы
+## 8. Зафиксированные решения
 
-1. Порты/маршруты и Caddy — @DO + @AR (§3).
-2. JWT — @AR (§4).
-3. Имя сервиса сообщений: `Messages` (подтверждено владельцем «переименовываем»).
+1. **Раскладка:** отдельные репозитории-папки `Chat.Messages`, `Chat.Agents`, `Chat.AccessControl`, `Chat.Shared`; `Chat` — платформенный (docs/deploy/plugin).
+2. **Имена:** `Messages` / `Agents` / `AccessControl` (владелец: «переименовываем»).
+3. **Порты/маршруты:** 8090/8091/8092; Caddy `/chat/messages|agents|access` (§3).
+4. **JWT:** вариант (а) по норме, `Chat.Shared` в каждом сервисе, service-token для внутренних вызовов (§4).
+5. **Порядок:** Agents → AccessControl → Messages; непрерывность чата до Фазы 6 (runbook §6).
