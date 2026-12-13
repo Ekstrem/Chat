@@ -49,7 +49,7 @@
           cwdPrefix: ''
           # skip — не будить сессии историей на первом запуске; deliver — доставить всё.
           history: skip
-          pollMs: 300000
+          pollMs: 15000
           limit: 100
           # `ALL` рассылать всем ролям, кроме автора.
           broadcast: false

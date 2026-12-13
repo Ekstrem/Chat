@@ -592,7 +592,7 @@ function normalizeOptions(raw = {}) {
     matchTag: raw.matchTag !== false,
     cwdPrefix: String(raw.cwdPrefix ?? ''),
     history: raw.history === 'deliver' ? 'deliver' : 'skip',
-    pollMs: num(raw.pollMs, 300000, 1000),
+    pollMs: num(raw.pollMs, 15000, 1000),
     limit: Math.round(num(raw.limit, 100, 1)),
     broadcast: raw.broadcast === true,
     messageTemplate: String(
@@ -682,31 +682,55 @@ export function createPush(ctx, raw, transport, registrations) {
   const stateFile = ownerSessionId
     ? path.join(options.stateDirectory, `${safeSessionId}.json`)
     : options.stateFile || path.join(options.stateDirectory, 'unscoped.json')
-  let scopeCache
-  const SCOPE_TTL_MS = 300000
-  const getScope = async (force = false) => {
-    if (!force && scopeCache && Date.now() - scopeCache.at < SCOPE_TTL_MS) return scopeCache.value
-    let scope
-    if (ownerSessionId && registrations) {
-      const entries = await registrations.listWithSessions()
-      scope = entries.filter((entry) => entry.sessionId === ownerSessionId).at(-1)
-    }
-    if (!scope && options.role) {
-      scope = {
-        role: options.role,
-        product: options.product || transport.product,
-        sessionId: ownerSessionId,
-      }
-    }
-    if (scope) {
-      state.role = scope.role
-      state.product = scope.product
-      state.data.role = scope.role
-      state.data.product = scope.product
-    }
-    scopeCache = { value: scope, at: Date.now() }
-    return scope
+  let scopeTimer
+  const localScope = () => {
+    const role = state.data.role || state.role
+    const product = state.data.product || state.product
+    return role && product ? { role, product, sessionId: ownerSessionId } : undefined
   }
+  // Без TTL-кэша: раз в 15с один опрос реестра, между опросами — локальное состояние моста.
+  const refreshScope = async () => {
+    if (!ownerSessionId || !registrations) return localScope()
+    const product = state.data.product || options.product || transport.product
+    let mine
+    try {
+      const agents = typeof registrations.list === 'function'
+        ? await registrations.list(product)
+        : await registrations.listWithSessions(product)
+      mine = agents.find((entry) => entry.sessionId === ownerSessionId)
+      if (!mine) {
+        const role = state.data.role || options.role
+        if (role) {
+          const raw = await chatFetch(
+            transport,
+            `/agents/current-session?product=${encodeURIComponent(product)}&role=${encodeURIComponent(role)}`,
+            { method: 'GET' },
+            '@service',
+            product,
+          )
+          const view = JSON.parse(raw)
+          if (view?.sessionId === ownerSessionId) {
+            mine = { role: view.role ?? role, product: view.product ?? product, sessionId: ownerSessionId }
+          }
+        } else if (typeof registrations.listWithSessions === 'function') {
+          // Роль ещё не известна (первый старт без state): один раз находим свою пару.
+          const entries = await registrations.listWithSessions(product)
+          mine = entries.find((entry) => entry.sessionId === ownerSessionId)
+        }
+      }
+    } catch (error) {
+      logger.warn?.('[chat-push] опрос реестра не удался, работаю на локальном состоянии:', error?.message ?? error)
+      return localScope()
+    }
+    if (mine) {
+      state.role = mine.role
+      state.product = mine.product
+      state.data.role = mine.role
+      state.data.product = mine.product
+    }
+    return localScope()
+  }
+  const getScope = async () => localScope()
   const state = new PushState({
     file: stateFile,
     role: options.role,
@@ -1005,6 +1029,8 @@ export function createPush(ctx, raw, transport, registrations) {
   push.start = async () => {
     // H2: crash без dispose не оставляет STALE от предыдущего процесса.
     await removeHeartbeat()
+    // Первый опрос реестра — до поллинга; дальше только раз в 15с по таймеру.
+    await refreshScope()
     let started
     try {
       started = await originalStart()
@@ -1012,6 +1038,9 @@ export function createPush(ctx, raw, transport, registrations) {
       // SSE не должен зависеть от успеха первого poll: запускаем в любом случае.
       startSse()
     }
+    if (scopeTimer) clearInterval(scopeTimer)
+    scopeTimer = setInterval(() => { void refreshScope() }, 15000)
+    scopeTimer?.unref?.()
     // Страховка после ребута/реконсиляции: если поток так и не открылся — пробуем снова.
     sseEnsureTimer = setInterval(() => {
       if (!push.stopped && !sseStarted && sseAdapter) startSse()
@@ -1022,6 +1051,10 @@ export function createPush(ctx, raw, transport, registrations) {
   const originalStop = push.stop.bind(push)
   push.stop = async () => {
     stopSse()
+    if (scopeTimer) {
+      clearInterval(scopeTimer)
+      scopeTimer = undefined
+    }
     await originalStop()
     // H1: остановленный мост не оставляет файл, absent ≠ авария.
     await removeHeartbeat()

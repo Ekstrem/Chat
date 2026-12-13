@@ -1399,7 +1399,7 @@ test('push: DSH_AGENT_SESSION_ID изолирует state и доставку в
     const heartbeat = JSON.parse(await fs.readFile(heartbeatPath, 'utf8'))
     assert.equal(heartbeat.sessionId, 'session-do')
     assert.equal(heartbeat.lastPollOk, true)
-    assert.equal(heartbeat.pollMs, 300000)
+    assert.equal(heartbeat.pollMs, 15000)
     assert.ok(heartbeat.at > 0)
     await bridge.stop()
     await assert.rejects(fs.stat(heartbeatPath), { code: 'ENOENT' })
