@@ -9,7 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.accesscontrol
-    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs}
+    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-19d2094}
     restart: unless-stopped
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:8092
@@ -26,7 +26,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.agents
-    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat-agents:budget-cqrs}
+    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat-agents:budget-cqrs-19d2094}
     restart: unless-stopped
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:8091
@@ -43,7 +43,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.messages
-    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat-messages:budget-cqrs}
+    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat-messages:budget-cqrs-19d2094}
     restart: unless-stopped
     depends_on:
       - chat-accesscontrol
