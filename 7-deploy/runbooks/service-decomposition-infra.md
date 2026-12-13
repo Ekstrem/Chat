@@ -51,6 +51,30 @@ handle_path /chat/*         { reverse_proxy 127.0.0.1:8090 }  # + legacy /hc, /m
 - [ ] Smoke: register/deregister/current-session через новый маршрут; dev → prod
 - [ ] Откат: старый контейнер `chat` жив, Caddy возвращается одной правкой
 
+### 5.1 Dual-run на dev — СДЕЛАНО 13.12 (факты)
+
+Образы собраны локально (вариант Б, т.к. GHCR-пакеты private): `podman build` из
+`Chat.Messages` / `Chat.Agents` / `Chat.AccessControl` (Dockerfile в корне каждого репо,
+nupkg `Chat.Shared` в `packages/`), теги `ghcr.io/ekstrem/chat.messages|chat.agents|chat.accesscontrol:budget-cqrs`.
+
+| Сервис | Контейнер (dev) | Порт (host→ctr) | БД | `/hc` |
+|---|---|---|---|---|
+| AccessControl | `chat-accesscontrol-dev` | 8092 | `chat_access` | 200 |
+| Agents | `chat-agents-dev` | 8091 | `chat_agents` | 200 |
+| Messages | `chat-messages-dev` | **8089→8090** (8090 занят старым chat) | `chat_messages` | 200 |
+
+Сеть podman на dev — `xdiary` (не `xdiary-net`). Env: `AuthMode=required`,
+`Jwt__SigningKey` из старого chat, DSN `Host=xdiary-pg;Port=5432;Username=chat`,
+`Services__AccessControl=http://chat-accesscontrol-dev:8092/`,
+`Services__AccessControlToken=@service (kind=service)`.
+
+Smoke на dev: `messages/send` = **200** (сквозной вызов вердикта AccessControl),
+`messages/recent` = 200, `agents/register` = 200, три `/hc` = 200.
+Примечания: `agents/current-session` для роли @BE = 403 (endpoint только для service/LM — норма);
+`/access/verdict` = 404 (фактический путь уточняется у @BE).
+
+Локальные БД на dev созданы: `chat_messages`, `chat_agents`, `chat_access` (owner `chat`).
+
 ## 6. Непрерывность чата до конца работ (требование владельца 13.12)
 
 **Цель:** до Фазы 6 включительно между агентами чат работает без перерыва; плагин и baseUrl
