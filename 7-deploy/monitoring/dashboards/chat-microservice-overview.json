@@ -534,6 +534,7 @@
       "type": "stat"
     },
     {
+      "description": "Исправлено: раньше считался bucket le=0.5 (запросы до 500мс). Теперь total − (≤500мс).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -572,7 +573,12 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.5\"}[5m])) > 0 or vector(0)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.5\"}[5m]))",
+          "legendFormat": "медленнее 500мс, req/s",
           "refId": "A"
         }
       ],
@@ -1114,6 +1120,182 @@
       ],
       "title": "Pod Network I/O (RX/TX)",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Количество запросов медленнее 100мс по маршрутам. Если растёт на маршрутах чтения — смотреть индексы/план запросов.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "id": 1,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m])) - sum by (http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.1\"}[5m]))",
+          "legendFormat": "{{http_route}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Медленные запросы >100ms по маршрутам (req/s)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Доля запросов медленнее 100мс от общего числа.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 62
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * (1 - (sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.1\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))))",
+          "legendFormat": "доля >100мс",
+          "refId": "A"
+        }
+      ],
+      "title": "Доля запросов >100ms, %",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Npgsql-метрики есть только у chat. Границы бакетов — в МИЛЛИСЕКУНДАХ (le=0,5,25,50,75,100,250,500...).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 70
+      },
+      "id": 3,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(db_client_commands_duration_seconds_count{service=~\"$service\"}[5m])) - sum(rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", le=\"100\"}[5m]))",
+          "legendFormat": ">100мс",
+          "refId": "A"
+        }
+      ],
+      "title": "DB: команды медленнее 100ms (rate, chat only)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Квантили длительности DB-команд (бакеты в мс).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 78
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "title": "DB: p50/p95/p99 команды (chat only)",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
@@ -1127,6 +1309,7 @@
     "list": [
       {
         "current": {
+          "selected": true,
           "text": "chat",
           "value": "chat"
         },
@@ -1134,12 +1317,12 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "includeAll": true,
+        "includeAll": false,
         "label": "Сервис",
         "multi": false,
         "name": "service",
         "query": {
-          "query": "label_values(http_server_request_duration_seconds_count{product=\"chat\"}, service)",
+          "query": "label_values(http_server_request_duration_seconds_count, service)",
           "refId": "q1"
         },
         "refresh": 1,
@@ -1192,6 +1375,7 @@
     "to": "now"
   },
   "timezone": "browser",
-  "title": "Microservice Overview — Chat (ADR-037 §4)",
-  "uid": "chat-microservice-overview"
+  "title": "Microservice Overview — Chat + XDiary (ADR-037 §4)",
+  "uid": "chat-microservice-overview",
+  "version": 4
 }
