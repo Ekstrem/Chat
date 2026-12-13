@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Chat.Domain;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Entities;
@@ -5,6 +6,7 @@ using DigiTFactory.Libraries.SeedWorks.Events;
 using DigiTFactory.Libraries.SeedWorks.Serialization;
 using Chat.InternalContracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Chat.Storage;
 
@@ -15,17 +17,20 @@ public sealed class IntegrationEventLog
     private readonly EventStoreDbContext _eventStore;
     private readonly IValueObjectSerializer _serializer;
     private readonly IntegrationEventHub _hub;
+    private readonly ILogger<IntegrationEventLog> _logger;
 
     public IntegrationEventLog(
         ReadDbContext readStore,
         EventStoreDbContext eventStore,
         IValueObjectSerializer serializer,
-        IntegrationEventHub hub)
+        IntegrationEventHub hub,
+        ILogger<IntegrationEventLog> logger)
     {
         _readStore = readStore;
         _eventStore = eventStore;
         _serializer = serializer;
         _hub = hub;
+        _logger = logger;
     }
 
     public async Task AppendDomainEventAsync(IDomainEvent<IChat> domainEvent, CancellationToken cancellationToken)
@@ -45,8 +50,20 @@ public sealed class IntegrationEventLog
             .ConfigureAwait(false);
         foreach (var entry in entries)
         {
-            var events = AddressedIntegrationEventFactory.FromEntry(entry, _serializer);
-            await AppendAsync(events, cancellationToken).ConfigureAwait(false);
+            // Legacy-событие с несовместимым payload не должно убивать весь синк и SSE-поток.
+            try
+            {
+                var events = AddressedIntegrationEventFactory.FromEntry(entry, _serializer);
+                await AppendAsync(events, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Integration log: пропущено несовместимое событие {EventId} ({CommandName}) из Event Store.",
+                    entry.Id,
+                    entry.CommandName);
+            }
         }
     }
 

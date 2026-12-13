@@ -35,15 +35,7 @@ public static class NotificationStreamEndpoint
             return;
         }
 
-        try
-        {
-            await log.SynchronizeFromEventStoreAsync(context.RequestAborted);
-        }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
-        {
-            return;
-        }
-
+        // Синк integration log выполняется фоновым сервисом при старте, не на каждом подключении.
         var subscription = hub.Subscribe();
         var heartbeat = TimeSpan.FromMilliseconds(
             context.RequestServices.GetRequiredService<IConfiguration>().GetValue("Sse:HeartbeatMs", 15000));

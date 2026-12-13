@@ -136,6 +136,7 @@ builder.Services.AddSingleton<AccessEventHandler>();
 builder.Services.AddScoped<AccessProjectionWriter>();
 builder.Services.AddSingleton<IntegrationEventHub>();
 builder.Services.AddScoped<IntegrationEventLog>();
+builder.Services.AddHostedService<IntegrationEventSyncService>();
 builder.Services.AddSingleton<MessageEventHandler>();
 builder.Services.AddScoped<MessageProjectionWriter>();
 
