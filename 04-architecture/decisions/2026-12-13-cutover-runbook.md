@@ -46,7 +46,7 @@ Messages: `Services__AccessControl=http://chat-accesscontrol:8092/`,
 Caddy: вернуть catch-all на `127.0.0.1:8080` (текущий Chat.Api) и убрать subpath-handle;
 плагин — на прежний baseUrl; БД новых сервисов не трогать (данные остаются для повтора).
 
-## 5. Локально проверено (2026-12-13)
+## 4. Локально проверено (2026-12-13)
 
 - `AuthMode=required`, общий `Jwt:SigningKey`, PostgreSQL.
 - AccessControl `grant @BE → @DO@Chat` = 200; Messages `send` = **200** (HTTP-вызов вердикта).
@@ -57,7 +57,23 @@ Caddy: вернуть catch-all на `127.0.0.1:8080` (текущий Chat.Api) 
   `{"product":"Chat","role":"@BE","to":"@DO",...}`; PowerShell `Invoke-RestMethod`
   в тестовой обвязке давал ложный 403 — в cutover-smoke использовать curl.
 
-## 4. Критерии приёмки
+## 5. Приёмка cutover (команда)
+
+После подъёма трёх контейнеров:
+
+```powershell
+$env:JWT_SIGNING_KEY = '<ключ>'
+$env:MESSAGES_URL = 'http://127.0.0.1:8090'
+$env:AGENTS_URL   = 'http://127.0.0.1:8091'
+$env:ACCESS_URL   = 'http://127.0.0.1:8092'
+node tools/smoke-microservices.mjs
+```
+
+Ожидаемо: `PASS` ×8 и `SMOKE OK` (rc=0). Скрипт проверяет `/hc` ×3,
+Agents register→current-session→deregister, Access grant, Messages send→recent→inbox,
+SSE heartbeat. Прогон на локальном PostgreSQL: `SMOKE OK` (коммит `9760d5f`).
+
+## 6. Критерии приёмки
 
 - [ ] все три `/hc` = 200;
 - [ ] smoke send→inbox→recent rc=0;
