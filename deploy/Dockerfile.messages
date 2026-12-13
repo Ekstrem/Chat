@@ -1,0 +1,22 @@
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
+WORKDIR /app
+EXPOSE 8090
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Chat.Shared/Chat.Shared.csproj src/Chat.Shared/
+COPY src/Messages.Api/Messages.Api.csproj src/Messages.Api/
+COPY src/Messages.Application/Messages.Application.csproj src/Messages.Application/
+COPY src/Messages.Domain/Messages.Domain.csproj src/Messages.Domain/
+COPY src/Messages.DomainServices/Messages.DomainServices.csproj src/Messages.DomainServices/
+COPY src/Messages.InternalContracts/Messages.InternalContracts.csproj src/Messages.InternalContracts/
+COPY src/Messages.Storage/Messages.Storage.csproj src/Messages.Storage/
+RUN dotnet restore src/Messages.Api/Messages.Api.csproj
+COPY src/ src/
+RUN dotnet publish src/Messages.Api/Messages.Api.csproj -c Release -o /app/publish --no-restore
+
+FROM base AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "Messages.Api.dll"]

@@ -1,0 +1,22 @@
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
+WORKDIR /app
+EXPOSE 8091
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Chat.Shared/Chat.Shared.csproj src/Chat.Shared/
+COPY src/Agents.Api/Agents.Api.csproj src/Agents.Api/
+COPY src/Agents.Application/Agents.Application.csproj src/Agents.Application/
+COPY src/Agents.Domain/Agents.Domain.csproj src/Agents.Domain/
+COPY src/Agents.DomainServices/Agents.DomainServices.csproj src/Agents.DomainServices/
+COPY src/Agents.InternalContracts/Agents.InternalContracts.csproj src/Agents.InternalContracts/
+COPY src/Agents.Storage/Agents.Storage.csproj src/Agents.Storage/
+RUN dotnet restore src/Agents.Api/Agents.Api.csproj
+COPY src/ src/
+RUN dotnet publish src/Agents.Api/Agents.Api.csproj -c Release -o /app/publish --no-restore
+
+FROM base AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "Agents.Api.dll"]

@@ -10,6 +10,7 @@ on:
       - dsh-plugin-chat/**
       - Directory.Build.props
       - Dockerfile
+      - deploy/**
       - .dockerignore
       - docker/**
       - .github/workflows/ci.yml
@@ -20,6 +21,7 @@ on:
       - dsh-plugin-chat/**
       - Directory.Build.props
       - Dockerfile
+      - deploy/**
       - .dockerignore
       - docker/**
       - .github/workflows/ci.yml
@@ -91,6 +93,24 @@ jobs:
     - name: Unit tests (Agent Domain)
       run: dotnet run --project src/Chat.Agents.Domain.Tests/Chat.Agents.Domain.Tests.csproj --no-build --configuration Release
 
+    - name: Unit tests (Messages Domain)
+      run: dotnet test src/Messages.Domain.Tests/Messages.Domain.Tests.csproj --no-build --configuration Release
+
+    - name: Unit tests (Agents Domain)
+      run: dotnet run --project src/Agents.Domain.Tests/Agents.Domain.Tests.csproj --no-build --configuration Release
+
+    - name: Unit tests (AccessControl Domain)
+      run: dotnet run --project src/AccessControl.Domain.Tests/AccessControl.Domain.Tests.csproj --no-build --configuration Release
+
+    - name: API tests (AccessControl service token)
+      run: dotnet test src/AccessControl.ApiTests/AccessControl.ApiTests.csproj --no-build --configuration Release
+
+    - name: Integration tests (Messages)
+      run: dotnet test src/Messages.IntegrationTests/Messages.IntegrationTests.csproj --no-build --configuration Release
+
+    - name: Integration tests (Agents)
+      run: dotnet test src/Agents.IntegrationTests/Agents.IntegrationTests.csproj --no-build --configuration Release
+
     - name: Integration tests (PostgreSQL + Rebuild)
       run: dotnet test src/Chat.IntegrationTests/Chat.IntegrationTests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=integration.trx" --results-directory TestResults
 
@@ -146,6 +166,47 @@ jobs:
         labels: ${{ steps.meta.outputs.labels }}
         build-args: |
           DEPLOYMENT_PROFILE=${{ matrix.profile.name }}
+
+  docker-services:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service:
+          - { name: messages, dockerfile: deploy/Dockerfile.messages }
+          - { name: agents, dockerfile: deploy/Dockerfile.agents }
+          - { name: accesscontrol, dockerfile: deploy/Dockerfile.accesscontrol }
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/ekstrem/chat.${{ matrix.service.name }}
+        tags: |
+          type=raw,value=budget-cqrs
+          type=sha,prefix=budget-cqrs-
+
+    - name: Build and push ${{ matrix.service.name }}
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: ${{ matrix.service.dockerfile }}
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
 
   docker-latest:
     needs: docker

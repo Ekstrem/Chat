@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Messages.Application</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MediatR" Version="12.4.1" />
+    <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Application" Version="0.2.1" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Messages.Domain\Messages.Domain.csproj" />
+    <ProjectReference Include="..\Messages.DomainServices\Messages.DomainServices.csproj" />
+    <ProjectReference Include="..\Messages.InternalContracts\Messages.InternalContracts.csproj" />
+  </ItemGroup>
+</Project>

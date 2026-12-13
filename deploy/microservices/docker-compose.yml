@@ -6,7 +6,10 @@ name: chat-microservices
 
 services:
   chat-accesscontrol:
-    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat.accesscontrol:budget-cqrs}
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.accesscontrol
+    image: chat.accesscontrol:budget-cqrs
     restart: unless-stopped
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:8092
@@ -20,7 +23,10 @@ services:
       - "127.0.0.1:8092:8092"
 
   chat-agents:
-    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat.agents:budget-cqrs}
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.agents
+    image: chat.agents:budget-cqrs
     restart: unless-stopped
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:8091
@@ -34,7 +40,10 @@ services:
       - "127.0.0.1:8091:8091"
 
   chat-messages:
-    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat.messages:budget-cqrs}
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.messages
+    image: chat.messages:budget-cqrs
     restart: unless-stopped
     depends_on:
       - chat-accesscontrol

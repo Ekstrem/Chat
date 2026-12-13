@@ -1,0 +1,22 @@
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
+WORKDIR /app
+EXPOSE 8092
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Chat.Shared/Chat.Shared.csproj src/Chat.Shared/
+COPY src/AccessControl.Api/AccessControl.Api.csproj src/AccessControl.Api/
+COPY src/AccessControl.Application/AccessControl.Application.csproj src/AccessControl.Application/
+COPY src/AccessControl.Domain/AccessControl.Domain.csproj src/AccessControl.Domain/
+COPY src/AccessControl.DomainServices/AccessControl.DomainServices.csproj src/AccessControl.DomainServices/
+COPY src/AccessControl.InternalContracts/AccessControl.InternalContracts.csproj src/AccessControl.InternalContracts/
+COPY src/AccessControl.Storage/AccessControl.Storage.csproj src/AccessControl.Storage/
+RUN dotnet restore src/AccessControl.Api/AccessControl.Api.csproj
+COPY src/ src/
+RUN dotnet publish src/AccessControl.Api/AccessControl.Api.csproj -c Release -o /app/publish --no-restore
+
+FROM base AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "AccessControl.Api.dll"]

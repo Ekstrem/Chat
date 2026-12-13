@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Agents.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MediatR" Version="12.4.1" />
+    <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Application" Version="0.2.1" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Agents.Domain\Agents.Domain.csproj" />
+    <ProjectReference Include="..\Agents.DomainServices\Agents.DomainServices.csproj" />
+    <ProjectReference Include="..\Agents.InternalContracts\Agents.InternalContracts.csproj" />
+  </ItemGroup>
+
+</Project>

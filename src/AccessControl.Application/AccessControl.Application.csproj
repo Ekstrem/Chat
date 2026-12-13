@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AccessControl.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MediatR" Version="12.4.1" />
+    <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
+    <PackageReference Include="DigiTFactory.Libraries.Analyzers.Application" Version="0.2.1" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AccessControl.Domain\AccessControl.Domain.csproj" />
+    <ProjectReference Include="..\AccessControl.DomainServices\AccessControl.DomainServices.csproj" />
+    <ProjectReference Include="..\AccessControl.InternalContracts\AccessControl.InternalContracts.csproj" />
+  </ItemGroup>
+
+</Project>
