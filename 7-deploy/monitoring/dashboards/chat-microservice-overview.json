@@ -5,7 +5,7 @@
   "id": null,
   "panels": [
     {
-      "description": "Все HTTP-запросы сервиса, включая служебные (health, metrics, поллинг реестра).",
+      "description": "Reads per second — GET-запросы к материализованным представлениям (inbox/recent/search/read-cursor). Без /hc, /metrics, /stream.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -35,16 +35,20 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_request_method=\"GET\", http_route=~\"messages/inbox|messages/recent|messages/search|messages/read-cursor\"}[5m]))",
           "legendFormat": "RPS",
           "refId": "A"
         }
       ],
-      "title": "RPS (total)",
+      "title": "RPS: чтения матпредставлений (GET, без health/metrics)",
       "type": "timeseries"
     },
     {
-      "description": "Считает ВСЕ успешные HTTP-запросы, включая внутренний поллинг реестра (agents/current-session). Для бизнес-операций смотри панель Business TPS.",
+      "description": "Transactions per second — POST-команды, меняющие агрегат (messages/send, agents register/deregister). Служебный поллинг сюда не входит.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -74,12 +78,16 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"2..\"}[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_request_method=\"POST\", http_route=~\"messages/send|agents\"}[5m]))",
           "legendFormat": "TPS",
           "refId": "A"
         }
       ],
-      "title": "TPS (2xx, ВКЛЮЧАЯ служебный поллинг)",
+      "title": "TPS: транзакции (POST, меняющие агрегат)",
       "type": "timeseries"
     },
     {
@@ -1655,7 +1663,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Только обращения к сообщениям (без служебного поллинга реестра). Это и есть реальная бизнес-нагрузка.",
+      "description": "Внутренний опрос реестра плагином (agents/current-session + agents). В RPS/TPS не входит. Целевое состояние — единицы rps (SSE + кэш scope + редкий fallback-поллинг).",
       "fieldConfig": {
         "defaults": {
           "unit": "reqps"
@@ -1681,12 +1689,51 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"messages.*\", http_response_status_code=~\"2..\"}[5m]))",
-          "legendFormat": "бизнес-запросы",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"agents.*\"}[5m]))",
+          "legendFormat": "Служебный поллинг реестра (agents/*, НЕ бизнес-метрика)",
           "refId": "A"
         }
       ],
-      "title": "Business TPS: сообщения (send/inbox/recent/search)",
+      "title": "Служебный поллинг реестра (agents/*, НЕ бизнес-метрика)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Health-checks, скрейп метрик и открытие SSE-потока. Никогда не входят в RPS/TPS.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 146
+      },
+      "id": 17,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"/hc|/metrics|/notifications/stream\"}[5m]))",
+          "legendFormat": "служебные",
+          "refId": "A"
+        }
+      ],
+      "title": "Служебные запросы: /hc, /metrics, SSE-stream",
       "type": "timeseries"
     }
   ],
@@ -1769,5 +1816,5 @@
   "timezone": "browser",
   "title": "Microservice Overview — Chat (ADR-037 §4)",
   "uid": "chat-microservice-overview",
-  "version": 6
+  "version": 7
 }
