@@ -41,6 +41,17 @@ Messages: `Services__AccessControl=http://chat-accesscontrol:8092/`,
 Caddy: вернуть catch-all на `127.0.0.1:8080` (текущий Chat.Api) и убрать subpath-handle;
 плагин — на прежний baseUrl; БД новых сервисов не трогать (данные остаются для повтора).
 
+## 5. Локально проверено (2026-12-13)
+
+- `AuthMode=required`, общий `Jwt:SigningKey`, PostgreSQL.
+- AccessControl `grant @BE → @DO@Chat` = 200; Messages `send` = **200** (HTTP-вызов вердикта).
+- До фикса service-token AccessControl отдавал 403 → Messages fail-closed 403; регрессия
+  `AccessControl.ApiTests` (service claim → 200), CI 49137248143 зелёный.
+- SSE-поток проверен @DO в prod: 65с, heartbeat, без 500.
+- Проверка `send` воспроизводится только через `curl --data-binary @file` с JSON
+  `{"product":"Chat","role":"@BE","to":"@DO",...}`; PowerShell `Invoke-RestMethod`
+  в тестовой обвязке давал ложный 403 — в cutover-smoke использовать curl.
+
 ## 4. Критерии приёмки
 
 - [ ] все три `/hc` = 200;
