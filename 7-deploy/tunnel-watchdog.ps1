@@ -30,8 +30,33 @@ function Get-Hc {
 }
 
 $hc = Get-Hc
+
+# 2026-12-14: утечка туннелей. Каждый сеанс роли поднимал свой ssh -L 18090;
+# накопилось 10 осиротевших процессов: слушатель один (старый), остальные висят,
+# а трафик через устаревший слушатель начал таймаутиться (124 TimeoutError/10мин,
+# «чат между агентами не работает»). Чистим дубликаты: оставляем только процесс,
+# который реально владеет портом; при hc!=200 — снимаем все и стартуем один.
+$dupes = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8090' })
+if ($dupes.Count -gt 1) {
+  $listener = (Get-NetTCPConnection -LocalPort 18090 -State Listen -ErrorAction SilentlyContinue |
+    Select-Object -First 1).OwningProcess
+  foreach ($p in $dupes) {
+    if ($p.ProcessId -ne $listener) {
+      try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Log "removed duplicate tunnel pid=$($p.ProcessId)" } catch { }
+    }
+  }
+  if ($hc -eq 200 -and $listener) { Log "healthy (hc=200), duplicates cleaned, kept pid=$listener"; exit 0 }
+}
+
 if ($hc -eq 200) { Log "healthy (hc=200) - no action"; exit 0 }
 Log "hc=$hc - tunnel down, starting"
+
+# перед стартом добиваем остатки, чтобы ExitOnForwardFailure не мешал новому процессу
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8090' })) {
+  try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Log "removed stale tunnel pid=$($p.ProcessId)" } catch { }
+}
 
 $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $key = Join-Path $env:USERPROFILE '.ssh\id_ed25519_xdiary'
