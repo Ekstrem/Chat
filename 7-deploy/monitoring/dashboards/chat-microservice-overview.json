@@ -5,6 +5,7 @@
   "id": null,
   "panels": [
     {
+      "description": "Все HTTP-запросы сервиса, включая служебные (health, metrics, поллинг реестра).",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -43,6 +44,7 @@
       "type": "timeseries"
     },
     {
+      "description": "Считает ВСЕ успешные HTTP-запросы, включая внутренний поллинг реестра (agents/current-session). Для бизнес-операций смотри панель Business TPS.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -77,7 +79,7 @@
           "refId": "A"
         }
       ],
-      "title": "TPS (2xx, успешные)",
+      "title": "TPS (2xx, ВКЛЮЧАЯ служебный поллинг)",
       "type": "timeseries"
     },
     {
@@ -1647,6 +1649,45 @@
       ],
       "title": "Доставка: p95 по маршрутам (мс)",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Только обращения к сообщениям (без служебного поллинга реестра). Это и есть реальная бизнес-нагрузка.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 139
+      },
+      "id": 16,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"messages.*\", http_response_status_code=~\"2..\"}[5m]))",
+          "legendFormat": "бизнес-запросы",
+          "refId": "A"
+        }
+      ],
+      "title": "Business TPS: сообщения (send/inbox/recent/search)",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
@@ -1728,5 +1769,5 @@
   "timezone": "browser",
   "title": "Microservice Overview — Chat (ADR-037 §4)",
   "uid": "chat-microservice-overview",
-  "version": 5
+  "version": 6
 }
