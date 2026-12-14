@@ -22,6 +22,12 @@
         # JWT карта ролей — файл ВНЕ git (создаёт @DO с правами 0600), секретов в репозитории нет.
         tokensFile: 'C:\Users\About\.dsh\chat-jwt\agent-tokens.json'
         timeoutMs: 15000
+        # ADR-005: два SSE-стрима. Messages (/notifications/stream) — сообщения;
+        # Agents (/agents/notifications/stream) — реестр. С url через туннель/edge.
+        sse:
+          enabled: true
+          # после cutover туннель 18090 -> edge 8089, /agents/* уходит в Agents(8091)
+          agentsUrl: 'http://127.0.0.1:18090/agents'
         push:
           # Выключить мост, не убирая плагин из профиля.
           enabled: true
