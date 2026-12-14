@@ -53,7 +53,11 @@ HTTP/2 на обоих хопах, корреляцию в access-логах Cad
 - PostgreSQL интеграция TestServer (AuthMode=required): REST и gRPC совпали по
   product/role/sessionId/registeredAt; 0/5/7/16, raw gRPC `grpc-status` и
   `Content-Type` проверены; пилот выключен — endpoint недоступен. 8/8 тестов Agents.
-- Реальный dev Kestrel loopback `http://127.0.0.1:18091`: без токена
-  `{"status":16,"HttpStatus":200,"ContentType":"application/grpc","GrpcStatusPresent":true,"GrpcStatus":"16","GrpcStatusInTrailers":false}`;
+- Реальный dev Kestrel loopback `http://127.0.0.1:18091`, AuthMode=required:
+  свежая роль `@GP206611ee`, REST `Chat/@GP206611ee/grpc-738b81e3/1797248831917`,
+  gRPC service JWT даёт те же 4 поля, `status=0`, HTTP 200 `application/grpc`,
+  `grpc-status: 0` в трейлере. Отсутствующая роль с service JWT → 5,
+  валидный agent JWT → 7, без JWT → 16; все три ответа HTTP 200
+  `application/grpc` с явным `grpc-status` (trailers-only), а не HTTP fallback.
   REST `/hc` на 19091 = 200 (испытательный override порта).
 - Caddy→Gravitee→Kestrel — ожидает @DO; прямой тест не засчитывается за всю цепочку.
