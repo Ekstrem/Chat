@@ -9,7 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.accesscontrol
-    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-287dc6a}
+    image: ${ACCESS_IMAGE:-ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-873353c}
     restart: unless-stopped
     env_file:
       - .env   # Jwt__SigningKey и DSN-переменные; файл не в git
@@ -27,7 +27,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.agents
-    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat-agents:budget-cqrs-287dc6a}
+    image: ${AGENTS_IMAGE:-ghcr.io/ekstrem/chat-agents:budget-cqrs-873353c}
     restart: unless-stopped
     env_file:
       - .env   # Jwt__SigningKey и DSN-переменные; файл не в git
@@ -45,7 +45,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile.messages
-    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat-messages:budget-cqrs-287dc6a}
+    image: ${MESSAGES_IMAGE:-ghcr.io/ekstrem/chat-messages:budget-cqrs-873353c}
     restart: unless-stopped
     depends_on:
       - chat-accesscontrol
