@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatPush, productOfTarget, roleOfTarget } from './lib/push.js';
-import { SseNotificationAdapter } from './lib/sse.js';
+import { SseNotificationAdapter, parseSseFrames } from './lib/sse.js';
 import { ApiRegistrationStore } from './lib/agent-api.js';
 import { chooseTarget, collectSessions, titleMatches, wantedTitles } from './lib/sessions.js';
 import { PushState } from './lib/state.js';
@@ -682,51 +682,59 @@ export function createPush(ctx, raw, transport, registrations) {
   const stateFile = ownerSessionId
     ? path.join(options.stateDirectory, `${safeSessionId}.json`)
     : options.stateFile || path.join(options.stateDirectory, 'unscoped.json')
-  let scopeTimer
+  const registry = new Map()
+  const registryKey = (product, role) => `${product}|${role}`
   const localScope = () => {
+    for (const [key, sessionId] of registry) {
+      if (sessionId !== ownerSessionId) continue
+      const separator = key.indexOf('|')
+      return { role: key.slice(separator + 1), product: key.slice(0, separator), sessionId: ownerSessionId }
+    }
     const role = state.data.role || state.role
     const product = state.data.product || state.product
     return role && product ? { role, product, sessionId: ownerSessionId } : undefined
   }
-  // Без TTL-кэша: раз в 15с один опрос реестра, между опросами — локальное состояние моста.
-  const refreshScope = async () => {
+  const applyRegistryEvent = (event) => {
+    if (!event || (event.eventType !== 'chat.agent-registered.v1' && event.eventType !== 'chat.agent-deregistered.v1')) return false
+    if (!event.product || !event.role) return false
+    const key = registryKey(event.product, event.role)
+    if (event.eventType === 'chat.agent-deregistered.v1') {
+      registry.delete(key)
+    } else if (event.sessionId) {
+      registry.set(key, event.sessionId)
+    }
+    logger.info?.(`[chat-registry] ${event.eventType} ${key} session=${event.sessionId ?? '-'} size=${registry.size}`)
+    return true
+  }
+  // ADR-005: seed — полный fetch реестра ОДИН раз; дальше инкремент по SSE, resync при обрыве.
+  const seedRegistry = async () => {
     if (!ownerSessionId || !registrations) return localScope()
     const product = state.data.product || options.product || transport.product
-    let mine
     try {
       const agents = typeof registrations.list === 'function'
         ? await registrations.list(product)
         : await registrations.listWithSessions(product)
-      mine = agents.find((entry) => entry.sessionId === ownerSessionId)
-      if (!mine) {
-        const role = state.data.role || options.role
-        if (role) {
-          const raw = await chatFetch(
-            transport,
-            `/agents/current-session?product=${encodeURIComponent(product)}&role=${encodeURIComponent(role)}`,
-            { method: 'GET' },
-            '@service',
-            product,
-          )
-          const view = JSON.parse(raw)
-          if (view?.sessionId === ownerSessionId) {
-            mine = { role: view.role ?? role, product: view.product ?? product, sessionId: ownerSessionId }
+      for (const agent of agents) {
+        let sessionId = agent.sessionId
+        if (!sessionId) {
+          try {
+            const raw = await chatFetch(
+              transport,
+              `/agents/current-session?product=${encodeURIComponent(agent.product)}&role=${encodeURIComponent(agent.role)}`,
+              { method: 'GET' },
+              '@service',
+              agent.product,
+            )
+            sessionId = JSON.parse(raw)?.sessionId
+          } catch {
+            sessionId = undefined
           }
-        } else if (typeof registrations.listWithSessions === 'function') {
-          // Роль ещё не известна (первый старт без state): один раз находим свою пару.
-          const entries = await registrations.listWithSessions(product)
-          mine = entries.find((entry) => entry.sessionId === ownerSessionId)
         }
+        if (sessionId) registry.set(registryKey(agent.product, agent.role), sessionId)
       }
+      logger.info?.(`[chat-registry] seed done agents=${registry.size}`)
     } catch (error) {
-      logger.warn?.('[chat-push] опрос реестра не удался, работаю на локальном состоянии:', error?.message ?? error)
-      return localScope()
-    }
-    if (mine) {
-      state.role = mine.role
-      state.product = mine.product
-      state.data.role = mine.role
-      state.data.product = mine.product
+      logger.warn?.('[chat-push] seed реестра не удался, работаю на локальном состоянии:', error?.message ?? error)
     }
     return localScope()
   }
@@ -1000,11 +1008,23 @@ export function createPush(ctx, raw, transport, registrations) {
             if (done) break
             sseLastChunkAt = Date.now()
             const text = decoder.decode(value, { stream: true })
-            if (text) await sseAdapter.handleChunk(text)
+            if (text) {
+              for (const frame of parseSseFrames(text)) {
+                if (!frame.event?.startsWith('chat.agent-')) continue
+                try {
+                  applyRegistryEvent(JSON.parse(frame.data))
+                } catch {
+                  // Битый кадр не должен ронять поток; следующий resync восстановит реестр.
+                }
+              }
+              await sseAdapter.handleChunk(text)
+            }
           }
         } catch (error) {
           if (signal.aborted || push.stopped) return
           logger.warn?.('[chat-sse] поток недоступен, fallback на polling:', error?.message ?? error)
+          // R3: обрыв SSE → один resync полного реестра, затем reconnect с Last-Event-ID.
+          await seedRegistry()
         } finally {
           // S2: без SSE поллинг снова активен; дубли режет state ChatPush по messageId.
           push.resumePolling()
@@ -1029,8 +1049,8 @@ export function createPush(ctx, raw, transport, registrations) {
   push.start = async () => {
     // H2: crash без dispose не оставляет STALE от предыдущего процесса.
     await removeHeartbeat()
-    // Первый опрос реестра — до поллинга; дальше только раз в 15с по таймеру.
-    await refreshScope()
+    // ADR-005: seed реестра один раз перед SSE; дальше инкремент событиями.
+    await seedRegistry()
     let started
     try {
       started = await originalStart()
@@ -1038,9 +1058,6 @@ export function createPush(ctx, raw, transport, registrations) {
       // SSE не должен зависеть от успеха первого poll: запускаем в любом случае.
       startSse()
     }
-    if (scopeTimer) clearInterval(scopeTimer)
-    scopeTimer = setInterval(() => { void refreshScope() }, 15000)
-    scopeTimer?.unref?.()
     // Страховка после ребута/реконсиляции: если поток так и не открылся — пробуем снова.
     sseEnsureTimer = setInterval(() => {
       if (!push.stopped && !sseStarted && sseAdapter) startSse()
@@ -1051,10 +1068,6 @@ export function createPush(ctx, raw, transport, registrations) {
   const originalStop = push.stop.bind(push)
   push.stop = async () => {
     stopSse()
-    if (scopeTimer) {
-      clearInterval(scopeTimer)
-      scopeTimer = undefined
-    }
     await originalStop()
     // H1: остановленный мост не оставляет файл, absent ≠ авария.
     await removeHeartbeat()

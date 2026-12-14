@@ -39,6 +39,29 @@ public sealed class IntegrationEventLog
         await AppendAsync(events, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>ADR-005: реестр агентов обновляется через тот же durable log/SSE.</summary>
+    public async Task AppendAgentEventAsync(IDomainEvent<Chat.Agents.Domain.IAgents> domainEvent, CancellationToken cancellationToken)
+    {
+        var events = Agents.AgentIntegrationEventFactory.FromDomain(domainEvent);
+        if (events.Count == 0
+            && string.Equals(domainEvent.Command.CommandName, "DeregisterSession", StringComparison.Ordinal))
+        {
+            var role = domainEvent.Command.SubjectName;
+            var product = await _readStore.IntegrationEvents.AsNoTracking()
+                .Where(entry => entry.Payload.EventType == Agents.AgentIntegrationEventFactory.RegisteredType
+                                && entry.Payload.Role == role)
+                .OrderByDescending(entry => entry.Sequence)
+                .Select(entry => entry.Payload.Product)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(product))
+            {
+                events = Agents.AgentIntegrationEventFactory.FromDeregister(domainEvent, product);
+            }
+        }
+        await AppendAsync(events, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Восстановить отсутствующие integration events после crash между commit и log.</summary>
     public async Task SynchronizeFromEventStoreAsync(CancellationToken cancellationToken)
     {

@@ -14,4 +14,13 @@ public sealed class AddressedIntegrationEvent
     public string From { get; set; } = string.Empty;
     public string To { get; set; } = string.Empty;
     public Guid? CorrelationId { get; set; }
+
+    /// <summary>Для chat.agent-registered/deregistered: роль агента.</summary>
+    public string? Role { get; set; }
+
+    /// <summary>Для chat.agent-registered: активная сессия.</summary>
+    public string? SessionId { get; set; }
+
+    /// <summary>Для chat.agent-registered: метка регистрации, Unix ms.</summary>
+    public long? RegisteredAt { get; set; }
 }

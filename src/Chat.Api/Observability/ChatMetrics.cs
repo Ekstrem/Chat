@@ -29,7 +29,8 @@ public static class ChatMetrics
                     "Chat.Dependencies",
                     "Microsoft.AspNetCore.Hosting",
                     "Microsoft.AspNetCore.Server.Kestrel",
-                    "Chat.Process")
+                    "Chat.Process",
+                    "Chat.Sse")
                 .AddPrometheusExporter());
 
         // Process-инструментации отдельно нет: CPU/RSS собираются из Runtime процесса.

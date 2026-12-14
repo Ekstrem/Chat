@@ -29,6 +29,8 @@ public sealed class AgentEventStoreHandler : IAsyncDomainEventHandler<IAgents>
             .GetRequiredService<IEventStoreRepository<IAgents, IAgentAnemicModel>>();
         var entry = AgentDomainEventEntryFactory.Create(domainEvent, _serializer);
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
+        var integrationLog = scope.ServiceProvider.GetRequiredService<IntegrationEventLog>();
+        await integrationLog.AppendAgentEventAsync(domainEvent, CancellationToken.None).ConfigureAwait(false);
         measurement.Success();
     }
 }
