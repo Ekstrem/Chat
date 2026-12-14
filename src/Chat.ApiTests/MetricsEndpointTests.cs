@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Chat.ApiTests;
@@ -26,8 +27,14 @@ public sealed class MetricsEndpointTests
             attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
         });
         sent.EnsureSuccessStatusCode();
-        try { await client.GetAsync("http://127.0.0.1:1/dependency-probe"); }
-        catch (HttpRequestException) { }
+        var probeServices = new ServiceCollection();
+        probeServices.AddHttpClient("probe").AddResilienceHandler("probe", _ => { });
+        var httpFactory = probeServices.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
+        using (var outbound = httpFactory.CreateClient("probe"))
+        {
+            try { await outbound.GetAsync("http://127.0.0.1:1/dependency-probe"); }
+            catch (HttpRequestException) { }
+        }
 
         using var response = await client.GetAsync("/metrics");
 
