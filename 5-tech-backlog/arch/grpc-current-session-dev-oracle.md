@@ -23,6 +23,8 @@ Unary `/chat.agents.v1.AgentsQueryService/CurrentSession`, proto3. `CurrentSessi
 
 ## Проверка на маршруте (dev)
 
+Если на dev нет SDK: на машине сборки выполнить `dotnet publish tools/GrpcCurrentSessionProbe -c Release --no-self-contained -p:UseAppHost=false -o <out>`, доставить каталог целиком. Запуск: `dotnet <out>/GrpcCurrentSessionProbe.dll <private-url> Chat <test-role>`. По runtimeconfig нужны **оба** shared framework 8.x: `Microsoft.NETCore.App` и `Microsoft.AspNetCore.App` (проверить `dotnet --list-runtimes`); одного base runtime недостаточно. Использовать только тестовые роли и временные dev JWT.
+
 Контрольный вызов и вызов через шлюзы выполнять на одной привязке без перерегистрации между запросами. Инструмент `tools/GrpcCurrentSessionProbe` из коммита `6f096d7` делает **два** RPC на один запуск (типизированный и сырой HTTP/2). Поэтому `rc=0` недостаточно: принять строку только при совпадении ожидаемого `status`, `GrpcStatus`, `GrpcStatusPresent=true`, `HttpStatus=200`, `ContentType=application/grpc`. Коррелировать оба вызова с журналами указанных dev-инстансов; API key/JWT и реальные sessionId в журналах не сохранять. На dev Caddy уже дал 502 при попытке h2c на REST-порту 8091 (@DO c25ecbf4) — это отрицательный контроль, не результат проверки Gravitee. Для итогового прогона нужен отдельный HTTP/2 listener; отсутствие listener или промежуточного шлюза означает «не проверено», а не «gRPC не поддерживается».
 
 ## Доказательства
