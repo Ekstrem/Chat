@@ -111,6 +111,9 @@ jobs:
     - name: Integration tests (Agents)
       run: dotnet test src/Agents.IntegrationTests/Agents.IntegrationTests.csproj --no-build --configuration Release
 
+    - name: Integration tests (Board read-only pilot)
+      run: dotnet test src/Board.IntegrationTests/Board.IntegrationTests.csproj --no-build --configuration Release
+
     - name: Integration tests (PostgreSQL + Rebuild)
       run: dotnet test src/Chat.IntegrationTests/Chat.IntegrationTests.csproj --no-build --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=integration.trx" --results-directory TestResults
 
