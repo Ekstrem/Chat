@@ -26,11 +26,8 @@ public sealed class MetricsEndpointTests
             attachments = Array.Empty<Guid>(), replyTo = (Guid?)null, extendedFields = new Dictionary<string, string>()
         });
         sent.EnsureSuccessStatusCode();
-        using (var outbound = new HttpClient())
-        {
-            try { await outbound.GetAsync("http://127.0.0.1:1/dependency-probe"); }
-            catch (HttpRequestException) { }
-        }
+        try { await client.GetAsync("http://127.0.0.1:1/dependency-probe"); }
+        catch (HttpRequestException) { }
 
         using var response = await client.GetAsync("/metrics");
 

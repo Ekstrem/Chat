@@ -7,13 +7,6 @@ using MediatR;
 
 namespace Messages.Application.Queries;
 
-/// <summary>Запрос ScanSecrets: пост-скан ленты на утёкшие секреты.</summary>
-public sealed record ScanSecretsQuery(
-    string? Product = null,
-    long? Since = null,
-    string? Role = null,
-    int Limit = 1000) : IRequest<SecretScanReport>;
-
 /// <summary>Обработчик ScanSecrets: читает ReadModel, не двигает курсор, маскирует значения.</summary>
 public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecretsQuery, SecretScanReport>
 {
@@ -208,34 +201,4 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
             });
         }
     }
-}
-
-/// <summary>Отчёт пост-скана секретов.</summary>
-public sealed class SecretScanReport
-{
-    public long ScannedAt { get; set; }
-    public int ScannedCount { get; set; }
-    public ScanRange Range { get; set; } = new();
-    public List<SecretFinding> Findings { get; set; } = new();
-    public bool Incomplete { get; set; }
-}
-
-public sealed class ScanRange
-{
-    public long? Since { get; set; }
-    public string? Product { get; set; }
-    public string? Role { get; set; }
-}
-
-public sealed class SecretFinding
-{
-    public Guid MessageId { get; set; }
-    public long Timestamp { get; set; }
-    public string Product { get; set; } = string.Empty;
-    public string From { get; set; } = string.Empty;
-    public List<AddresseeView> To { get; set; } = new();
-    public string PatternId { get; set; } = string.Empty;
-    public string Severity { get; set; } = string.Empty;
-    public string Excerpt { get; set; } = string.Empty;
-    public string Action { get; set; } = string.Empty;
 }

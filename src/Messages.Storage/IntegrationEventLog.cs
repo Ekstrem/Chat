@@ -104,10 +104,3 @@ public sealed class IntegrationEventLog
         foreach (var entry in added) _hub.Publish(entry);
     }
 }
-
-/// <summary>Невозможно продолжить Last-Event-ID; клиент обязан сделать явный resync.</summary>
-public sealed class UnknownIntegrationCursorException : Exception
-{
-    public UnknownIntegrationCursorException(string cursor)
-        : base($"Last-Event-ID не найден в durable integration log: {cursor}") { }
-}

@@ -19,7 +19,7 @@ public sealed class LastReadProductMigrationTests
             .EnableDynamicJson()
             .Build();
         var options = new DbContextOptionsBuilder<ReadDbContext>()
-            .UseNpgsql(dataSource, npgsql => npgsql.MigrationsAssembly("Chat.Storage"))
+            .UseNpgsql(dataSource, npgsql => npgsql.MigrationsAssembly("Chat.Storage").EnableRetryOnFailure())
             .ConfigureWarnings(warnings => warnings.Ignore(
                 Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))
             .Options;

@@ -42,7 +42,7 @@ public sealed class PostgresHarness : IAsyncDisposable
             var services = new ServiceCollection();
             services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
             services.AddDbContext<ReadDbContext>(options => options
-                .UseNpgsql(dataSource)
+                .UseNpgsql(dataSource, npgsql => npgsql.EnableRetryOnFailure())
                 .ConfigureWarnings(warnings => warnings.Ignore(
                     Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 

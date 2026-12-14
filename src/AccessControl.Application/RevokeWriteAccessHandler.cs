@@ -13,16 +13,10 @@ public sealed class RevokeWriteAccessHandler : AccessCommandHandler<RevokeWriteA
     public RevokeWriteAccessHandler(
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
         IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository)
-        : base(provider, repository) { }
+        : base(provider, repository, (request, aggregate, command) => aggregate.RevokeWriteAccess(command, request.SubjectProduct, request.SubjectRole, request.Target)) { }
 
     protected override string CommandName => "RevokeWriteAccess";
 
     protected override Guid GetAggregateId(RevokeWriteAccessCommand request)
         => AccessAggregateId.For(request.SubjectProduct, request.SubjectRole);
-
-    protected override AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        RevokeWriteAccessCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command)
-        => aggregate.RevokeWriteAccess(command, request.SubjectProduct, request.SubjectRole, request.Target);
 }

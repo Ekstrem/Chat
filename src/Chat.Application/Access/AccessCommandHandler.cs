@@ -16,13 +16,16 @@ public abstract class AccessCommandHandler<TCommand> :
 {
     private readonly IAggregateProvider<IAccessControl, IAgentAccessAggregate> _provider;
     private readonly IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> _repository;
+    private readonly Func<TCommand, IAgentAccessAggregate, ICommandToAggregate, AggregateResult<IAccessControl, IAgentAccessAnemicModel>> _execute;
 
     protected AccessCommandHandler(
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
-        IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository)
+        IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository,
+        Func<TCommand, IAgentAccessAggregate, ICommandToAggregate, AggregateResult<IAccessControl, IAgentAccessAnemicModel>> execute)
     {
         _provider = provider;
         _repository = repository;
+        _execute = execute;
     }
 
     private IAggregateProviderWithCompletion<IAccessControl, IAgentAccessAggregate> CompletionProvider
@@ -32,11 +35,6 @@ public abstract class AccessCommandHandler<TCommand> :
     protected abstract string CommandName { get; }
 
     protected abstract Guid GetAggregateId(TCommand request);
-
-    protected abstract AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        TCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command);
 
     protected virtual Task<AccessOperationResult?> ValidateAsync(
         TCommand request,
@@ -70,7 +68,7 @@ public abstract class AccessCommandHandler<TCommand> :
             request.SubjectName,
             request.Version);
 
-        var result = Execute(request, aggregate, command);
+        var result = _execute(request, aggregate, command);
         try
         {
             await completion.ConfigureAwait(false);

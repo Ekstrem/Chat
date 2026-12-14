@@ -13,21 +13,15 @@ public sealed class RevokeDelegationHandler : AccessCommandHandler<RevokeDelegat
     public RevokeDelegationHandler(
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
         IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository)
-        : base(provider, repository) { }
+        : base(provider, repository, (request, aggregate, command) => aggregate.RevokeDelegation(
+            command,
+            request.Delegate,
+            request.TopicKind,
+            request.TopicId,
+            request.TopicProduct)) { }
 
     protected override string CommandName => "RevokeDelegation";
 
     protected override Guid GetAggregateId(RevokeDelegationCommand request)
         => AccessAggregateId.ForDelegate(request.Delegate);
-
-    protected override AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        RevokeDelegationCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command)
-        => aggregate.RevokeDelegation(
-            command,
-            request.Delegate,
-            request.TopicKind,
-            request.TopicId,
-            request.TopicProduct);
 }

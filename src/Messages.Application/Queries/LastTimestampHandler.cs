@@ -6,9 +6,6 @@ using MediatR;
 
 namespace Messages.Application.Queries;
 
-/// <summary>Запрос LastTimestamp: последняя метка чата (монотонность, производная MAX).</summary>
-public sealed record LastTimestampQuery : IRequest<long>;
-
 /// <summary>Обработчик LastTimestamp: производная MAX(messages.timestamp) из Read Store.</summary>
 public sealed class LastTimestampHandler : IQueryHandler, IRequestHandler<LastTimestampQuery, long>
 {

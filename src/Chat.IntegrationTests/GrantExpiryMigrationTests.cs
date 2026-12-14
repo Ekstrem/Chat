@@ -17,7 +17,7 @@ public sealed class GrantExpiryMigrationTests
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = new DbContextOptionsBuilder<ReadDbContext>()
-            .UseNpgsql(database.ConnectionString, npgsql => npgsql.MigrationsAssembly("Chat.Storage"))
+            .UseNpgsql(database.ConnectionString, npgsql => npgsql.MigrationsAssembly("Chat.Storage").EnableRetryOnFailure())
             .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning))
             .Options;
         await using var context = new ReadDbContext(options);

@@ -8,12 +8,6 @@ using MediatR;
 
 namespace Messages.Application.Commands;
 
-/// <summary>Команда ReadMessage: отметить сообщение прочитанным адресатом.</summary>
-public sealed record ReadMessageCommand(
-    Guid CorrelationToken,
-    Guid MessageId,
-    string Addressee) : IRequest<ChatOperationResult>;
-
 /// <summary>Обработчик ReadMessage.</summary>
 public sealed class ReadMessageHandler : ICommandHandler, IRequestHandler<ReadMessageCommand, ChatOperationResult>
 {

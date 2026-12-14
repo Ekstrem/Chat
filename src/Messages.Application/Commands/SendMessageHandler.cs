@@ -8,20 +8,13 @@ using MediatR;
 
 namespace Messages.Application.Commands;
 
-/// <summary>Команда AddAttachment: добавить вложение к существующему сообщению.</summary>
-public sealed record AddAttachmentCommand(
-    Guid CorrelationToken,
-    Guid MessageId,
-    Guid AttachmentId,
-    string Role) : IRequest<ChatOperationResult>;
-
-/// <summary>Обработчик AddAttachment.</summary>
-public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddAttachmentCommand, ChatOperationResult>
+/// <summary>РћР±СЂР°Р±РѕС‚С‡РёРє SendMessage: Р°РіСЂРµРіР°С‚ в†’ РёРЅРІР°СЂРёР°РЅС‚С‹ в†’ СЃРѕР±С‹С‚РёРµ С‡РµСЂРµР· С€РёРЅСѓ.</summary>
+public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMessageCommand, ChatOperationResult>
 {
     private readonly IAggregateProvider<IMessages, IMessagesAggregate> _provider;
     private readonly IAnemicModelRepository<IMessages, IMessagesAnemicModel> _repository;
 
-    public AddAttachmentHandler(
+    public SendMessageHandler(
         IAggregateProvider<IMessages, IMessagesAggregate> provider,
         IAnemicModelRepository<IMessages, IMessagesAnemicModel> repository)
     {
@@ -29,7 +22,7 @@ public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddA
         _repository = repository;
     }
 
-    public async Task<ChatOperationResult> Handle(AddAttachmentCommand request, CancellationToken cancellationToken)
+    public async Task<ChatOperationResult> Handle(SendMessageCommand request, CancellationToken cancellationToken)
     {
         var existing = await _repository
             .GetByCorrelationToken(request.CorrelationToken, cancellationToken)
@@ -39,21 +32,23 @@ public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddA
             return ChatOperationResult.Ok(existing.Id);
         }
 
-        var models = await _repository.GetById(request.MessageId, cancellationToken).ConfigureAwait(false);
-        if (models is not { Count: > 0 })
-        {
-            return ChatOperationResult.NotFound($"messageId: сообщение {request.MessageId} не найдено");
-        }
-
         var provider = _provider as IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
-            .GetAggregateWithCompletionAsync(request.MessageId, cancellationToken)
+            .GetAggregateWithCompletionAsync(Guid.NewGuid(), cancellationToken)
             .ConfigureAwait(false);
         var (command, versionWarning) = CommandVersion.Resolve(
-            aggregate.Version, request.CorrelationToken, "AddAttachment", request.Role);
+            aggregate.Version, request.CorrelationToken, "SendMessage", request.Role);
 
-        var result = aggregate.AddAttachment(command, request.AttachmentId);
+        var result = aggregate.SendMessage(
+            command,
+            request.Product,
+            request.Role,
+            request.To,
+            request.Text,
+            request.Attachments,
+            request.ReplyTo,
+            request.ExtendedFields);
         try
         {
             await completion.ConfigureAwait(false);
@@ -72,7 +67,7 @@ public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddA
         }
 
         return result.Result is DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings
-            ? ChatOperationResult.Ok(request.MessageId,
+            ? ChatOperationResult.Ok(result.Event.Id,
                 versionWarning is null ? result.Reason : result.Reason.Append(versionWarning))
             : ChatOperationResult.Fail(result.Reason);
     }

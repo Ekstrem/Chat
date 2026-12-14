@@ -36,15 +36,15 @@ internal sealed class Aggregate : IMessagesAggregate
     {
         if (!MessageText.TryCreate(text, out var messageText, out var textReason))
         {
-            return Fail(textReason);
+            throw new ArgumentException(textReason, nameof(text));
         }
 
         if (!MessageAddressee.TryCreate(to, product, out var addressee, out var toReason))
         {
-            return Fail(toReason);
+            throw new ArgumentException(toReason, nameof(to));
         }
 
-        var (version, versionWarning) = ResolveVersion(command);
+        var version = ResolveVersion(command);
         var candidate = new AnemicModel
         {
             Id = _model.Id == Guid.Empty ? Guid.NewGuid() : _model.Id,
@@ -61,45 +61,34 @@ internal sealed class Aggregate : IMessagesAggregate
             ReadReceipts = Array.Empty<IReadReceipt>()
         };
 
-        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate);
-        var rootValidator = new MessageRootValidator();
-        var textValidator = new MessageTextValidator();
-        var addresseeValidator = new AddresseeValidator();
-        var newMessageValidator = new NewMessageValidator();
-        var secretValidator = new SecretFreeSpecification();
-
-        return rootValidator.IsSatisfiedBy(data)
-               && textValidator.IsSatisfiedBy(data)
-               && addresseeValidator.IsSatisfiedBy(data)
-               && newMessageValidator.IsSatisfiedBy(data)
-               && secretValidator.IsSatisfiedBy(data)
-            ? Success(data, versionWarning)
-            : new AggregateResultException<IMessages, IMessagesAnemicModel>(
-                data, rootValidator, newMessageValidator, textValidator, addresseeValidator, secretValidator);
+        return AggregateOperation<IMessages>.Commit(_model, candidate)
+            .ValidateCommand<MessageRootValidator>()
+            .ValidateCommand<MessageTextValidator>()
+            .ValidateCommand<AddresseeValidator>()
+            .ValidateCommand<NewMessageValidator>()
+            .ValidateCommand<SecretFreeSpecification>()
+            .WithoutStateAssertions();
     }
 
     public AggregateResult<IMessages, IMessagesAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
     {
-        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model);
-        var existing = new ExistingMessageValidator();
-        if (!existing.IsSatisfiedBy(data))
+        if (!new ExistingMessageValidator().IsSatisfiedBy(CurrentData()))
         {
-            return Fail(existing.Reason);
+            throw new InvalidOperationException(new ExistingMessageValidator().Reason);
         }
 
         if (attachmentId == Guid.Empty)
         {
-            return Fail("attachmentId: идентификатор вложения обязателен");
+            throw new ArgumentException("attachmentId: идентификатор вложения обязателен", nameof(attachmentId));
         }
 
         var attachments = _model.Attachments.Items.Contains(attachmentId)
             ? _model.Attachments.Items
             : _model.Attachments.Items.Append(attachmentId).ToList();
-        var (version, versionWarning) = ResolveVersion(command);
         var candidate = new AnemicModel
         {
             Id = _model.Id,
-            Version = version,
+            Version = ResolveVersion(command),
             CommandName = command.CommandName,
             SubjectName = command.SubjectName,
             CorrelationToken = command.CorrelationToken,
@@ -112,31 +101,31 @@ internal sealed class Aggregate : IMessagesAggregate
             ReadReceipts = _model.ReadReceipts
         };
 
-        return Success(
-            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate),
-            versionWarning);
+        return AggregateOperation<IMessages>.Commit(_model, candidate)
+            .ValidateCommand<ExistingMessageValidator>()
+            .WithoutStateAssertions();
     }
 
     public AggregateResult<IMessages, IMessagesAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
     {
-        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model);
-        var existing = new ExistingMessageValidator();
-        if (!existing.IsSatisfiedBy(data))
+        if (!new ExistingMessageValidator().IsSatisfiedBy(CurrentData()))
         {
-            return Fail(existing.Reason);
+            throw new InvalidOperationException(new ExistingMessageValidator().Reason);
         }
 
         if (!MessageAddressee.TryCreate(addressee, _model.Root.Product, out var readerValue, out var readerReason) ||
             readerValue.Items.Count != 1 ||
             string.Equals(readerValue.Items[0].Role, "ALL", StringComparison.OrdinalIgnoreCase))
         {
-            return Fail(string.IsNullOrWhiteSpace(readerReason)
-                ? "addressee: требуется один конкретный адресат @role[@product]"
-                : readerReason);
+            throw new ArgumentException(
+                string.IsNullOrWhiteSpace(readerReason)
+                    ? "addressee: требуется один конкретный адресат @role[@product]"
+                    : readerReason,
+                nameof(addressee));
         }
         var reader = readerValue.Items[0];
 
-        var (moment, versionWarning) = ResolveVersion(command);
+        var moment = ResolveVersion(command);
         var receipts = _model.ReadReceipts
             .Where(receipt => !(string.Equals(receipt.Product, reader.Product, StringComparison.OrdinalIgnoreCase)
                                 && string.Equals(receipt.Role, reader.Role, StringComparison.OrdinalIgnoreCase)))
@@ -158,19 +147,19 @@ internal sealed class Aggregate : IMessagesAggregate
             ReadReceipts = receipts
         };
 
-        return Success(
-            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate),
-            versionWarning);
+        return AggregateOperation<IMessages>.Commit(_model, candidate)
+            .ValidateCommand<ExistingMessageValidator>()
+            .WithoutStateAssertions();
     }
 
-    private (long Version, string? Warning) ResolveVersion(ICommandToAggregate command)
+    private long ResolveVersion(ICommandToAggregate command)
     {
         var requested = command.Version > 0
             ? command.Version
             : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (_model.Version == 0 || requested > _model.Version)
         {
-            return (requested, null);
+            return requested;
         }
 
         if (_model.Version == long.MaxValue)
@@ -178,19 +167,9 @@ internal sealed class Aggregate : IMessagesAggregate
             throw new InvalidOperationException("version: достигнут максимум DTF Version, previous+1 невозможен");
         }
 
-        var adjusted = _model.Version + 1;
-        return (adjusted, $"version: входная метка {requested} не монотонна; использована {adjusted} (previous+1)");
+        return _model.Version + 1;
     }
 
-    private static AggregateResult<IMessages, IMessagesAnemicModel> Success(
-        BusinessOperationData<IMessages, IMessagesAnemicModel> data,
-        string? warning)
-        => warning is null
-            ? new AggregateResultSuccess<IMessages, IMessagesAnemicModel>(data)
-            : new OperationWarningResult(data, warning);
-
-    private AggregateResult<IMessages, IMessagesAnemicModel> Fail(string reason)
-        => new FailedOperationResult(
-            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model),
-            reason);
+    private BusinessOperationData<IMessages, IMessagesAnemicModel> CurrentData()
+        => BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model);
 }

@@ -6,9 +6,6 @@ using MediatR;
 
 namespace Messages.Application.Queries;
 
-/// <summary>Запрос ReadInbox: только адресованное роли и новее курсора (product, role).</summary>
-public sealed record ReadInboxQuery(string Role, string? Product = null) : IRequest<InboxView>;
-
 /// <summary>Читает Read Store и продвигает только курсор своего продукта.</summary>
 public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQuery, InboxView>
 {

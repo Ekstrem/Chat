@@ -14,18 +14,7 @@ public sealed class GrantReadAccessHandler : AccessCommandHandler<GrantReadAcces
     public GrantReadAccessHandler(
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
         IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository)
-        : base(provider, repository) { }
-
-    protected override string CommandName => "GrantReadAccess";
-
-    protected override Guid GetAggregateId(GrantReadAccessCommand request)
-        => AccessAggregateId.For(request.SubjectProduct, request.SubjectRole);
-
-    protected override AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        GrantReadAccessCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command)
-        => aggregate.GrantReadAccess(
+        : base(provider, repository, (request, aggregate, command) => aggregate.GrantReadAccess(
             command,
             request.SubjectProduct,
             request.SubjectRole,
@@ -37,5 +26,10 @@ public sealed class GrantReadAccessHandler : AccessCommandHandler<GrantReadAcces
                     request.Throttle.MaxPerHour,
                     request.Throttle.MaxPerWindow,
                     request.Throttle.WindowMs,
-                    request.Throttle.EscalationRole));
+                    request.Throttle.EscalationRole))) { }
+
+    protected override string CommandName => "GrantReadAccess";
+
+    protected override Guid GetAggregateId(GrantReadAccessCommand request)
+        => AccessAggregateId.For(request.SubjectProduct, request.SubjectRole);
 }

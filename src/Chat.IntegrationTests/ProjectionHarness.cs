@@ -70,24 +70,3 @@ public sealed class ProjectionHarness : IDisposable
 
     public void Dispose() => _provider.Dispose();
 }
-/// <summary>Логгер тестового стенда: пишет в консоль, чтобы видеть причины сбоев проекций.</summary>
-internal sealed class ConsoleLoggerProvider : ILoggerProvider
-{
-    public ILogger CreateLogger(string categoryName) => new ConsoleLogger(categoryName);
-
-    public void Dispose() { }
-
-    private sealed class ConsoleLogger : ILogger
-    {
-        private readonly string _category;
-
-        public ConsoleLogger(string category) => _category = category;
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Console.WriteLine($"[{logLevel}] {_category}: {formatter(state, exception)} {exception}");
-    }
-}

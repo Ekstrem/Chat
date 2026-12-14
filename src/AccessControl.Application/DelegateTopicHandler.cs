@@ -18,7 +18,13 @@ public sealed class DelegateTopicHandler : AccessCommandHandler<DelegateTopicCom
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
         IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository,
         IQueryableReadRepository<IAccessControl, AgentAccessReadModel> access)
-        : base(provider, repository)
+        : base(provider, repository, (request, aggregate, command) => aggregate.DelegateTopic(
+            command,
+            request.Delegate,
+            request.TopicKind,
+            request.TopicId,
+            request.TopicProduct,
+            request.ExpiresAt))
         => _access = access;
 
     protected override string CommandName => "DelegateTopic";
@@ -57,16 +63,4 @@ public sealed class DelegateTopicHandler : AccessCommandHandler<DelegateTopicCom
             ? null
             : AccessOperationResult.Fail($"AC2: у делегатора нет покрывающего права на тему ({verdict.Reason})"));
     }
-
-    protected override AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        DelegateTopicCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command)
-        => aggregate.DelegateTopic(
-            command,
-            request.Delegate,
-            request.TopicKind,
-            request.TopicId,
-            request.TopicProduct,
-            request.ExpiresAt);
 }

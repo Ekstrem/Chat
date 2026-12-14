@@ -13,20 +13,14 @@ public sealed class SetManagersHandler : AccessCommandHandler<SetManagersCommand
     public SetManagersHandler(
         IAggregateProvider<IAccessControl, IAgentAccessAggregate> provider,
         IAnemicModelRepository<IAccessControl, IAgentAccessAnemicModel> repository)
-        : base(provider, repository) { }
+        : base(provider, repository, (request, aggregate, command) => aggregate.SetManagers(
+            command,
+            request.SubjectProduct,
+            request.SubjectRole,
+            request.Managers)) { }
 
     protected override string CommandName => "SetManagers";
 
     protected override Guid GetAggregateId(SetManagersCommand request)
         => AccessAggregateId.For(request.SubjectProduct, request.SubjectRole);
-
-    protected override AggregateResult<IAccessControl, IAgentAccessAnemicModel> Execute(
-        SetManagersCommand request,
-        IAgentAccessAggregate aggregate,
-        ICommandToAggregate command)
-        => aggregate.SetManagers(
-            command,
-            request.SubjectProduct,
-            request.SubjectRole,
-            request.Managers);
 }
