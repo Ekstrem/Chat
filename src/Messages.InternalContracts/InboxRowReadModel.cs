@@ -7,7 +7,7 @@ namespace Messages.InternalContracts;
 /// Проекция inbox (MV <c>inbox</c>): по строке на пару (адресат, сообщение).
 /// Идентификатор детерминирован product+ролью+сообщением, чтобы upsert был идемпотентным.
 /// </summary>
-public sealed class InboxRowReadModel : IReadModel<IChat>
+public sealed class InboxRowReadModel : IReadModel<IMessages>
 {
     /// <summary>Детерминированный ключ строки.</summary>
     public Guid Id { get; set; }

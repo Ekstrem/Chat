@@ -4,7 +4,7 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 namespace Messages.InternalContracts;
 
 /// <summary>Полная проекция Message.</summary>
-public sealed class MessageReadModel : IReadModel<IChat>
+public sealed class MessageReadModel : IReadModel<IMessages>
 {
     public Guid Id { get; set; }
     public string Product { get; set; } = string.Empty;

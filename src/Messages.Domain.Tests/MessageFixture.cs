@@ -12,10 +12,10 @@ internal static class MessageFixture
     public const string Product = "Chat";
     public const string Role = "@BE";
 
-    public static IChatAggregate EmptyAggregate(Guid? id = null)
+    public static IMessagesAggregate EmptyAggregate(Guid? id = null)
         => Aggregate.CreateInstance(DefaultAnemicModel.Create(id ?? Guid.NewGuid()));
 
-    public static IChatAggregate ExistingMessage(string text = "РїСЂРёРІРµС‚", string to = "@DO")
+    public static IMessagesAggregate ExistingMessage(string text = "РїСЂРёРІРµС‚", string to = "@DO")
         => Aggregate.CreateInstance(new AnemicModel
         {
             Id = Guid.NewGuid(),

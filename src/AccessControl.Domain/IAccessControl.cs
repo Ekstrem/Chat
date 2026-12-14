@@ -2,13 +2,5 @@ using DigiTFactory.Libraries.SeedWorks.Definition;
 
 namespace AccessControl.Domain;
 
-/// <summary>Ограниченный контекст «Управление доступом».</summary>
+/// <summary>Маркер ограниченного контекста «Управление доступом».</summary>
 public interface IAccessControl : IBoundedContext { }
-
-/// <summary>Описание ограниченного контекста «Управление доступом».</summary>
-public sealed class AccessControlBoundedContextDescription : IBoundedContextDescription
-{
-    public string ContextName => "AccessControl";
-
-    public int MicroserviceVersion => 1;
-}

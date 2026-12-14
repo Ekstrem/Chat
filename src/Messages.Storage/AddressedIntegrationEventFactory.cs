@@ -12,7 +12,7 @@ namespace Messages.Storage;
 /// <summary>Domain MessageSent → Published Language chat.message-addressed.v1.</summary>
 public static class AddressedIntegrationEventFactory
 {
-    public static IReadOnlyList<AddressedIntegrationEvent> FromDomain(IDomainEvent<IChat> domainEvent)
+    public static IReadOnlyList<AddressedIntegrationEvent> FromDomain(IDomainEvent<IMessages> domainEvent)
     {
         var values = domainEvent.ChangedValueObjects;
         var root = values.TryGetValue("Root", out var rootValue) ? rootValue as IMessageRoot : null;

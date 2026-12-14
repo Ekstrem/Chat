@@ -33,7 +33,7 @@ public sealed class IntegrationEventLog
         _logger = logger;
     }
 
-    public async Task AppendDomainEventAsync(IDomainEvent<IChat> domainEvent, CancellationToken cancellationToken)
+    public async Task AppendDomainEventAsync(IDomainEvent<IMessages> domainEvent, CancellationToken cancellationToken)
     {
         var events = AddressedIntegrationEventFactory.FromDomain(domainEvent);
         await AppendAsync(events, cancellationToken).ConfigureAwait(false);

@@ -6,15 +6,15 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 
 namespace Messages.Domain.Specifications;
 
-internal sealed class NewMessageValidator : IBusinessOperationValidator<IChat, IChatAnemicModel>
+internal sealed class NewMessageValidator : IBusinessOperationValidator<IMessages, IMessagesAnemicModel>
 {
     public string Name => nameof(NewMessageValidator);
     public string Reason => "message: сообщение уже создано";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
-    public bool IsSatisfiedBy(BusinessOperationData<IChat, IChatAnemicModel> obj)
+    public bool IsSatisfiedBy(BusinessOperationData<IMessages, IMessagesAnemicModel> obj)
         => obj.Aggregate.Text.Value.Length == 0;
 
-    public bool ValidateModel(IAnemicModel<IChat> anemicModel)
-        => anemicModel is IChatAnemicModel chat && chat.Text.Value.Length == 0;
+    public bool ValidateModel(IAnemicModel<IMessages> anemicModel)
+        => anemicModel is IMessagesAnemicModel chat && chat.Text.Value.Length == 0;
 }

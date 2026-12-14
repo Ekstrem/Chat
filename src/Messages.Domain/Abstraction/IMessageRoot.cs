@@ -5,7 +5,7 @@ namespace Messages.Domain.Abstraction;
 /// <summary>
 /// Корень агрегата Message: доменная идентичность (product, role, timestamp).
 /// </summary>
-public interface IMessageRoot : IAggregateRoot<IChat>
+public interface IMessageRoot : IAggregateRoot<IMessages>
 {
     /// <summary>Проект (корень идентичности платформы).</summary>
     string Product { get; }

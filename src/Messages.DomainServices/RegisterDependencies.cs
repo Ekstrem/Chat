@@ -13,12 +13,12 @@ public sealed class RegisterDependencies : Module
     {
         // QG-105 требует в одном модуле и провайдера, и наблюдателя результата агрегата.
         var Provider = typeof(AggregateProvider);
-        var IObserver = typeof(IObserver<AggregateResult<IChat, IChatAnemicModel>>);
+        var IObserver = typeof(IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>);
 
         builder
             .RegisterType(Provider)
-            .As<IAggregateProviderWithCompletion<IChat, IChatAggregate>>()
-            .As<IAggregateProvider<IChat, IChatAggregate>>()
+            .As<IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>>()
+            .As<IAggregateProvider<IMessages, IMessagesAggregate>>()
             .InstancePerLifetimeScope();
 
         builder

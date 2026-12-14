@@ -11,7 +11,7 @@ public sealed class ArchitectureTests
     [Fact]
     public void Domain_When_ReferencedAssembliesChecked_Should_NotReferenceInfrastructure()
     {
-        var domainAssembly = typeof(Messages.Domain.IChat).Assembly;
+        var domainAssembly = typeof(Messages.Domain.IMessages).Assembly;
         var references = domainAssembly.GetReferencedAssemblies()
             .Select(a => a.Name)
             .ToHashSet();
@@ -30,7 +30,7 @@ public sealed class ArchitectureTests
     [Fact]
     public void Domain_When_ReferencedAssembliesChecked_Should_OnlyReferenceSeedWorks()
     {
-        var domainAssembly = typeof(Messages.Domain.IChat).Assembly;
+        var domainAssembly = typeof(Messages.Domain.IMessages).Assembly;
         var dtfRefs = domainAssembly.GetReferencedAssemblies()
             .Where(a => a.Name!.StartsWith("DigiTFactory", StringComparison.Ordinal))
             .Select(a => a.Name)

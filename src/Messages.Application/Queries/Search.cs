@@ -18,9 +18,9 @@ public sealed record SearchQuery(
 /// <summary>Обработчик Search: читает только Read Store (MV messages).</summary>
 public sealed class SearchHandler : IQueryHandler, IRequestHandler<SearchQuery, IReadOnlyList<MessageView>>
 {
-    private readonly IQueryableReadRepository<IChat, MessageReadModel> _messages;
+    private readonly IQueryableReadRepository<IMessages, MessageReadModel> _messages;
 
-    public SearchHandler(IQueryableReadRepository<IChat, MessageReadModel> messages) => _messages = messages;
+    public SearchHandler(IQueryableReadRepository<IMessages, MessageReadModel> messages) => _messages = messages;
 
     public Task<IReadOnlyList<MessageView>> Handle(SearchQuery request, CancellationToken cancellationToken)
     {

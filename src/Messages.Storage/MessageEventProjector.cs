@@ -27,7 +27,7 @@ public sealed class MessageEventProjector : IEventProjector
     {
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
-        var messageReader = provider.GetRequiredService<IReadRepository<IChat, MessageReadModel>>();
+        var messageReader = provider.GetRequiredService<IReadRepository<IMessages, MessageReadModel>>();
         var writer = provider.GetRequiredService<MessageProjectionWriter>();
 
         var existing = await messageReader.GetByIdAsync(entry.Id, cancellationToken).ConfigureAwait(false);

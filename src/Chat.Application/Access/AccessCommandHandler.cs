@@ -9,16 +9,6 @@ using MediatR;
 
 namespace Chat.Application.Access;
 
-/// <summary>Общие метаданные команды Access-Control.</summary>
-public interface IAccessCommand
-{
-    Guid CorrelationToken { get; }
-
-    string SubjectName { get; }
-
-    long Version { get; }
-}
-
 /// <summary>Единый command path: replay → домен → durable completion → результат.</summary>
 public abstract class AccessCommandHandler<TCommand> :
     IRequestHandler<TCommand, AccessOperationResult>

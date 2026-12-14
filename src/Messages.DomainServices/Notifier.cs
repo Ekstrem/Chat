@@ -13,22 +13,22 @@ namespace Messages.DomainServices;
 /// через <see cref="IObservable{T}"/>.
 /// </summary>
 internal sealed class Notifier :
-    DomainEventNotifier<IChat, IChatAggregate>,
-    IChatAggregate,
-    IObservable<AggregateResult<IChat, IChatAnemicModel>>
+    DomainEventNotifier<IMessages, IMessagesAggregate>,
+    IMessagesAggregate,
+    IObservable<AggregateResult<IMessages, IMessagesAnemicModel>>
 {
-    private readonly IChatAggregate _aggregate;
-    private readonly List<IObserver<AggregateResult<IChat, IChatAnemicModel>>> _observers = new();
+    private readonly IMessagesAggregate _aggregate;
+    private readonly List<IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>> _observers = new();
 
-    private Notifier(IChatAggregate aggregate)
+    private Notifier(IMessagesAggregate aggregate)
         : base(aggregate)
         => _aggregate = aggregate;
 
-    public static Notifier Create(IChatAggregate aggregate) => new(aggregate);
+    public static Notifier Create(IMessagesAggregate aggregate) => new(aggregate);
 
-    IDisposable IObservable<AggregateResult<IChat, IChatAnemicModel>>.Subscribe(
-        IObserver<AggregateResult<IChat, IChatAnemicModel>> observer)
-        => Unsubscriber<AggregateResult<IChat, IChatAnemicModel>>.Subscribe(_observers, observer);
+    IDisposable IObservable<AggregateResult<IMessages, IMessagesAnemicModel>>.Subscribe(
+        IObserver<AggregateResult<IMessages, IMessagesAnemicModel>> observer)
+        => Unsubscriber<AggregateResult<IMessages, IMessagesAnemicModel>>.Subscribe(_observers, observer);
 
     public Guid Id => _aggregate.Id;
 
@@ -44,7 +44,7 @@ internal sealed class Notifier :
 
     public IDictionary<string, IValueObject> GetValueObjects() => _aggregate.GetValueObjects();
 
-    public AggregateResult<IChat, IChatAnemicModel> SendMessage(
+    public AggregateResult<IMessages, IMessagesAnemicModel> SendMessage(
         ICommandToAggregate command,
         string product,
         string role,
@@ -55,13 +55,13 @@ internal sealed class Notifier :
         IReadOnlyDictionary<string, string>? extendedFields)
         => Notify(_aggregate.SendMessage(command, product, role, to, text, attachments, replyTo, extendedFields));
 
-    public AggregateResult<IChat, IChatAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
+    public AggregateResult<IMessages, IMessagesAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
         => Notify(_aggregate.AddAttachment(command, attachmentId));
 
-    public AggregateResult<IChat, IChatAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
+    public AggregateResult<IMessages, IMessagesAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
         => Notify(_aggregate.ReadMessage(command, addressee));
 
-    private AggregateResult<IChat, IChatAnemicModel> Notify(AggregateResult<IChat, IChatAnemicModel> result)
+    private AggregateResult<IMessages, IMessagesAnemicModel> Notify(AggregateResult<IMessages, IMessagesAnemicModel> result)
     {
         foreach (var observer in _observers)
         {

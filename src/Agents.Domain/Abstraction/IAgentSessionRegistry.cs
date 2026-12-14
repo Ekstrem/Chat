@@ -7,5 +7,3 @@ public interface IAgentSessionRegistry
     Task RollbackAsync(string product, string role, string sessionId, string? previousSessionId, CancellationToken cancellationToken);
     Task ReleaseAsync(string product, string role, CancellationToken cancellationToken);
 }
-
-public sealed record AgentSessionReservation(bool Reserved, string? PreviousSessionId = null);

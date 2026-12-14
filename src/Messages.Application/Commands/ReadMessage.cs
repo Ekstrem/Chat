@@ -17,12 +17,12 @@ public sealed record ReadMessageCommand(
 /// <summary>Обработчик ReadMessage.</summary>
 public sealed class ReadMessageHandler : ICommandHandler, IRequestHandler<ReadMessageCommand, ChatOperationResult>
 {
-    private readonly IAggregateProvider<IChat, IChatAggregate> _provider;
-    private readonly IAnemicModelRepository<IChat, IChatAnemicModel> _repository;
+    private readonly IAggregateProvider<IMessages, IMessagesAggregate> _provider;
+    private readonly IAnemicModelRepository<IMessages, IMessagesAnemicModel> _repository;
 
     public ReadMessageHandler(
-        IAggregateProvider<IChat, IChatAggregate> provider,
-        IAnemicModelRepository<IChat, IChatAnemicModel> repository)
+        IAggregateProvider<IMessages, IMessagesAggregate> provider,
+        IAnemicModelRepository<IMessages, IMessagesAnemicModel> repository)
     {
         _provider = provider;
         _repository = repository;
@@ -44,7 +44,7 @@ public sealed class ReadMessageHandler : ICommandHandler, IRequestHandler<ReadMe
             return ChatOperationResult.NotFound($"messageId: сообщение {request.MessageId} не найдено");
         }
 
-        var provider = _provider as IAggregateProviderWithCompletion<IChat, IChatAggregate>
+        var provider = _provider as IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
             .GetAggregateWithCompletionAsync(request.MessageId, cancellationToken)

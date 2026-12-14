@@ -10,37 +10,37 @@ namespace Messages.DomainServices;
 /// Провайдер агрегата Message: загружает состояние из Event Store, декорирует агрегат
 /// наблюдателями и возвращает completion, завершающийся после durable-publish.
 /// </summary>
-internal sealed class AggregateProvider : IAggregateProviderWithCompletion<IChat, IChatAggregate>
+internal sealed class AggregateProvider : IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>
 {
-    private readonly IAnemicModelRepository<IChat, IChatAnemicModel> _repository;
-    private readonly IReadOnlyList<IObserver<AggregateResult<IChat, IChatAnemicModel>>> _observers;
+    private readonly IAnemicModelRepository<IMessages, IMessagesAnemicModel> _repository;
+    private readonly IReadOnlyList<IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>> _observers;
 
     public AggregateProvider(
-        IAnemicModelRepository<IChat, IChatAnemicModel> repository,
-        IEnumerable<IObserver<AggregateResult<IChat, IChatAnemicModel>>> observers)
+        IAnemicModelRepository<IMessages, IMessagesAnemicModel> repository,
+        IEnumerable<IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>> observers)
     {
         _repository = repository;
         _observers = observers.ToList();
     }
 
     /// <inheritdoc />
-    public IChatAggregate GetAggregate(Guid id)
+    public IMessagesAggregate GetAggregate(Guid id)
         => throw new NotSupportedException("Используйте GetAggregateWithCompletionAsync: загрузка состояния асинхронная.");
 
     /// <inheritdoc />
-    public IChatAggregate GetAggregate(Guid id, long version)
+    public IMessagesAggregate GetAggregate(Guid id, long version)
         => throw new NotSupportedException("Используйте GetAggregateWithCompletionAsync: загрузка состояния асинхронная.");
 
     /// <inheritdoc />
-    public async Task<IChatAggregate> GetAggregateAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IMessagesAggregate> GetAggregateAsync(Guid id, CancellationToken cancellationToken)
         => (await GetAggregateWithCompletionAsync(id, cancellationToken).ConfigureAwait(false)).Aggregate;
 
     /// <inheritdoc />
-    public async Task<IChatAggregate> GetAggregateAsync(Guid id, long version, CancellationToken cancellationToken)
+    public async Task<IMessagesAggregate> GetAggregateAsync(Guid id, long version, CancellationToken cancellationToken)
         => (await GetAggregateWithCompletionAsync(id, version, cancellationToken).ConfigureAwait(false)).Aggregate;
 
     /// <inheritdoc />
-    public async Task<(IChatAggregate Aggregate, Task Completion)> GetAggregateWithCompletionAsync(
+    public async Task<(IMessagesAggregate Aggregate, Task Completion)> GetAggregateWithCompletionAsync(
         Guid id,
         CancellationToken cancellationToken)
     {
@@ -53,18 +53,18 @@ internal sealed class AggregateProvider : IAggregateProviderWithCompletion<IChat
     }
 
     /// <inheritdoc />
-    public async Task<(IChatAggregate Aggregate, Task Completion)> GetAggregateWithCompletionAsync(
+    public async Task<(IMessagesAggregate Aggregate, Task Completion)> GetAggregateWithCompletionAsync(
         Guid id,
         long version,
         CancellationToken cancellationToken)
     {
         var model = await _repository.GetByIdAndVersion(id, version, cancellationToken).ConfigureAwait(false)
-                    ?? (IChatAnemicModel)DefaultAnemicModel.Create(id);
+                    ?? (IMessagesAnemicModel)DefaultAnemicModel.Create(id);
 
         return Decorate(model);
     }
 
-    private (IChatAggregate Aggregate, Task Completion) Decorate(IChatAnemicModel model)
+    private (IMessagesAggregate Aggregate, Task Completion) Decorate(IMessagesAnemicModel model)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var busAdapter = _observers.OfType<BusAdapter>().FirstOrDefault()

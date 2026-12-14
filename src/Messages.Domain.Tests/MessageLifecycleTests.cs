@@ -16,7 +16,7 @@ public sealed class MessageLifecycleTests
         var result = aggregate.AddAttachment(MessageFixture.Command("AddAttachment", 2), attachmentId);
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
-        var model = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Contains(attachmentId, model.Attachments.Items);
     }
 
@@ -29,7 +29,7 @@ public sealed class MessageLifecycleTests
         aggregate.AddAttachment(MessageFixture.Command("AddAttachment", 2), attachmentId);
         var result = aggregate.AddAttachment(MessageFixture.Command("AddAttachment", 3), attachmentId);
 
-        var model = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Single(model.Attachments.Items);
     }
 
@@ -50,7 +50,7 @@ public sealed class MessageLifecycleTests
             .ReadMessage(MessageFixture.Command("ReadMessage", 5), "@DO");
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
-        var model = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         var receipt = Assert.Single(model.ReadReceipts);
         Assert.Equal("@DO", receipt.Role);
         Assert.Equal(5, receipt.Moment);
@@ -64,7 +64,7 @@ public sealed class MessageLifecycleTests
 
         var result = aggregate.ReadMessage(MessageFixture.Command("ReadMessage", 9), "@DO");
 
-        var model = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Single(model.ReadReceipts);
         Assert.Equal(9, model.ReadReceipts[0].Moment);
     }

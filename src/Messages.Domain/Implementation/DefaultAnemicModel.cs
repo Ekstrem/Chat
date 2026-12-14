@@ -6,7 +6,7 @@ namespace Messages.Domain.Implementation;
 /// <summary>
 /// Пустая модель по умолчанию: используется провайдером агрегата, когда сообщения ещё нет.
 /// </summary>
-internal sealed class DefaultAnemicModel : IChatAnemicModel
+internal sealed class DefaultAnemicModel : IMessagesAnemicModel
 {
     public Guid Id { get; init; }
 

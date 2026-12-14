@@ -8,17 +8,17 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 namespace Messages.Domain.Specifications;
 
 /// <summary>Инвариант 4: высокоуверенные секреты запрещены; keyword-примеры разрешены.</summary>
-internal sealed class SecretFreeSpecification : IBusinessOperationValidator<IChat, IChatAnemicModel>
+internal sealed class SecretFreeSpecification : IBusinessOperationValidator<IMessages, IMessagesAnemicModel>
 {
     public string Name => nameof(SecretFreeSpecification);
     public string Reason => "text: обнаружен секрет — секреты запрещены (ротация обязательна)";
     public DomainOperationResultEnum DomainResult => DomainOperationResultEnum.Exception;
 
-    public bool IsSatisfiedBy(BusinessOperationData<IChat, IChatAnemicModel> obj)
+    public bool IsSatisfiedBy(BusinessOperationData<IMessages, IMessagesAnemicModel> obj)
         => IsSecretFree(obj.Model.Text.Value);
 
-    public bool ValidateModel(IAnemicModel<IChat> anemicModel)
-        => anemicModel is not IChatAnemicModel chat || IsSecretFree(chat.Text.Value);
+    public bool ValidateModel(IAnemicModel<IMessages> anemicModel)
+        => anemicModel is not IMessagesAnemicModel chat || IsSecretFree(chat.Text.Value);
 
     private static bool IsSecretFree(string? text)
     {

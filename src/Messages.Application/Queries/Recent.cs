@@ -12,9 +12,9 @@ public sealed record RecentQuery(long Since, int Limit = 200, string? Product = 
 /// <summary>Обработчик Recent: читает только Read Store (MV messages).</summary>
 public sealed class RecentHandler : IQueryHandler, IRequestHandler<RecentQuery, SummaryView>
 {
-    private readonly IQueryableReadRepository<IChat, MessageReadModel> _messages;
+    private readonly IQueryableReadRepository<IMessages, MessageReadModel> _messages;
 
-    public RecentHandler(IQueryableReadRepository<IChat, MessageReadModel> messages) => _messages = messages;
+    public RecentHandler(IQueryableReadRepository<IMessages, MessageReadModel> messages) => _messages = messages;
 
     public Task<SummaryView> Handle(RecentQuery request, CancellationToken cancellationToken)
     {

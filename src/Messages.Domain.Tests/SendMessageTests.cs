@@ -129,7 +129,7 @@ public sealed class SendMessageTests
             null,
             null);
 
-        var model = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Equal(version, model.Root.Timestamp);
         Assert.Equal(version, model.Version);
     }

@@ -11,9 +11,9 @@ public sealed record ReadCursorQuery(string Role, string Product) : IRequest<Rea
 
 public sealed class ReadCursorHandler : IQueryHandler, IRequestHandler<ReadCursorQuery, ReadCursorView>
 {
-    private readonly IQueryableReadRepository<IChat, LastReadReadModel> _cursors;
+    private readonly IQueryableReadRepository<IMessages, LastReadReadModel> _cursors;
 
-    public ReadCursorHandler(IQueryableReadRepository<IChat, LastReadReadModel> cursors)
+    public ReadCursorHandler(IQueryableReadRepository<IMessages, LastReadReadModel> cursors)
         => _cursors = cursors;
 
     public Task<ReadCursorView> Handle(ReadCursorQuery request, CancellationToken cancellationToken)

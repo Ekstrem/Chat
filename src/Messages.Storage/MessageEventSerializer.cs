@@ -14,7 +14,7 @@ namespace Messages.Storage;
 public static class MessageEventSerializer
 {
     /// <summary>Восстановить анемичную модель по упорядоченным по версии событиям агрегата.</summary>
-    public static IChatAnemicModel Rehydrate(
+    public static IMessagesAnemicModel Rehydrate(
         IReadOnlyList<DomainEventEntry> events,
         IValueObjectSerializer serializer)
     {

@@ -4,7 +4,7 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 namespace Messages.InternalContracts;
 
 /// <summary>Курсор чтения (MV <c>last_read</c>) для независимой пары (product, role).</summary>
-public sealed class LastReadReadModel : IReadModel<IChat>
+public sealed class LastReadReadModel : IReadModel<IMessages>
 {
     /// <summary>Детерминированный ключ; существующие строки сохраняют исходный Id после миграции.</summary>
     public Guid Id { get; set; }

@@ -57,9 +57,9 @@ public sealed class ScanSecretsHandler : IQueryHandler, IRequestHandler<ScanSecr
         @"(postgres|mongodb\+srv)://[^\s]+:[^\s]+@",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    private readonly IQueryableReadRepository<IChat, MessageReadModel> _messages;
+    private readonly IQueryableReadRepository<IMessages, MessageReadModel> _messages;
 
-    public ScanSecretsHandler(IQueryableReadRepository<IChat, MessageReadModel> messages) => _messages = messages;
+    public ScanSecretsHandler(IQueryableReadRepository<IMessages, MessageReadModel> messages) => _messages = messages;
 
     public Task<SecretScanReport> Handle(ScanSecretsQuery request, CancellationToken cancellationToken)
     {

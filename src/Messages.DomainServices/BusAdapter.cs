@@ -11,7 +11,7 @@ namespace Messages.DomainServices;
 /// Адаптер шины: публикует результат агрегата и связывает синхронную бизнес-операцию
 /// с асинхронным durable-publish через completion провайдера. В Event Store не пишет.
 /// </summary>
-internal sealed class BusAdapter : IObserver<AggregateResult<IChat, IChatAnemicModel>>
+internal sealed class BusAdapter : IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>
 {
     private readonly IEventBus _eventBus;
     private readonly ILogger<BusAdapter> _logger;
@@ -31,7 +31,7 @@ internal sealed class BusAdapter : IObserver<AggregateResult<IChat, IChatAnemicM
     public void OnError(Exception error)
         => _logger.LogError(error, "Ошибка в потоке результатов агрегата Message.");
 
-    public void OnNext(AggregateResult<IChat, IChatAnemicModel> value)
+    public void OnNext(AggregateResult<IMessages, IMessagesAnemicModel> value)
     {
         if (value.Result is not (DomainOperationResultEnum.Success or DomainOperationResultEnum.WithWarnings))
         {
@@ -42,7 +42,7 @@ internal sealed class BusAdapter : IObserver<AggregateResult<IChat, IChatAnemicM
         _ = PublishAsync(value.Event, _completion);
     }
 
-    private async Task PublishAsync(IDomainEvent<IChat> domainEvent, TaskCompletionSource? completion)
+    private async Task PublishAsync(IDomainEvent<IMessages> domainEvent, TaskCompletionSource? completion)
     {
         try
         {

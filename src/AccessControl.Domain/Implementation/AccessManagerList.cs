@@ -1,0 +1,7 @@
+using AccessControl.Domain.Abstraction;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
+
+namespace AccessControl.Domain.Implementation;
+
+/// <summary>DTO-обёртка списка управляющих для DTF ChangedValueObjects.</summary>
+internal sealed record AccessManagerList(IReadOnlyList<IAccessManager> Items) : IValueObject;

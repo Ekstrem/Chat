@@ -12,19 +12,19 @@ namespace Messages.Storage;
 public sealed class MessageProjectionWriter
 {
     private readonly ReadDbContext _db;
-    private readonly IReadModelStore<IChat, MessageReadModel> _messages;
-    private readonly IQueryableReadRepository<IChat, InboxRowReadModel> _inboxReader;
-    private readonly IReadModelStore<IChat, InboxRowReadModel> _inbox;
-    private readonly IQueryableReadRepository<IChat, LastReadReadModel> _cursorReader;
-    private readonly IReadModelStore<IChat, LastReadReadModel> _cursors;
+    private readonly IReadModelStore<IMessages, MessageReadModel> _messages;
+    private readonly IQueryableReadRepository<IMessages, InboxRowReadModel> _inboxReader;
+    private readonly IReadModelStore<IMessages, InboxRowReadModel> _inbox;
+    private readonly IQueryableReadRepository<IMessages, LastReadReadModel> _cursorReader;
+    private readonly IReadModelStore<IMessages, LastReadReadModel> _cursors;
 
     public MessageProjectionWriter(
         ReadDbContext db,
-        IReadModelStore<IChat, MessageReadModel> messages,
-        IQueryableReadRepository<IChat, InboxRowReadModel> inboxReader,
-        IReadModelStore<IChat, InboxRowReadModel> inbox,
-        IQueryableReadRepository<IChat, LastReadReadModel> cursorReader,
-        IReadModelStore<IChat, LastReadReadModel> cursors)
+        IReadModelStore<IMessages, MessageReadModel> messages,
+        IQueryableReadRepository<IMessages, InboxRowReadModel> inboxReader,
+        IReadModelStore<IMessages, InboxRowReadModel> inbox,
+        IQueryableReadRepository<IMessages, LastReadReadModel> cursorReader,
+        IReadModelStore<IMessages, LastReadReadModel> cursors)
     {
         _db = db;
         _messages = messages;

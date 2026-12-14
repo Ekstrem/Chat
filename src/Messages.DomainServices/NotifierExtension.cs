@@ -9,13 +9,13 @@ internal static class NotifierExtension
 {
     /// <summary>Обернуть агрегат в <see cref="Notifier"/> и подписать наблюдателей.</summary>
     public static Notifier PipeNotifierToContract(
-        this IChatAggregate aggregate,
-        IEnumerable<IObserver<AggregateResult<IChat, IChatAnemicModel>>> observers)
+        this IMessagesAggregate aggregate,
+        IEnumerable<IObserver<AggregateResult<IMessages, IMessagesAnemicModel>>> observers)
     {
         var notifier = Notifier.Create(aggregate);
         foreach (var observer in observers)
         {
-            ((IObservable<AggregateResult<IChat, IChatAnemicModel>>)notifier).Subscribe(observer);
+            ((IObservable<AggregateResult<IMessages, IMessagesAnemicModel>>)notifier).Subscribe(observer);
         }
 
         return notifier;

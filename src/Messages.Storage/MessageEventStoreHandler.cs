@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Messages.Storage;
 
 /// <summary>Durable-подписчик шины: сохраняет событие в Event Store до запуска проекций.</summary>
-public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
+public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IMessages>
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IValueObjectSerializer _serializer;
@@ -20,11 +20,11 @@ public sealed class MessageEventStoreHandler : IAsyncDomainEventHandler<IChat>
         _serializer = serializer;
     }
 
-    public async Task HandleAsync(IDomainEvent<IChat> domainEvent)
+    public async Task HandleAsync(IDomainEvent<IMessages> domainEvent)
     {
         using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "messages.event-store");
         using var scope = _scopeFactory.CreateScope();
-        var eventStore = scope.ServiceProvider.GetRequiredService<IEventStoreRepository<IChat, IChatAnemicModel>>();
+        var eventStore = scope.ServiceProvider.GetRequiredService<IEventStoreRepository<IMessages, IMessagesAnemicModel>>();
         var entry = DomainEventEntryFactory.Create(domainEvent, _serializer);
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
         // После durable domain commit переводим факт в integration log; crash между ними

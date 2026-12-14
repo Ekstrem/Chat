@@ -7,7 +7,7 @@ namespace Messages.Domain.Implementation;
 /// Анемичная модель сообщения — контейнер состояния агрегата Message.
 /// Неизменяема: любое изменение порождает новую модель.
 /// </summary>
-internal sealed class AnemicModel : IChatAnemicModel
+internal sealed class AnemicModel : IMessagesAnemicModel
 {
     public Guid Id { get; init; } = Guid.NewGuid();
 

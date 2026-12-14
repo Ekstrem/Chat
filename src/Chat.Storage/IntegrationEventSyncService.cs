@@ -23,37 +23,34 @@ public sealed class IntegrationEventSyncService : BackgroundService
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+            do
+            {
+                await SynchronizeAsync(stoppingToken).ConfigureAwait(false);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            return;
+            // Штатное завершение хоста.
         }
+    }
 
-        while (!stoppingToken.IsCancellationRequested)
+    private async Task SynchronizeAsync(CancellationToken cancellationToken)
+    {
+        try
         {
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var log = scope.ServiceProvider.GetRequiredService<IntegrationEventLog>();
-                await log.SynchronizeFromEventStoreAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception, "Integration log: фоновый синк из Event Store не удался.");
-            }
-
-            try
-            {
-                await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+            using var scope = _scopeFactory.CreateScope();
+            var log = scope.ServiceProvider.GetRequiredService<IntegrationEventLog>();
+            await log.SynchronizeFromEventStoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Integration log: фоновый синк из Event Store не удался.");
         }
     }
 }

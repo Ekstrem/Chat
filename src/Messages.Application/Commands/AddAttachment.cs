@@ -18,12 +18,12 @@ public sealed record AddAttachmentCommand(
 /// <summary>Обработчик AddAttachment.</summary>
 public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddAttachmentCommand, ChatOperationResult>
 {
-    private readonly IAggregateProvider<IChat, IChatAggregate> _provider;
-    private readonly IAnemicModelRepository<IChat, IChatAnemicModel> _repository;
+    private readonly IAggregateProvider<IMessages, IMessagesAggregate> _provider;
+    private readonly IAnemicModelRepository<IMessages, IMessagesAnemicModel> _repository;
 
     public AddAttachmentHandler(
-        IAggregateProvider<IChat, IChatAggregate> provider,
-        IAnemicModelRepository<IChat, IChatAnemicModel> repository)
+        IAggregateProvider<IMessages, IMessagesAggregate> provider,
+        IAnemicModelRepository<IMessages, IMessagesAnemicModel> repository)
     {
         _provider = provider;
         _repository = repository;
@@ -45,7 +45,7 @@ public sealed class AddAttachmentHandler : ICommandHandler, IRequestHandler<AddA
             return ChatOperationResult.NotFound($"messageId: сообщение {request.MessageId} не найдено");
         }
 
-        var provider = _provider as IAggregateProviderWithCompletion<IChat, IChatAggregate>
+        var provider = _provider as IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
             .GetAggregateWithCompletionAsync(request.MessageId, cancellationToken)

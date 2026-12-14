@@ -13,13 +13,13 @@ public sealed class MonotonicVersionTests
     {
         var first = MessageFixture.ExistingMessage().AddAttachment(
             MessageFixture.Command("AddAttachment", 2000), Guid.NewGuid());
-        var model = (IChatAnemicModel)first.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)first.BusinessOperationData.Model;
 
         var result = Aggregate.CreateInstance(model).AddAttachment(
             MessageFixture.Command("AddAttachment", 2000), Guid.NewGuid());
 
         Assert.Equal(DomainOperationResultEnum.WithWarnings, result.Result);
-        var adjusted = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var adjusted = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Equal(2001, adjusted.Version);
         Assert.Contains(result.Reason, reason => reason.Contains("previous+1", StringComparison.Ordinal));
     }
@@ -29,13 +29,13 @@ public sealed class MonotonicVersionTests
     {
         var first = MessageFixture.ExistingMessage().AddAttachment(
             MessageFixture.Command("AddAttachment", 2000), Guid.NewGuid());
-        var model = (IChatAnemicModel)first.BusinessOperationData.Model;
+        var model = (IMessagesAnemicModel)first.BusinessOperationData.Model;
 
         var result = Aggregate.CreateInstance(model).ReadMessage(
             MessageFixture.Command("ReadMessage", 1999), "@DO");
 
         Assert.Equal(DomainOperationResultEnum.WithWarnings, result.Result);
-        var adjusted = (IChatAnemicModel)result.BusinessOperationData.Model;
+        var adjusted = (IMessagesAnemicModel)result.BusinessOperationData.Model;
         Assert.Equal(2001, adjusted.Version);
         Assert.Equal(2001, Assert.Single(adjusted.ReadReceipts).Moment);
     }

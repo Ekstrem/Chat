@@ -1,0 +1,22 @@
+using AccessControl.Domain;
+using AccessControl.InternalContracts;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
+using DigiTFactory.Libraries.SeedWorks.TacticalPatterns.Repository;
+using MediatR;
+
+namespace AccessControl.Application;
+
+public sealed class MyRightsHandler : IQueryHandler, IRequestHandler<MyRightsQuery, RightsView?>
+{
+    private readonly IQueryableReadRepository<IAccessControl, AgentAccessReadModel> _access;
+
+    public MyRightsHandler(IQueryableReadRepository<IAccessControl, AgentAccessReadModel> access)
+        => _access = access;
+
+    public Task<RightsView?> Handle(MyRightsQuery request, CancellationToken cancellationToken)
+    {
+        var row = _access.GetQueryable().FirstOrDefault(agent =>
+            agent.Product == request.Product && agent.Role == request.Role);
+        return Task.FromResult(row is null ? null : AccessViewMapper.ToRightsView(row));
+    }
+}

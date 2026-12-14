@@ -22,12 +22,12 @@ public sealed record SendMessageCommand(
 /// <summary>РћР±СЂР°Р±РѕС‚С‡РёРє SendMessage: Р°РіСЂРµРіР°С‚ в†’ РёРЅРІР°СЂРёР°РЅС‚С‹ в†’ СЃРѕР±С‹С‚РёРµ С‡РµСЂРµР· С€РёРЅСѓ.</summary>
 public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMessageCommand, ChatOperationResult>
 {
-    private readonly IAggregateProvider<IChat, IChatAggregate> _provider;
-    private readonly IAnemicModelRepository<IChat, IChatAnemicModel> _repository;
+    private readonly IAggregateProvider<IMessages, IMessagesAggregate> _provider;
+    private readonly IAnemicModelRepository<IMessages, IMessagesAnemicModel> _repository;
 
     public SendMessageHandler(
-        IAggregateProvider<IChat, IChatAggregate> provider,
-        IAnemicModelRepository<IChat, IChatAnemicModel> repository)
+        IAggregateProvider<IMessages, IMessagesAggregate> provider,
+        IAnemicModelRepository<IMessages, IMessagesAnemicModel> repository)
     {
         _provider = provider;
         _repository = repository;
@@ -43,7 +43,7 @@ public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMe
             return ChatOperationResult.Ok(existing.Id);
         }
 
-        var provider = _provider as IAggregateProviderWithCompletion<IChat, IChatAggregate>
+        var provider = _provider as IAggregateProviderWithCompletion<IMessages, IMessagesAggregate>
                        ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion.");
         var (aggregate, completion) = await provider
             .GetAggregateWithCompletionAsync(Guid.NewGuid(), cancellationToken)

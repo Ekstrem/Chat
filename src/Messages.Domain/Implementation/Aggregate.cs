@@ -8,13 +8,13 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 namespace Messages.Domain.Implementation;
 
 /// <summary>Агрегат Message: SendMessage / AddAttachment / ReadMessage.</summary>
-internal sealed class Aggregate : IChatAggregate
+internal sealed class Aggregate : IMessagesAggregate
 {
-    private readonly IChatAnemicModel _model;
+    private readonly IMessagesAnemicModel _model;
 
-    private Aggregate(IChatAnemicModel model) => _model = model;
+    private Aggregate(IMessagesAnemicModel model) => _model = model;
 
-    public static Aggregate CreateInstance(IChatAnemicModel model) => new(model);
+    public static Aggregate CreateInstance(IMessagesAnemicModel model) => new(model);
 
     public Guid Id => _model.Id;
     public long Version => _model.Version;
@@ -24,7 +24,7 @@ internal sealed class Aggregate : IChatAggregate
     public IDictionary<string, IValueObject> Invariants => _model.Invariants;
     public IDictionary<string, IValueObject> GetValueObjects() => _model.GetValueObjects();
 
-    public AggregateResult<IChat, IChatAnemicModel> SendMessage(
+    public AggregateResult<IMessages, IMessagesAnemicModel> SendMessage(
         ICommandToAggregate command,
         string product,
         string role,
@@ -61,7 +61,7 @@ internal sealed class Aggregate : IChatAggregate
             ReadReceipts = Array.Empty<IReadReceipt>()
         };
 
-        var data = BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, candidate);
+        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate);
         var rootValidator = new MessageRootValidator();
         var textValidator = new MessageTextValidator();
         var addresseeValidator = new AddresseeValidator();
@@ -74,13 +74,13 @@ internal sealed class Aggregate : IChatAggregate
                && newMessageValidator.IsSatisfiedBy(data)
                && secretValidator.IsSatisfiedBy(data)
             ? Success(data, versionWarning)
-            : new AggregateResultException<IChat, IChatAnemicModel>(
+            : new AggregateResultException<IMessages, IMessagesAnemicModel>(
                 data, rootValidator, newMessageValidator, textValidator, addresseeValidator, secretValidator);
     }
 
-    public AggregateResult<IChat, IChatAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
+    public AggregateResult<IMessages, IMessagesAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
     {
-        var data = BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, _model);
+        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model);
         var existing = new ExistingMessageValidator();
         if (!existing.IsSatisfiedBy(data))
         {
@@ -113,13 +113,13 @@ internal sealed class Aggregate : IChatAggregate
         };
 
         return Success(
-            BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, candidate),
+            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate),
             versionWarning);
     }
 
-    public AggregateResult<IChat, IChatAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
+    public AggregateResult<IMessages, IMessagesAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
     {
-        var data = BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, _model);
+        var data = BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model);
         var existing = new ExistingMessageValidator();
         if (!existing.IsSatisfiedBy(data))
         {
@@ -159,7 +159,7 @@ internal sealed class Aggregate : IChatAggregate
         };
 
         return Success(
-            BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, candidate),
+            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, candidate),
             versionWarning);
     }
 
@@ -182,15 +182,15 @@ internal sealed class Aggregate : IChatAggregate
         return (adjusted, $"version: входная метка {requested} не монотонна; использована {adjusted} (previous+1)");
     }
 
-    private static AggregateResult<IChat, IChatAnemicModel> Success(
-        BusinessOperationData<IChat, IChatAnemicModel> data,
+    private static AggregateResult<IMessages, IMessagesAnemicModel> Success(
+        BusinessOperationData<IMessages, IMessagesAnemicModel> data,
         string? warning)
         => warning is null
-            ? new AggregateResultSuccess<IChat, IChatAnemicModel>(data)
+            ? new AggregateResultSuccess<IMessages, IMessagesAnemicModel>(data)
             : new OperationWarningResult(data, warning);
 
-    private AggregateResult<IChat, IChatAnemicModel> Fail(string reason)
+    private AggregateResult<IMessages, IMessagesAnemicModel> Fail(string reason)
         => new FailedOperationResult(
-            BusinessOperationData<IChat, IChatAnemicModel>.Commit<IChat, IChatAnemicModel>(_model, _model),
+            BusinessOperationData<IMessages, IMessagesAnemicModel>.Commit<IMessages, IMessagesAnemicModel>(_model, _model),
             reason);
 }

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Messages.Storage;
 
 /// <summary>Incremental-проектор доменных событий в MV messages/inbox/last_read.</summary>
-public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<IDomainEvent<IChat>>
+public sealed class MessageEventHandler : IDomainEventHandler<IMessages>, IObserver<IDomainEvent<IMessages>>
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<MessageEventHandler> _logger;
@@ -30,7 +30,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
     public void OnError(Exception error)
         => _logger.LogError(error, "Ошибка в потоке доменных событий Chat.");
 
-    public void OnNext(IDomainEvent<IChat> domainEvent)
+    public void OnNext(IDomainEvent<IMessages> domainEvent)
     {
         var id = Guid.NewGuid();
         var projection = ProjectSafelyAsync(domainEvent);
@@ -46,7 +46,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
     public Task WaitForIdleAsync() => Task.WhenAll(_pending.Values);
 
     /// <summary>Спроецировать событие; ошибка пробрасывается для retry/Rebuild.</summary>
-    public async Task ProjectAsync(IDomainEvent<IChat> domainEvent)
+    public async Task ProjectAsync(IDomainEvent<IMessages> domainEvent)
     {
         var stage = "start";
         using var measurement = DependencyMetrics.StartConsumer(domainEvent.Command.CommandName, "messages.projection");
@@ -54,7 +54,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         {
             using var scope = _scopeFactory.CreateScope();
             var provider = scope.ServiceProvider;
-            var messageReader = provider.GetRequiredService<IReadRepository<IChat, MessageReadModel>>();
+            var messageReader = provider.GetRequiredService<IReadRepository<IMessages, MessageReadModel>>();
             var writer = provider.GetRequiredService<MessageProjectionWriter>();
 
             stage = "load";
@@ -85,7 +85,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         }
     }
 
-    private async Task ProjectSafelyAsync(IDomainEvent<IChat> domainEvent)
+    private async Task ProjectSafelyAsync(IDomainEvent<IMessages> domainEvent)
     {
         try
         {
@@ -98,7 +98,7 @@ public sealed class MessageEventHandler : IDomainEventHandler<IChat>, IObserver<
         }
     }
 
-    private static MessageReadModel BuildMessage(IDomainEvent<IChat> domainEvent, MessageReadModel? existing)
+    private static MessageReadModel BuildMessage(IDomainEvent<IMessages> domainEvent, MessageReadModel? existing)
     {
         var values = domainEvent.ChangedValueObjects;
         var root = values.TryGetValue("Root", out var rootValue) ? rootValue as IMessageRoot : null;

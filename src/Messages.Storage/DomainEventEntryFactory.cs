@@ -12,12 +12,12 @@ namespace Messages.Storage;
 public static class DomainEventEntryFactory
 {
     public static DomainEventEntry Create(
-        AggregateResult<IChat, IChatAnemicModel> value,
+        AggregateResult<IMessages, IMessagesAnemicModel> value,
         IValueObjectSerializer serializer)
         => Create(value.Event, serializer);
 
     public static DomainEventEntry Create(
-        IDomainEvent<IChat> domainEvent,
+        IDomainEvent<IMessages> domainEvent,
         IValueObjectSerializer serializer)
         => new()
         {

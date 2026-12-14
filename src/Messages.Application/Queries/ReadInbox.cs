@@ -12,14 +12,14 @@ public sealed record ReadInboxQuery(string Role, string? Product = null) : IRequ
 /// <summary>Читает Read Store и продвигает только курсор своего продукта.</summary>
 public sealed class ReadInboxHandler : IQueryHandler, IRequestHandler<ReadInboxQuery, InboxView>
 {
-    private readonly IQueryableReadRepository<IChat, InboxRowReadModel> _inbox;
-    private readonly IQueryableReadRepository<IChat, LastReadReadModel> _cursors;
-    private readonly IReadModelStore<IChat, LastReadReadModel> _cursorStore;
+    private readonly IQueryableReadRepository<IMessages, InboxRowReadModel> _inbox;
+    private readonly IQueryableReadRepository<IMessages, LastReadReadModel> _cursors;
+    private readonly IReadModelStore<IMessages, LastReadReadModel> _cursorStore;
 
     public ReadInboxHandler(
-        IQueryableReadRepository<IChat, InboxRowReadModel> inbox,
-        IQueryableReadRepository<IChat, LastReadReadModel> cursors,
-        IReadModelStore<IChat, LastReadReadModel> cursorStore)
+        IQueryableReadRepository<IMessages, InboxRowReadModel> inbox,
+        IQueryableReadRepository<IMessages, LastReadReadModel> cursors,
+        IReadModelStore<IMessages, LastReadReadModel> cursorStore)
     {
         _inbox = inbox;
         _cursors = cursors;

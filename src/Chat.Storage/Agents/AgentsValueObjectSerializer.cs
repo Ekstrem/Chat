@@ -7,21 +7,6 @@ using DigiTFactory.Libraries.SeedWorks.TacticalPatterns;
 
 namespace Chat.Storage.Agents;
 
-/// <summary>Стабильные дискриминаторы Value Object-ов BC Agents.</summary>
-public static class AgentsValueObjectRegistry
-{
-    public static IValueObjectTypeRegistry Build()
-    {
-        var registry = new ValueObjectTypeRegistry();
-        registry.Register<AgentRoot>("AgentRoot");
-        registry.Register<SessionBinding>("SessionBinding");
-        registry.Register<AgentState>("AgentState");
-        return registry;
-    }
-
-    public static IValueObjectSerializer CreateSerializer() => new AgentsValueObjectSerializer();
-}
-
 /// <summary>
 /// Изолированный JsonEnvelope serializer BC Agents. Регистрируется как конкретный тип,
 /// чтобы не подменять общий IValueObjectSerializer контекста Messages.

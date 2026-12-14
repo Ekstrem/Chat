@@ -44,16 +44,16 @@ builder.Services.AddSingleton(ChatValueObjectRegistry.CreateSerializer());
 var commandDataSource = new Npgsql.NpgsqlDataSourceBuilder(commandDb).EnableDynamicJson().Build();
 var readDataSource = new Npgsql.NpgsqlDataSourceBuilder(readDb).EnableDynamicJson().Build();
 
-builder.Services.AddScoped<IEventStreamRehydrator<IChat, IChatAnemicModel>, MessageEventStreamRehydrator>();
-builder.Services.AddEventStorePostgres<IChat, IChatAnemicModel>(commandDb, options =>
+builder.Services.AddScoped<IEventStreamRehydrator<IMessages, IMessagesAnemicModel>, MessageEventStreamRehydrator>();
+builder.Services.AddEventStorePostgres<IMessages, IMessagesAnemicModel>(commandDb, options =>
 {
     options.Strategy = EventStoreStrategy.FullEventSourcing;
     options.SchemaName = eventStoreSchema;
 });
 builder.Services.AddEventBusInMemory();
-builder.Services.AddReadStorePostgres<IChat, MessageReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
-builder.Services.AddReadStorePostgres<IChat, InboxRowReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
-builder.Services.AddReadStorePostgres<IChat, LastReadReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+builder.Services.AddReadStorePostgres<IMessages, MessageReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+builder.Services.AddReadStorePostgres<IMessages, InboxRowReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
+builder.Services.AddReadStorePostgres<IMessages, LastReadReadModel, ReadDbContext>(readDb, options => options.SchemaName = readStoreSchema);
 
 builder.Services.RemoveAll<EventStoreDbContext>();
 builder.Services.RemoveAll<DbContextOptions<EventStoreDbContext>>();
@@ -76,7 +76,7 @@ builder.Services.AddSingleton<IntegrationEventHub>();
 builder.Services.AddScoped<IntegrationEventLog>();
 builder.Services.AddHostedService<IntegrationEventSyncService>();
 builder.Services.AddScoped<IEventProjector, MessageEventProjector>();
-builder.Services.AddEventStoreRebuild<IChat>();
+builder.Services.AddEventStoreRebuild<IMessages>();
 
 var accessBaseUrl = builder.Configuration["Services:AccessControl"] ?? "http://127.0.0.1:8092/";
 builder.Services.AddHttpClient<IAccessVerdictClient, HttpAccessVerdictClient>(http =>
@@ -108,8 +108,8 @@ app.UseAuthentication();
 app.UseMiddleware<ChatAuthenticationMiddleware>();
 
 var eventBus = app.Services.GetRequiredService<IEventBus>();
-eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventStoreHandler>());
-eventBus.Subscribe<IChat>(app.Services.GetRequiredService<MessageEventHandler>());
+eventBus.Subscribe<IMessages>(app.Services.GetRequiredService<MessageEventStoreHandler>());
+eventBus.Subscribe<IMessages>(app.Services.GetRequiredService<MessageEventHandler>());
 
 app.MapControllers();
 app.MapNotificationStream();
