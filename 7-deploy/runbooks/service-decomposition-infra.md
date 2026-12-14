@@ -288,8 +288,13 @@ Targets: `chat-k3s-metrics` (3 шт., env=k3s) и `chat-prod-metrics` (4 шт., 
 - «Служебные запросы»: `http_route=~"hc|metrics|notifications/stream"` (слэш срезан relabel'ом);
 - память: `chat_process_memory_working_set_bytes or process_memory_usage_bytes or
   process_runtime_dotnet_gc_committed_memory_size_bytes`; CPU: `process_cpu_time_seconds_total or
-  chat_process_cpu_time_seconds_total or vector(0)` — **у новых сервисов процессных метрик пока нет**
-  (BE-007 не включает `AddProcessInstrumentation`), поэтому CPU новых = 0/пусто до отдельной задачи @BE;
+  chat_process_cpu_time_seconds_total or vector(0)` — процессные метрики добавлены в BE-008 (`ddc4fd9`,
+  `AddProcessInstrumentation`): `process_cpu_time_seconds_total{state=user|system}`,
+  `process_memory_usage_bytes`; прод и стенд k3s обновлены на `ddc4fd9`;
+- **ГРАБЛИ СБОРКИ:** после сборки arm64-образов для k3s в локальном хранилище podman остаётся
+  arm64-вариант `mcr.microsoft.com/dotnet/aspnet:8.0`, и обычный `podman build` на проде (x86) берёт
+  его как базу → контейнер падает `Exec format error`. ВСЕГДА указывать `podman build --arch amd64`
+  для прод-образов (и `--arch arm64` для стенда k3s); проверять `podman image inspect <tag> --format '{{.Architecture}}'`;
 - pod-панели: `namespace=~"xdiary-pilot|chat-k3s"`.
 
 
