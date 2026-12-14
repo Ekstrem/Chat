@@ -17,4 +17,5 @@ public sealed record CanWriteQuery(
     string? TopicProduct = null,
     int CurrentHourCount = 0,
     int CurrentWindowCount = 0,
-    long Now = 0) : IRequest<VerdictView>;
+    long Now = 0,
+    bool RequireExactDevGrant = false) : IRequest<VerdictView>;

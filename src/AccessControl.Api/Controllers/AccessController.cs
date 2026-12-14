@@ -1,4 +1,5 @@
 using AccessControl.Domain.Abstraction;
+using AccessControl.Api.Security;
 using Chat.Shared.Security;
 using AccessControl.Application;
 using AccessControl.InternalContracts;
@@ -84,7 +85,8 @@ public sealed class AccessController : ControllerBase
     public async Task<ActionResult<VerdictView>> CanWrite([FromQuery] VerdictRequest request, CancellationToken ct)
     {
         if (!await CanView(request.Product, request.Role)) return StatusCode(403);
-        return Ok(await _mediator.Send(request.ToWriteQuery(), ct));
+        var requireExactGrant = HttpContext.Items.ContainsKey(BoardDevServiceScopeMiddleware.ExactGrantRequiredItem);
+        return Ok(await _mediator.Send(request.ToWriteQuery() with { RequireExactDevGrant = requireExactGrant }, ct));
     }
 
     [HttpGet("can-read")]

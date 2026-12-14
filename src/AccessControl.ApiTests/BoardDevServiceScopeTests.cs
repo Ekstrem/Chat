@@ -30,6 +30,11 @@ public sealed class BoardDevServiceScopeTests
             "service", "access-can-write-only", duplicateProduct: true);
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
         Assert.False(forwarded);
+        Assert.False(context.Items.ContainsKey(BoardDevServiceScopeMiddleware.ExactGrantRequiredItem));
+        var (extra, extraForwarded) = await Invoke("/access/can-write", "Chat", "@AR", "@DO@Chat",
+            "service", "access-can-write-only", extraQuery: true);
+        Assert.Equal(StatusCodes.Status403Forbidden, extra.Response.StatusCode);
+        Assert.False(extraForwarded);
     }
 
     [Fact]
@@ -39,6 +44,7 @@ public sealed class BoardDevServiceScopeTests
             "service", "access-can-write-only");
         Assert.True(forwarded);
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.True(context.Items.ContainsKey(BoardDevServiceScopeMiddleware.ExactGrantRequiredItem));
     }
 
     [Fact]
@@ -50,12 +56,15 @@ public sealed class BoardDevServiceScopeTests
     }
 
     private static async Task<(DefaultHttpContext Context, bool Forwarded)> Invoke(string path,
-        string product, string role, string target, string kind, string? scope, bool duplicateProduct = false)
+        string product, string role, string target, string kind, string? scope,
+        bool duplicateProduct = false, bool extraQuery = false)
     {
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
         context.Request.Path = path;
-        context.Request.QueryString = duplicateProduct
+        context.Request.QueryString = extraQuery
+            ? new QueryString("?product=Chat&role=%40AR&target=%40DO%40Chat&now=1")
+            : duplicateProduct
             ? new QueryString("?product=Chat&product=XDiary&role=%40AR&target=%40DO%40Chat")
             : QueryString.Create(new Dictionary<string, string?>
             {

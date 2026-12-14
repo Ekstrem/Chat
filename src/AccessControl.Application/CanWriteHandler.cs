@@ -18,7 +18,9 @@ public sealed class CanWriteHandler : IQueryHandler, IRequestHandler<CanWriteQue
     {
         var row = _access.GetQueryable().FirstOrDefault(agent =>
             agent.Product == request.Product && agent.Role == request.Role);
-        var now = request.Now > 0 ? request.Now : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var now = request.RequireExactDevGrant
+            ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            : request.Now > 0 ? request.Now : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return Task.FromResult(AccessVerdictEvaluator.Evaluate(
             write: true,
             row,
@@ -30,6 +32,7 @@ public sealed class CanWriteHandler : IQueryHandler, IRequestHandler<CanWriteQue
             request.TopicProduct,
             request.CurrentHourCount,
             request.CurrentWindowCount,
-            now));
+            now,
+            request.RequireExactDevGrant));
     }
 }

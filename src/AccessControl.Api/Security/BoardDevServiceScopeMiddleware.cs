@@ -7,6 +7,7 @@ namespace AccessControl.Api.Security;
 /// <summary>Constrains the isolated Board-dev Messages→AccessControl service credential to one verdict query.</summary>
 public sealed class BoardDevServiceScopeMiddleware
 {
+    public const string ExactGrantRequiredItem = "BoardDevAcl:RequireExactGrant";
     private readonly RequestDelegate _next;
 
     public BoardDevServiceScopeMiddleware(RequestDelegate next) => _next = next;
@@ -25,6 +26,7 @@ public sealed class BoardDevServiceScopeMiddleware
         if (scope.Length != 1 || scope[0].Value != "access-can-write-only"
             || !HttpMethods.IsGet(context.Request.Method)
             || !context.Request.Path.Equals("/access/can-write", StringComparison.Ordinal)
+            || query.Count != 3
             || query["product"].Count != 1 || query["product"] != "Chat"
             || query["role"].Count != 1 || query["role"] != "@AR"
             || query["target"].Count != 1 || query["target"] != "@DO@Chat")
@@ -33,6 +35,8 @@ public sealed class BoardDevServiceScopeMiddleware
             return;
         }
 
+        // Trusted server-side marker; the query string cannot request or disable the pilot grant gate.
+        context.Items[ExactGrantRequiredItem] = true;
         await _next(context);
     }
 }

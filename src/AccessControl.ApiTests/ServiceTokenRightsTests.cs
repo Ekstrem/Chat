@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessControl.Api.Controllers;
+using AccessControl.Api.Security;
 using AccessControl.Application;
 using AccessControl.InternalContracts;
 using Chat.Shared.Security;
@@ -43,5 +44,33 @@ public sealed class ServiceTokenRightsTests
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal("Chat", Assert.IsType<RightsView>(ok.Value).Product);
+    }
+
+    [Fact]
+    public async Task CanWrite_UsesOnlyTrustedMiddlewareMarkerForExactDevGrant()
+    {
+        var mediator = new Mock<IMediator>();
+        mediator.Setup(instance => instance.Send(It.IsAny<CanWriteQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VerdictView { Allowed = false });
+        var controller = new AccessController(mediator.Object);
+        var services = new ServiceCollection();
+        services.AddSingleton(new ChatAuthenticationState(false, false));
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services.BuildServiceProvider(),
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim("product", "Chat"), new Claim("role", "@service"), new Claim("kind", "service")
+            }, "test"))
+        };
+        controller.ControllerContext = new ControllerContext { HttpContext = context };
+        var request = new VerdictRequest { Product = "Chat", Role = "@AR", Target = "@DO@Chat", Now = 1 };
+        await controller.CanWrite(request, CancellationToken.None);
+        mediator.Verify(instance => instance.Send(It.Is<CanWriteQuery>(query =>
+            !query.RequireExactDevGrant), It.IsAny<CancellationToken>()), Times.Once);
+        context.Items[BoardDevServiceScopeMiddleware.ExactGrantRequiredItem] = true;
+        await controller.CanWrite(request, CancellationToken.None);
+        mediator.Verify(instance => instance.Send(It.Is<CanWriteQuery>(query =>
+            query.RequireExactDevGrant), It.IsAny<CancellationToken>()), Times.Once);
     }
 }
