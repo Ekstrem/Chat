@@ -110,6 +110,44 @@ public sealed class GrpcCurrentSessionTests
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(response.Headers.Contains("grpc-status"));
+        await AssertNoGrpcEndpointAsync(client);
+    }
+
+    [Fact]
+    public async Task CurrentSession_When_DevBypassFlagEnabled_ShouldFailClosed()
+    {
+        await using var factory = await AgentsApiFactory.CreateAsync(grpcPilot: true);
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("AuthMode=required", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CurrentSession_When_ProductionFlagEnabled_ShouldNotExposeEndpoint()
+    {
+        await using var factory = await AgentsApiFactory.CreateAsync(
+            requiredAuth: true, grpcPilot: true, production: true);
+        using var client = factory.CreateClient();
+        await AssertNoGrpcEndpointAsync(client);
+    }
+
+    private static async Task AssertNoGrpcEndpointAsync(HttpClient client)
+    {
+        var payload = new CurrentSessionRequest { Product = "Chat", Role = "@missing" }.ToByteArray();
+        var frame = new byte[payload.Length + 5];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1, 4), payload.Length);
+        payload.CopyTo(frame.AsSpan(5));
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            "/chat.agents.v1.AgentsQueryService/CurrentSession")
+        {
+            Version = HttpVersion.Version20,
+            Content = new ByteArrayContent(frame)
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/grpc");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token("service", "@service"));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.False(response.Headers.Contains("grpc-status"));
+        Assert.False(response.TrailingHeaders.Contains("grpc-status"));
     }
 
     private static async Task AssertWireStatusAsync(HttpClient client, string role, string? token, string status)

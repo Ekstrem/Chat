@@ -1,5 +1,6 @@
 using Agents.Domain;
 using Agents.Domain.Abstraction;
+using Agents.InternalContracts;
 using Agents.InternalContracts.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.SeedWorks.Events;
@@ -41,17 +42,33 @@ public sealed class AgentEventStoreHandler : IAsyncDomainEventHandler<IAgents>
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
 
         var registry = scope.ServiceProvider.GetRequiredService<RegistryEventLog>();
-        var registryEvent = RegistryEventFactory.FromDomain(domainEvent);
-        if (registryEvent is null
-            && string.Equals(domainEvent.Command.CommandName, "DeregisterSession", StringComparison.Ordinal))
+        AgentRegistryEvent? registryEvent;
+        if (string.Equals(domainEvent.Command.CommandName, "RegisterSession", StringComparison.Ordinal)
+            && domainEvent.ChangedValueObjects.ContainsKey("SessionBinding"))
         {
-            var product = await registry.FindProductByRoleAsync(domainEvent.Command.SubjectName, CancellationToken.None)
-                .ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(product))
+            // DTF diff существующего агрегата не включает Root. Резервирование
+            // записано до команды и доступно даже пока MV ещё не спроецирована.
+            string? product = null;
+            if (!domainEvent.ChangedValueObjects.ContainsKey("Root")
+                && domainEvent.ChangedValueObjects["SessionBinding"] is ISessionBinding binding)
             {
-                registryEvent = RegistryEventFactory.FromDeregister(domainEvent, product);
+                product = await registry.FindProductByReservedSessionAsync(
+                    domainEvent.Command.SubjectName, binding.SessionId, CancellationToken.None)
+                    .ConfigureAwait(false);
+                product ??= await registry.FindProductByAgentIdAsync(domainEvent.Id, CancellationToken.None)
+                    .ConfigureAwait(false);
             }
+            registryEvent = RegistryEventFactory.FromDomain(domainEvent, product);
         }
+        else if (string.Equals(domainEvent.Command.CommandName, "DeregisterSession", StringComparison.Ordinal))
+        {
+            var product = await registry.FindProductByAgentIdAsync(domainEvent.Id, CancellationToken.None)
+                .ConfigureAwait(false);
+            registryEvent = string.IsNullOrWhiteSpace(product)
+                ? null
+                : RegistryEventFactory.FromDeregister(domainEvent, product);
+        }
+        else registryEvent = null;
         if (registryEvent is null)
         {
             _logger.LogWarning(

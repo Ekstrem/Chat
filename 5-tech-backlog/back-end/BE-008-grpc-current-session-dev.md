@@ -52,7 +52,9 @@ HTTP/2 на обоих хопах, корреляцию в access-логах Cad
 - .NET SDK 8.0.419, Grpc.AspNetCore/Grpc.Net.Client/Grpc.Tools 2.85.0.
 - PostgreSQL интеграция TestServer (AuthMode=required): REST и gRPC совпали по
   product/role/sessionId/registeredAt; 0/5/7/16, raw gRPC `grpc-status` и
-  `Content-Type` проверены; пилот выключен — endpoint недоступен. 8/8 тестов Agents.
+  `Content-Type` проверены; пилот выключен или Production — service JWT + валидный gRPC frame
+  получает HTTP 404 без grpc-status; Development+Enabled при bypass отвергается при старте.
+  12/12 тестов Agents (включая registry/batch regressions).
 - Реальный dev Kestrel loopback `http://127.0.0.1:18091`, AuthMode=required:
   свежая роль `@GP206611ee`, REST `Chat/@GP206611ee/grpc-738b81e3/1797248831917`,
   gRPC service JWT даёт те же 4 поля, `status=0`, HTTP 200 `application/grpc`,

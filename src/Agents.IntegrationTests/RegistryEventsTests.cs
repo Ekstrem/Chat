@@ -50,6 +50,52 @@ public sealed class RegistryEventsTests
         }
 
         _ = await WaitForAsync(factory, AgentRegistryEvent.DeregisteredType, role);
+
+        // Дефект 70824a84: Root отсутствует в diff существующего агрегата;
+        // повторная привязка и смена сессии обязаны дать ровно одно registered событие.
+        using (var rebound = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId
+        })) rebound.EnsureSuccessStatusCode();
+        var second = await WaitForCountAsync(factory, AgentRegistryEvent.RegisteredType, role, 2);
+        Assert.Equal(sessionId, second.Payload.SessionId);
+        Assert.Equal("Chat", second.Payload.Product);
+        Assert.NotEqual(registered.Id, second.Id);
+
+        var newSession = $"session-{Guid.NewGuid():N}";
+        using (var changed = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId = newSession
+        })) changed.EnsureSuccessStatusCode();
+        var third = await WaitForCountAsync(factory, AgentRegistryEvent.RegisteredType, role, 3);
+        Assert.Equal(newSession, third.Payload.SessionId);
+        Assert.Equal("Chat", third.Payload.Product);
+        Assert.NotEqual(second.Id, third.Id);
+
+        using (var unchanged = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId = newSession
+        })) unchanged.EnsureSuccessStatusCode();
+        await TestPolling.DelayAsync(300);
+        Assert.Equal(3, await CountAsync(factory, AgentRegistryEvent.RegisteredType, role));
+    }
+
+    private static async Task<RegistryEventEntry> WaitForCountAsync(
+        AgentsApiFactory factory, string eventType, string role, int count)
+    {
+        for (var attempt = 0; attempt < 100; attempt += 1)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AgentsDbContext>();
+            var rows = await db.RegistryEvents.AsNoTracking()
+                .Where(item => item.Payload.EventType == eventType && item.Payload.Role == role)
+                .OrderBy(item => item.Sequence)
+                .ToListAsync();
+            if (rows.Count == count) return rows[^1];
+            if (rows.Count > count) throw new InvalidOperationException($"Ожидалось {count} {eventType}, получено {rows.Count}");
+            await TestPolling.DelayAsync(100);
+        }
+        throw new TimeoutException($"{eventType} для {role} не достиг {count} событий");
     }
 
     private static async Task<int> CountAsync(

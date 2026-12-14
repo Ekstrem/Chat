@@ -9,7 +9,7 @@ namespace Agents.Storage;
 /// <summary>Register/Deregister → registry-событие ADR-005.</summary>
 public static class RegistryEventFactory
 {
-    public static AgentRegistryEvent? FromDomain(IDomainEvent<IAgents> domainEvent)
+    public static AgentRegistryEvent? FromDomain(IDomainEvent<IAgents> domainEvent, string? existingProduct = null)
     {
         if (!string.Equals(domainEvent.Command.CommandName, "RegisterSession", StringComparison.Ordinal))
         {
@@ -18,8 +18,13 @@ public static class RegistryEventFactory
 
         var values = domainEvent.ChangedValueObjects;
         var root = values.TryGetValue("Root", out var rootValue) ? rootValue as IAgentRoot : null;
-        if (root is null) return null;
-        values.TryGetValue("SessionBinding", out var bindingValue);
+        // Повторная привязка изменяет только SessionBinding/State: Root не входит в DTF diff.
+        var binding = values.TryGetValue("SessionBinding", out var bindingValue)
+            ? bindingValue as ISessionBinding
+            : null;
+        var product = root?.Product ?? existingProduct;
+        if (binding is null || string.IsNullOrWhiteSpace(binding.SessionId)
+            || string.IsNullOrWhiteSpace(product)) return null;
 
         return new AgentRegistryEvent
         {
@@ -30,10 +35,10 @@ public static class RegistryEventFactory
             EventType = AgentRegistryEvent.RegisteredType,
             OccurredAt = domainEvent.Command.Version,
             Version = domainEvent.Command.Version,
-            Product = root.Product,
-            Role = root.Role,
-            SessionId = (bindingValue as ISessionBinding)?.SessionId,
-            RegisteredAt = (bindingValue as ISessionBinding)?.RegisteredAt,
+            Product = product,
+            Role = root?.Role ?? domainEvent.Command.SubjectName,
+            SessionId = binding.SessionId,
+            RegisteredAt = binding.RegisteredAt,
             CorrelationId = domainEvent.CorrelationToken
         };
     }

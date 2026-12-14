@@ -35,16 +35,18 @@ public sealed class RegistryEventLog
         _hub.Publish(added);
     }
 
-    public async Task<string?> FindProductByRoleAsync(string role, CancellationToken cancellationToken)
-    {
-        return await _db.RegistryEvents.AsNoTracking()
-            .Where(entry => entry.Payload.EventType == AgentRegistryEvent.RegisteredType
-                            && entry.Payload.Role == role)
-            .OrderByDescending(entry => entry.Sequence)
-            .Select(entry => entry.Payload.Product)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
+    public Task<string?> FindProductByReservedSessionAsync(
+        string role, string sessionId, CancellationToken cancellationToken)
+        => _db.AgentSessionReservations.AsNoTracking()
+            .Where(item => item.Role == role && item.SessionId == sessionId)
+            .Select(item => item.Product)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<string?> FindProductByAgentIdAsync(Guid agentId, CancellationToken cancellationToken)
+        => _db.Agents.AsNoTracking()
+            .Where(agent => agent.Id == agentId)
+            .Select(agent => agent.Product)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<RegistryEventEntry>> ReplayAfterAsync(        string? lastEventId, string product, CancellationToken cancellationToken)
     {

@@ -63,7 +63,11 @@ builder.Services.AddSingleton(serializer);
 builder.Services.AddSingleton<AgentsValueObjectSerializer>();
 
 var commandDataSource = new Npgsql.NpgsqlDataSourceBuilder(commandDb).EnableDynamicJson().Build();
-var readDataSource = new Npgsql.NpgsqlDataSourceBuilder(readDb).EnableDynamicJson().Build();
+// Когда CommandDb и ReadDb совпадают (в том числе изолированные PG-тесты),
+// общий data source не порождает лишние внутренние EF service providers.
+var readDataSource = string.Equals(commandDb, readDb, StringComparison.Ordinal)
+    ? commandDataSource
+    : new Npgsql.NpgsqlDataSourceBuilder(readDb).EnableDynamicJson().Build();
 
 builder.Services.AddScoped<IEventStreamRehydrator<IAgents, IAgentAnemicModel>, AgentEventStreamRehydrator>();
 builder.Services.AddEventStorePostgres<IAgents, IAgentAnemicModel>(commandDb, options =>
@@ -130,7 +134,7 @@ eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>()
 app.MapControllers();
 if (grpcPilot)
     app.MapGrpcService<AgentsQueryGrpcService>()
-        .WithMetadata(new GrpcAuthenticationHandledMetadata());
+        .WithMetadata(new EndpointAuthenticationHandledMetadata());
 app.MapRegistryStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
 app.MapServiceMetrics();

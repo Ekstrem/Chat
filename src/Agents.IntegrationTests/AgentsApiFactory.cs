@@ -12,27 +12,30 @@ internal sealed class AgentsApiFactory : WebApplicationFactory<Program>
     private readonly PostgresTestDatabase _database;
     private readonly bool _requiredAuth;
     private readonly bool _grpcPilot;
+    private readonly bool _production;
 
-    private AgentsApiFactory(PostgresTestDatabase database, bool requiredAuth, bool grpcPilot)
+    private AgentsApiFactory(PostgresTestDatabase database, bool requiredAuth, bool grpcPilot, bool production)
     {
         _database = database;
         _requiredAuth = requiredAuth;
         _grpcPilot = grpcPilot;
+        _production = production;
     }
 
-    public static async Task<AgentsApiFactory> CreateAsync(bool requiredAuth = false, bool grpcPilot = false)
+    public static async Task<AgentsApiFactory> CreateAsync(
+        bool requiredAuth = false, bool grpcPilot = false, bool production = false)
     {
         var database = await PostgresTestDatabase.CreateAsync();
         Environment.SetEnvironmentVariable("ConnectionStrings__CommandDb", database.ConnectionString);
         Environment.SetEnvironmentVariable("ConnectionStrings__ReadDb", database.ConnectionString);
         Environment.SetEnvironmentVariable("AuthMode", requiredAuth ? "required" : "bypass");
         Environment.SetEnvironmentVariable("Jwt__SigningKey", requiredAuth ? TestSigningKey : null);
-        return new AgentsApiFactory(database, requiredAuth, grpcPilot);
+        return new AgentsApiFactory(database, requiredAuth, grpcPilot, production);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(_production ? "Production" : "Development");
         builder.UseSetting("AuthMode", _requiredAuth ? "required" : "bypass");
         builder.UseSetting("Jwt:SigningKey", _requiredAuth ? TestSigningKey : string.Empty);
         builder.UseSetting("GrpcPilot:Enabled", _grpcPilot ? "true" : "false");
