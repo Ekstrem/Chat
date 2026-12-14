@@ -1,5 +1,6 @@
 using Agents.Application;
 using Agents.InternalContracts;
+using Agents.Storage;
 using Chat.Shared.Security;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -12,21 +13,76 @@ namespace Agents.Api.Controllers;
 public sealed class AgentsController : ControllerBase
 {
     private readonly IMediator _mediator;
-    public AgentsController(IMediator mediator) => _mediator = mediator;
+    private readonly RegistryEventLog _registry;
+
+    public AgentsController(IMediator mediator, RegistryEventLog registry)
+    {
+        _mediator = mediator;
+        _registry = registry;
+    }
 
     private ChatIdentity Identity => ChatIdentity.FromPrincipal(User,
         HttpContext.RequestServices.GetRequiredService<ChatAuthenticationState>().AllowAnonymous(HttpContext))
         ?? new ChatIdentity(string.Empty, string.Empty, "anonymous");
 
     [HttpPost("register")]
-    public Task<ActionResult<AgentOperationResult>> Register([FromBody] RegisterAgentRequest request, CancellationToken cancellationToken)
-        => SelfCommand(
-            () => new RegisterSessionCommand(request.CorrelationToken, request.Product, request.Role, request.SessionId, Actor(request.Role)), cancellationToken);
+    public async Task<ActionResult<AgentOperationResult>> Register(
+        [FromBody] RegisterAgentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new RegisterSessionCommand(
+                request.CorrelationToken, request.Product, request.Role, request.SessionId, Actor(request.Role)),
+            cancellationToken);
+        if (result.Success)
+        {
+            await _registry.AppendAsync(new AgentRegistryEvent
+            {
+                EventId = DeterministicId.For(
+                    AgentRegistryEvent.RegisteredType,
+                    result.AgentId.ToString("N"),
+                    request.SessionId),
+                EventType = AgentRegistryEvent.RegisteredType,
+                OccurredAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Version = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Product = request.Product,
+                Role = request.Role,
+                SessionId = request.SessionId,
+                RegisteredAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                CorrelationId = request.CorrelationToken
+            }, cancellationToken);
+        }
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
 
     [HttpPost("deregister")]
-    public Task<ActionResult<AgentOperationResult>> Deregister([FromBody] AgentTargetRequest request, CancellationToken cancellationToken)
-        => SelfCommand(
-            () => new DeregisterSessionCommand(request.CorrelationToken, request.Product, request.Role, Actor(request.Role)), cancellationToken);
+    public async Task<ActionResult<AgentOperationResult>> Deregister(
+        [FromBody] AgentTargetRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new DeregisterSessionCommand(
+                request.CorrelationToken, request.Product, request.Role, Actor(request.Role)),
+            cancellationToken);
+        if (result.Success)
+        {
+            await _registry.AppendAsync(new AgentRegistryEvent
+            {
+                EventId = DeterministicId.For(
+                    AgentRegistryEvent.DeregisteredType,
+                    request.Product,
+                    request.Role,
+                    request.CorrelationToken.ToString("N")),
+                EventType = AgentRegistryEvent.DeregisteredType,
+                OccurredAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Version = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Product = request.Product,
+                Role = request.Role,
+                CorrelationId = request.CorrelationToken
+            }, cancellationToken);
+        }
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
 
     [HttpPost("remove")]
     public async Task<ActionResult<AgentOperationResult>> Remove([FromBody] AgentTargetRequest request, CancellationToken cancellationToken)
