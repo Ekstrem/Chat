@@ -30,6 +30,17 @@ public sealed class RegistryEventsTests
         Assert.Equal(sessionId, registered.Payload.SessionId);
         Assert.Equal("Chat", registered.Payload.Product);
 
+        // Идемпотентный re-register той же пары не меняет агрегат → нового события быть не должно.
+        using (var response = await client.PostAsJsonAsync("/agents/register", new
+        {
+            correlationToken = Guid.NewGuid(), product = "Chat", role, sessionId
+        }))
+        {
+            response.EnsureSuccessStatusCode();
+        }
+        await TestPolling.DelayAsync(300);
+        Assert.Equal(1, await CountAsync(factory, AgentRegistryEvent.RegisteredType, role));
+
         using (var response = await client.PostAsJsonAsync("/agents/deregister", new
         {
             correlationToken = Guid.NewGuid(), product = "Chat", role
@@ -39,6 +50,15 @@ public sealed class RegistryEventsTests
         }
 
         _ = await WaitForAsync(factory, AgentRegistryEvent.DeregisteredType, role);
+    }
+
+    private static async Task<int> CountAsync(
+        AgentsApiFactory factory, string eventType, string role)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AgentsDbContext>();
+        return await db.RegistryEvents.AsNoTracking()
+            .CountAsync(item => item.Payload.EventType == eventType && item.Payload.Role == role);
     }
 
     private static async Task<RegistryEventEntry> WaitForAsync(
