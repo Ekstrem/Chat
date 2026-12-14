@@ -4,6 +4,7 @@
 > Ограничения по требованию владельца: **сервис — 0.5 CPU**, **БД — 1 CPU**.
 > Генератор нагрузки — на **k3s-worker1** (второй узел, свободен; не конкурирует с сервисом),
 > сервис — на k3s-server (nodeSelector).
+> Сравнение с Chat.Rust (Single) на тех же лимитах — [loadtest-k3s-rust-vs-dotnet.md](loadtest-k3s-rust-vs-dotnet.md).
 
 ## 1. Стенд и лимиты
 

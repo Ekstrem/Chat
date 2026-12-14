@@ -1,0 +1,71 @@
+# Стенд chat-rust в namespace chat-k3s (@TE, нагрузочные прогоны 2026-12-14).
+# Образ собирается на k3s-worker1:
+#   docker build --build-context dtf-libs=/tmp/chatrust/DigiTFactory.Rust.Libraries \
+#                -t localhost/chat-rust:arm-k3s /tmp/chatrust/Chat.Rust
+#   docker save localhost/chat-rust:arm-k3s | gzip > /tmp/chat-rust-img.tgz
+#   scp на k3s-server → sudo k3s ctr -n k8s.io images import /tmp/chat-rust-img.tgz
+# Исходники: Chat.Rust aa56282 + DigiTFactory.Rust.Libraries 53c806b.
+# БД: chat_pg (1 CPU), отдельная база chat_rust (создана: CREATE DATABASE chat_rust).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-rust
+  namespace: chat-k3s
+  labels:
+    app: chat-rust
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chat-rust
+  template:
+    metadata:
+      labels:
+        app: chat-rust
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-server
+      containers:
+      - name: chat-rust
+        image: localhost/chat-rust:arm-k3s
+        imagePullPolicy: Never
+        env:
+        - name: CHAT_LISTEN_ADDR
+          value: "0.0.0.0:8080"
+        - name: CHAT_ALLOW_ANONYMOUS
+          value: "true"
+        - name: CHAT_POSTGRES_URL
+          value: "postgres://chat:chat@chat-pg:5432/chat_rust?sslmode=disable"
+        - name: CHAT_READ_POSTGRES_URL
+          value: "postgres://chat:chat@chat-pg:5432/chat_rust?sslmode=disable"
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: "500m"
+          limits:
+            cpu: "500m"
+        readinessProbe:
+          httpGet:
+            path: /hc
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /hc
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-rust
+  namespace: chat-k3s
+spec:
+  selector:
+    app: chat-rust
+  ports:
+  - port: 8080
+    targetPort: 8080

@@ -1,0 +1,143 @@
+# Сравнительное нагрузочное: Chat MS (.NET) vs Chat.Rust (Single) на k3s (2026-12-14)
+
+> @TE по просьбе владельца. Тест тот же, что в [loadtest-k3s.md](loadtest-k3s.md):
+> стенд `chat-k3s`, лимиты **сервис 0.5 CPU**, **БД 1 CPU**, генератор на `k3s-worker1`,
+> тот же скрипт [scripts/loadtest_k3s.py](scripts/loadtest_k3s.py), профили
+> write (send) / read (recent) / mixed 50/50, уровни 1..32 соединения по 15 с, сообщение 60 B.
+
+## 1. Что сравнивалось
+
+| | .NET Chat MS | Chat.Rust (Single) |
+|---|---|---|
+| Ревизия | Chat `origin/main` (стенд 2026-12-14) | Chat.Rust `aa56282` + DigiTFactory.Rust.Libraries `53c806b` |
+| Процесс | 3 пода: `chat-messages`, `chat-agents`, `chat-access` | 1 под: `chat-rust` (Axum, Single profile) |
+| Порт | 8090 (messages) | 8080 |
+| Хранилище | Postgres 16, БД `chat_messages` | Postgres 16 (тот же инстанс `chat-pg`), БД `chat_rust` |
+| Auth | `AuthMode=bypass` | `CHAT_ALLOW_ANONYMOUS=true` |
+| Размещение | node `k3s-server` | node `k3s-server` |
+
+Сборка Rust: `docker build --build-context dtf-libs=... -t localhost/chat-rust:arm-k3s`
+(rust:bookworm → `cargo build --release --locked -p chat-api` → debian:bookworm-slim),
+образ 167 МБ (arm64), импортирован в containerd k3s. Манифест стенда —
+[k8s/chat-rust-k3s.yaml](k8s/chat-rust-k3s.yaml). Схема БД создаётся миграциями
+(sqlx) на старте: `Commands.{DomainEvents,Snapshots,AggregateStates}`, `ReadModel.{messages,inbox,last_read,integration_events}`.
+
+API-совместимость проверена: `POST /messages/send` (тот же JSON: `correlationToken, product,
+role, to, text`), `GET /messages/recent?limit=&product=` (`since` необязателен = 0), `GET /hc`.
+Принято одинаково: `{"success":true,"messageId":...}`.
+
+## 2. Оговорки к сравнению (что не одинаково)
+
+- Rust — **один процесс**; у .NET в hot-path send/recent участвует `chat-messages`
+  (`chat-access` в bypass-режиме не вызывается — `Identity.IsBypass` → `RequireProduct` = null;
+  `chat-agents` в send/recent не участвует).
+- **.NET пишет на каждый send ещё и integration_events** (журнал SSE-уведомлений,
+  `IntegrationEventLog.AppendDomainEventAsync`). У Rust в этом билде SSE-маршрута нет
+  (`/notifications/stream` отсутствует), `integration_events` = 0 при 22 585 событиях —
+  т.е. .NET делает **на один INSERT в БД больше на сообщение**. Это в пользу .NET по
+  «честности» работы и в пользу Rust по скорости.
+- Разные БД в одном инстансе Postgres `chat-pg` (1 CPU), эфемерные.
+- Rust измерялся позже; история: .NET ~10–40 тыс. событий, Rust 0 → 123 405 событий.
+  Влияние истории на пропуск ранее проверено (TRUNCATE-эксперимент) — нет.
+- Генератор и скрипт — одни и те же (k3s-worker1, 8 ядер, не конкурирует с сервисом).
+
+## 3. Результаты при 0.5 CPU сервис / 1 CPU БД (пики по уровням)
+
+| Метрика | .NET | Rust | Rust / .NET |
+|---|---|---|---|
+| write (send), msg/s | 46.1 (c=1) | **321.6** (c=8) | **×7.0** |
+| read (recent), rps | 239.9 (c=2) | **1471.7** (c=4) | **×6.1** |
+| mixed 50/50, rps | 68.5 (c=4) | **669.0** (c=4) | **×9.8** |
+| ошибки | 0 | 0 | — |
+
+### 3.1 Rust 0.5 CPU — детально (0 ошибок)
+
+**Write (send):**
+| Конк. | rps | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|
+| 1 | 132.2 | 7.0 | 10.7 | 13.8 |
+| 2 | 171.3 | 9.2 | 30.0 | 43.0 |
+| 4 | 268.0 | 9.2 | 48.3 | 73.4 |
+| 8 | 321.6 | 14.8 | 65.2 | 70.8 |
+| 16 | 297.1 | 61.6 | 93.2 | 107.7 |
+| 32 | 312.4 | 98.5 | 189.0 | 205.7 |
+
+**Read (recent):**
+| Конк. | rps | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|
+| 1 | 513.9 | 1.8 | 2.8 | 3.3 |
+| 2 | 1266.3 | 1.5 | 2.2 | 2.7 |
+| 4 | 1471.7 | 1.8 | 4.2 | 34.6 |
+| 8 | 1434.3 | 3.3 | 21.5 | 45.6 |
+| 16 | 1438.1 | 6.2 | 47.9 | 58.2 |
+| 32 | 1343.4 | 14.4 | 62.5 | 72.4 |
+
+**Mixed 50/50:**
+| Конк. | rps суммарно | из них send | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|---|
+| 1 | 262.0 | ~131 | 3.7 | 6.6 | 7.5 |
+| 2 | 497.5 | ~249 | 3.8 | 7.2 | 9.0 |
+| 4 | 669.0 | ~335 | 5.5 | 14.8 | 30.6 |
+| 8 | 646.8 | ~323 | 8.6 | 51.4 | 72.2 |
+| 16 | 607.5 | ~304 | 15.2 | 82.2 | 97.5 |
+| 32 | 547.1 | ~274 | 57.9 | 156.3 | 176.7 |
+
+## 4. Где потолок: масштабирование CPU (БД 1 CPU)
+
+| CPU сервиса | .NET write | .NET read | .NET mixed | Rust write | Rust read | Rust mixed |
+|---|---|---|---|---|---|---|
+| 0.5 | 46.1 | 239.9 | 68.5 | **321.6** | **1471.7** | **669.0** |
+| 1 | 91.4 | 495.9 | — | 371.4 | 2279.1 | 757.4 |
+| 2 | 175.9 | 870.8 | 271.8 | 491.9 | 2280.4 | 673.2 |
+| 4 | 174.0 | 1440.1 | 340.6 | 517.7 | 2294.8 | 823.8 |
+| потолок | ~175–176 (БД) | ~1440 | ~341 | ~500–518 (БД) | ~2295 | ~824 |
+
+**Ключевое различие узких мест:**
+- **.NET при 0.5 CPU — упёрся в CPU приложения** (cgroup 0.50/0.50, троттлинг ~100%,
+  Postgres 0.08–0.30/1.0). До потолка БД он доходит только на 4 CPU (174 msg/s, БД throttle 59%).
+- **Rust при 0.5 CPU — уже упёрся в БД**: на write c=8 (15 с) — Rust 0.395/0.5 CPU
+  (не насыщен), **Postgres 0.976/1.0 CPU, троттлинг 80% периодов**. Пропуск Rust растёт
+  с CPU сервиса слабо (322 → 371 → 492 → 518), потому что БД уже на пределе.
+- Read Rust ~2 280–2 295 rps — плато уже при 1 CPU сервиса (дальше 1→4 CPU не растёт);
+  .NET read растёт до 4 CPU (1440) — но и там упирается (App×CPU).
+
+**Итого по сравнению (при 0.5/1, как просили):**
+- Rust быстрее .NET в **7× на записи**, **6× на чтении**, **~10× на смешанном обмене**;
+- при одинаковом «простое» (1 CPU БД) Rust доводит запись до **~500 msg/s** против
+  **~175 msg/s** у .NET (×~3) — потолок у обоих уже БД;
+- у .NET при 0.5 CPU огромный запас БД (до 0.3 CPU), у Rust — БД уже горячая: **у Rust
+  эффективнее CPU сервиса, но он сразу упирается в Postgres**;
+- **0 ошибок у обоих** — деградация мягкая (очереди/латентность), без отказов;
+- **важно для честности**: .NET на каждый send пишет ещё `integration_events` (SSE-журнал),
+  Rust в этом билде SSE не имеет (0 записей) — т.е. Rust делает меньше работы на сообщение;
+  перед прод-выводами нужна паритетность фич (SSE/уведомления, auth-модель, агенты/доступы).
+
+## 5. Рекомендации
+
+1. Rust Single — по пропуску на тех же лимитах существенно быстрее; ограничитель — БД 1 CPU
+   (в write уже при 0.5 CPU Rust). Без расширения БД потолок Rust ~500 msg/s, .NET ~175 msg/s.
+2. Для роста дальше — оптимизация записи БД (меньше коммитов/индексов) или больше CPU БД
+   (решение владельца; сейчас БД не расширяем).
+3. Привести функциональный паритет: SSE/уведомления (`integration_events`), auth-режимы
+   (у Rust header-identity `x-chat-product`/`x-chat-role`, у .NET JWT — на стенде оба bypass),
+   агенты/доступы (у .NET — отдельные сервисы; у Rust — Single).
+4. Обе реализации деградируют мягко (0 ошибок) — для SLO смотреть p95/p99 и очередь.
+
+## 6. Воспроизведение
+
+```bash
+# 1) сборка образа Rust (на k3s-worker1; исходники Chat.Rust + DigiTFactory.Rust.Libraries)
+docker build --build-context dtf-libs=/tmp/chatrust/DigiTFactory.Rust.Libraries \
+  -t localhost/chat-rust:arm-k3s /tmp/chatrust/Chat.Rust
+docker save localhost/chat-rust:arm-k3s | gzip > /tmp/chat-rust-img.tgz
+# 2) перенос на k3s-server и импорт
+sudo k3s ctr -n k8s.io images import /tmp/chat-rust-img.tgz
+sudo k3s kubectl apply -f 9-tests/k8s/chat-rust-k3s.yaml
+# 3) нагрузка с k3s-worker1 (Chat.Rust)
+python3 /tmp/loadtest_k3s.py --mode write --levels 1,2,4,8,16,32 --secs 15 --host 10.43.181.148 --port 8080
+python3 /tmp/loadtest_k3s.py --mode read  --levels 1,2,4,8,16,32 --secs 15 --host 10.43.181.148 --port 8080
+python3 /tmp/loadtest_k3s.py --mode mixed --write-ratio 0.5 --levels 1,2,4,8,16,32 --secs 15 --host 10.43.181.148 --port 8080
+```
+
+Стенд после прогонов: `chat-rust` 500m CPU (0.5), `chat-messages/agents/access` 500m,
+`chat-pg` 1 CPU; лимиты возвращены к исходным. Образ/манифест Rust остаются в стенде.
