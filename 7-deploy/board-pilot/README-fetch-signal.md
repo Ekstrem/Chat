@@ -21,8 +21,12 @@
   refs/heads/<branch>^{commit}`) атомарно пишется файл
   `/git/chat.git/.last-fetch-ok`:
   `2026-12-14T16:54:22Z ref=<branch> sha=<commit> fetch_rc=0`;
-- при ошибке метка **не обновляется**, в stderr пишется
-  `repo-sync: fetch/ref verification failed at <UTC>; signal NOT updated`;
+- успех записи учитывается явно: `printf ... > tmp && mv tmp SIGNAL`; если запись или
+  rename не удались, метка не считается успешной и в stderr пишется
+  `repo-sync: signal write/rename failed for <SIGNAL> at <UTC>; signal NOT updated`;
+- ошибка fetch и отсутствие целевого ref логируются отдельно:
+  `git fetch failed at <UTC>` и `fetch rc=0 but ref refs/heads/<branch> not found at <UTC>`;
+  в обоих случаях метка **не обновляется**;
 - локальный опрос Board эту метку не трогает — сигнал независим от `freshness`;
 - метка лежит на том же volume, что и bare-клон; Board монтирует его read-only,
   поэтому читает её, но не пишет.
@@ -72,3 +76,18 @@ repository` и `repo-sync: fetch/ref verification failed at ...; signal NOT upda
 fetch (`rc=0` не доказывает, что ожидаемые изменения доехали — сравнивать
 `sha` метки с `snapshot.commitSha` и внешним `git ls-remote`). Сигнал не входит в
 API/CLI и не заменяет согласование окна/роли STOP с @LM.
+
+## Краевые случаи (a4bcc866, исправлено в этом коммите)
+
+Проверено изолированно (namespace `board-fetch-signal-edge-test`, живой Board API,
+затем namespace удалён; рабочий `chat-board-pilot` не менялся):
+
+| Сценарий | Лог сайдкара | Метка | API |
+|---|---|---|---|
+| Норма (SIGNAL в bare-репозитории) | — | `16:57:22Z ... fetch_rc=0` записана | hc 200 |
+| SIGNAL = `/opt/repo-sync/.last-fetch-ok` (readOnly mount) | `cannot create ... Read-only file system` + `repo-sync: signal write/rename failed ... signal NOT updated` | **не записана** | hc 200 |
+| BRANCH = `pilot/no-such-branch-for-test` (fetch rc=0) | `repo-sync: fetch rc=0 but ref refs/heads/pilot/no-such-branch-for-test not found ... signal NOT updated` | **не записана** | hc 200 |
+
+Исправление: `rc=0` теперь выставляется только после успешных `printf` и `mv`;
+ошибки записи/rename, отсутствие ref и ошибка fetch имеют отдельные сообщения в stderr.
+Старая метка при сбоях не обновляется (возраст сигнала остаётся защитой).
