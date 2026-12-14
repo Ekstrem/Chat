@@ -1,5 +1,6 @@
 using Agents.InternalContracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Agents.Storage;
 
@@ -8,11 +9,13 @@ public sealed class RegistryEventLog
 {
     private readonly AgentsDbContext _db;
     private readonly RegistryEventHub _hub;
+    private readonly ILogger<RegistryEventLog> _logger;
 
-    public RegistryEventLog(AgentsDbContext db, RegistryEventHub hub)
+    public RegistryEventLog(AgentsDbContext db, RegistryEventHub hub, ILogger<RegistryEventLog> logger)
     {
         _db = db;
         _hub = hub;
+        _logger = logger;
     }
 
     public async Task AppendAsync(AgentRegistryEvent payload, CancellationToken cancellationToken)
@@ -26,6 +29,9 @@ public sealed class RegistryEventLog
         var added = new RegistryEventEntry { Id = payload.EventId, Payload = payload };
         _db.RegistryEvents.Add(added);
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation(
+            "Registry event {EventType} {Product}/{Role} session={SessionId} appended",
+            payload.EventType, payload.Product, payload.Role, payload.SessionId);
         _hub.Publish(added);
     }
 
