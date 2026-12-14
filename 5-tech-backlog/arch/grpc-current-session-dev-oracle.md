@@ -31,6 +31,18 @@ Unary `/chat.agents.v1.AgentsQueryService/CurrentSession`, proto3. `CurrentSessi
 
 Контрольный вызов и вызов через шлюзы выполнять на одной привязке без перерегистрации между запросами. Инструмент `tools/GrpcCurrentSessionProbe` из коммита `6f096d7` делает **два** RPC на один запуск (типизированный и сырой HTTP/2). Поэтому `rc=0` недостаточно: принять строку только при совпадении ожидаемого `status`, `GrpcStatus`, `GrpcStatusPresent=true`, `HttpStatus=200`, `ContentType=application/grpc`. Коррелировать оба вызова с журналами указанных dev-инстансов; API key/JWT и реальные sessionId в журналах не сохранять. На dev Caddy уже дал 502 при попытке h2c на REST-порту 8091 (@DO c25ecbf4) — это отрицательный контроль, не результат проверки Gravitee. Для итогового прогона нужен отдельный HTTP/2 listener; отсутствие listener или промежуточного шлюза означает «не проверено», а не «gRPC не поддерживается».
 
+### Независимая проба без JWT (curl с поддержкой HTTP/2)
+
+На машине оператора, через явно выбранный dev port-forward, задать `BASE` приватным h2c-адресом. Если APIM маршрутизирует по имени, использовать согласованный dev hostname и `--resolve hostname:port:127.0.0.1`; не подменять authority IP-адресом. Валидный пустой protobuf frame позволяет изолировать проверку auth до обращения к read model. Для успешного бизнес-ответа эта проба не предназначена.
+
+```sh
+printf '\000\000\000\000\000' | curl --http2-prior-knowledge --max-time 10 -sS -D - -o /dev/null \
+  -H 'content-type: application/grpc' -H 'te: trailers' --data-binary @- \
+  "$BASE/chat.agents.v1.AgentsQueryService/CurrentSession"
+```
+
+Контроль Kestrel: HTTP/2 200, `content-type: application/grpc`, явный `grpc-status: 16`. Сравнить с тем же вызовом через Caddy/APIM. Отсутствие `grpc-status` нельзя восполнять интерпретацией HTTP-кода.
+
 ## Доказательства
 
 - Зафиксировать версии, SHA protobuf-контракта и образа, конфигурацию HTTP/2 на обоих прокси-хопах и команды повтора с плейсхолдерами токенов. Не публиковать внутренний RPC в интернет.
