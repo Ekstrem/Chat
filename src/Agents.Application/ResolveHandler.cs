@@ -7,9 +7,6 @@ using MediatR;
 
 namespace Agents.Application;
 
-/// <summary>Agents.Resolve: кто сейчас стоит за тегом (product, role).</summary>
-public sealed record ResolveQuery(string Product, string Role) : IRequest<AgentView?>;
-
 /// <summary>Читает только MV agents; null означает, что активный агент не найден.</summary>
 public sealed class ResolveHandler : IQueryHandler, IRequestHandler<ResolveQuery, AgentView?>
 {

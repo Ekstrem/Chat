@@ -6,9 +6,6 @@ using MediatR;
 
 namespace Agents.Application;
 
-/// <summary>Agents.CurrentSession: активная сессия агента для push/wake-адаптера.</summary>
-public sealed record CurrentSessionQuery(string Product, string Role) : IRequest<SessionView?>;
-
 /// <summary>Читает только MV agents; null означает отсутствие активной сессии.</summary>
 public sealed class CurrentSessionHandler : IQueryHandler, IRequestHandler<CurrentSessionQuery, SessionView?>
 {

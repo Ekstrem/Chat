@@ -9,15 +9,6 @@ using MediatR;
 
 namespace Agents.Application;
 
-/// <summary>Agents.RegisterSession; SubjectName заполняется из JWT на границе API.</summary>
-public sealed record RegisterSessionCommand(
-    Guid CorrelationToken,
-    string Product,
-    string Role,
-    string SessionId,
-    string SubjectName,
-    long Version = 0) : IRequest<AgentOperationResult>;
-
 /// <summary>Загружает агрегат, выполняет доменную операцию и ждёт durable-publish.</summary>
 public sealed class RegisterSessionHandler :
     ICommandHandler,

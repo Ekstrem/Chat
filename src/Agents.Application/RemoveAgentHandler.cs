@@ -9,24 +9,16 @@ using MediatR;
 
 namespace Agents.Application;
 
-/// <summary>Agents.DeregisterSession; SubjectName заполняется из JWT на границе API.</summary>
-public sealed record DeregisterSessionCommand(
-    Guid CorrelationToken,
-    string Product,
-    string Role,
-    string SubjectName,
-    long Version = 0) : IRequest<AgentOperationResult>;
-
-/// <summary>Снимает текущую связь через доменный агрегат и ждёт durable-publish.</summary>
-public sealed class DeregisterSessionHandler :
+/// <summary>Терминально снимает роль через доменный агрегат и ждёт durable-publish.</summary>
+public sealed class RemoveAgentHandler :
     ICommandHandler,
-    IRequestHandler<DeregisterSessionCommand, AgentOperationResult>
+    IRequestHandler<RemoveAgentCommand, AgentOperationResult>
 {
     private readonly IAggregateProvider<IAgents, IAgentsAggregate> _provider;
     private readonly IAnemicModelRepository<IAgents, IAgentAnemicModel> _repository;
     private readonly IAgentSessionRegistry _sessionRegistry;
 
-    public DeregisterSessionHandler(
+    public RemoveAgentHandler(
         IAggregateProvider<IAgents, IAgentsAggregate> provider,
         IAnemicModelRepository<IAgents, IAgentAnemicModel> repository,
         IAgentSessionRegistry sessionRegistry)
@@ -41,7 +33,7 @@ public sealed class DeregisterSessionHandler :
            ?? throw new InvalidOperationException("AggregateProvider должен поддерживать completion");
 
     public async Task<AgentOperationResult> Handle(
-        DeregisterSessionCommand request,
+        RemoveAgentCommand request,
         CancellationToken cancellationToken)
     {
         var existing = await _repository
@@ -59,11 +51,11 @@ public sealed class DeregisterSessionHandler :
         var (command, versionWarning) = CommandVersion.Resolve(
             aggregate.Version,
             request.CorrelationToken,
-            "DeregisterSession",
+            "RemoveAgent",
             request.SubjectName,
             request.Version);
 
-        var result = aggregate.DeregisterSession(command);
+        var result = aggregate.RemoveAgent(command);
         try
         {
             await completion.ConfigureAwait(false);

@@ -7,9 +7,6 @@ using MediatR;
 
 namespace Agents.Application;
 
-/// <summary>Agents.ListByProduct: неудалённые агенты продукта без идентификаторов сессий.</summary>
-public sealed record ListByProductQuery(string Product) : IRequest<IReadOnlyList<AgentView>>;
-
 /// <summary>Читает только MV agents; sessionId в общем списке не раскрывается.</summary>
 public sealed class ListByProductHandler :
     IQueryHandler,
