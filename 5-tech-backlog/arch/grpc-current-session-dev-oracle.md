@@ -8,7 +8,7 @@ Unary `/chat.agents.v1.AgentsQueryService/CurrentSession`, proto3. `CurrentSessi
 
 ## Сравнение на одной тестовой привязке
 
-Эталон: GET /agents/current-session, обработчик CurrentSessionQuery; без bypass. Выполнить строки с одинаковыми входами по REST, затем gRPC напрямую к dev Agents и через приватный Caddy → Gravitee → тот же Agents. JWT в отчёт не включать.
+Эталон: GET /agents/current-session, обработчик CurrentSessionQuery; без bypass. Перед сравнением дождаться появления именно созданной тестовой сессии в REST-ответе с service JWT (ограниченный deadline); затем не менять привязку. На dev @DO наблюдал 404 сразу после успешной регистрации, затем 200 после догонки проекции (5ab41173). Для теста NOT_FOUND использовать отдельную заведомо отсутствующую роль, а не эту переходную фазу. Выполнить строки с одинаковыми входами по REST, затем gRPC напрямую к dev Agents и через приватный Caddy → Gravitee → тот же Agents. JWT в отчёт не включать.
 
 | Вход | REST | gRPC напрямую и через шлюзы |
 |---|---|---|
