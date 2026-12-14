@@ -213,5 +213,43 @@ encode @not_sse gzip
 интервал), заголовки (`Content-Type: text/event-stream`, `Cache-Control: no-cache`), требуется ли
 аутентификация на потоке (Bearer в заголовке).
 
+### 7.2 Grafana: новые сервисы в дашборде (сделано 14.12)
+
+Доступ к k3s-хосту **уже был настроен** в `~/.ssh/config` мастер-машины ролей:
+`Host k3s-server` → `10.10.30.10`, пользователь `orangepi`, ключ `~/.ssh/id_ed25519`
+(новых доступов не запрашивали; попытки под deploy/ubuntu/root давали Permission denied — это
+были не те пользователи). Данные для дашборда идут цепочкой:
+
+```
+prod VPS-1 (31.192.111.168)                     k3s-server (10.10.30.10)
+/opt/xdiary/monitoring/metrics-relay.py  <--SSH tunnel--  app-metrics-tunnel.service (0.0.0.0:9116)
+   GET :9116/chat-messages|/chat-agents|/chat-access     Prometheus job chat-prod-metrics
+      podman exec chat-messages-new|chat-agents|chat-accesscontrol  targets 10.10.30.10:9116/...
+      /dev/tcp 127.0.0.1/<port> (8090|8091|8092)        relabel: service=$1, product=chat, env=prod
+```
+
+**Что сделано:**
+1. **Relay (prod)** `/opt/xdiary/monitoring/metrics-relay.py`: в `SVCS` добавлены
+   `chat-messages, chat-agents, chat-access`; `CONTAINER` → `chat-messages-new`, `chat-agents`,
+   `chat-accesscontrol`; добавлен `PORTS` (`chat` 8080, `chat-messages` 8090, `chat-agents` 8091,
+   `chat-access` 8092) и порт подставляется в `/dev/tcp` (был жёстко 8080). Бэкап рядом `*.bak-*`,
+   `sudo -n systemctl restart metrics-relay`. Проверка с прода:
+   `curl :9116/chat-messages` → 200, `chat_service_info` внутри.
+2. **Prometheus (k3s)** `/opt/xdiary/monitoring/monitoring-scrape-values-with-chat.yml`: в job
+   `chat-prod-metrics` добавлены targets `10.10.30.10:9116/chat-messages|chat-agents|chat-access`
+   (relabel уже даёт `service=$1`, `product=chat`, `env=prod`):
+   `sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml helm upgrade monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --reuse-values --version 66.3.1 -f /opt/xdiary/monitoring/monitoring-scrape-values-with-chat.yml`.
+   Конфиг-релоадер подхватил не сразу — подождать ~30–60 с, проверить
+   `/api/v1/status/config`; при необходимости `kubectl -n monitoring delete pod prometheus-monitoring-kube-prometheus-prometheus-0`.
+3. **Grafana**: дашборд менять НЕ пришлось — переменная `service` уже
+   `label_values(http_server_request_duration_seconds_count{product="chat"}, service)`, поэтому
+   в списке появились `chat-messages`, `chat-agents`, `chat-access` (рядом со старым `chat`).
+   Проверка: Prometheus `/api/v1/label/service/values?match[]=…` = `[chat, chat-access, chat-agents, chat-messages]`,
+   rate по `service` ненулевой.
+
+**Замечание:** старый `chat` в списке остаётся, пока жив контейнер `chat-app` (резерв) — его /metrics
+отдаёт relay `/chat`. Вывести из списка = остановить/удалить `chat-app` (решение владельца).
+
+
 
 
