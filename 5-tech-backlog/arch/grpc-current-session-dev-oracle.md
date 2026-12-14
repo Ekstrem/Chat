@@ -43,6 +43,19 @@ printf '\000\000\000\000\000' | curl --http2-prior-knowledge --max-time 10 -sS -
 
 Контроль Kestrel: HTTP/2 200, `content-type: application/grpc`, явный `grpc-status: 16`. Сравнить с тем же вызовом через Caddy/APIM. Отсутствие `grpc-status` нельзя восполнять интерпретацией HTTP-кода.
 
+### Типизированный повтор через локальный port-forward
+
+Для gRPC-клиента `127.0.0.1:PORT` — адрес TCP, а `-authority grpc-pilot.test` — имя виртуального хоста. В POSIX shell одинарные кавычки вокруг заголовка существенны: значение `CHAT_GRPC_TOKEN` подставляет сам grpcurl (`-expand-headers`), не shell, поэтому JWT не попадает в аргументы процесса. Не включать verbose/debug с живыми токенами. Из корня репозитория, после передачи short-lived dev JWT через защищённое окружение:
+
+```sh
+grpcurl -plaintext -max-time 10 -authority grpc-pilot.test -expand-headers \
+  -H 'authorization: Bearer ${CHAT_GRPC_TOKEN}' -import-path src/Agents.Api/Protos \
+  -proto agents_query_v1.proto -d '{"product":"Chat","role":"@TE"}' \
+  "127.0.0.1:${PORT}" chat.agents.v1.AgentsQueryService/CurrentSession
+```
+
+Поменять только PORT между приватными входами Gateway и Caddy. Вывод типизированного клиента сверить с raw-контролем: grpcurl сам не доказывает наличие wire-трейлера.
+
 ## Контроль отсутствующего маршрута в k3s
 
 До подтверждения публикации, с тестовым authority `grpc-pilot.test`, один и тот же POST без JWT и с пустым protobuf-frame через приватные Service `apim-dev-gateway:8082` и `apim-dev-caddy:18099` дал HTTP/2 **404**, `text/plain`, явный `grpc-status: 5` (независимый прогон @AR, сообщение 38ffae9a). Не путать с прикладным NOT_FOUND: от Kestrel ожидаются HTTP 200 и `application/grpc`. Ранний Caddy 502 при rolling update имел другую причину: старый pod был доступен Service по метке Agents, но не имел контейнера Gateway; Caddy получил `connection refused` (@DO 3c9de9d8). После обновления h2c на Gateway и входе Caddy работает. Для повторного опыта перед пробой сверять состав контейнеров именно у готовых адресатов Service.
