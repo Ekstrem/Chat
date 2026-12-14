@@ -29,6 +29,23 @@ public sealed class AgentEventStoreHandler : IAsyncDomainEventHandler<IAgents>
             .GetRequiredService<IEventStoreRepository<IAgents, IAgentAnemicModel>>();
         var entry = AgentDomainEventEntryFactory.Create(domainEvent, _serializer);
         await eventStore.SaveEventAsync(entry, CancellationToken.None).ConfigureAwait(false);
+
+        var registry = scope.ServiceProvider.GetRequiredService<RegistryEventLog>();
+        var registryEvent = RegistryEventFactory.FromDomain(domainEvent);
+        if (registryEvent is null
+            && string.Equals(domainEvent.Command.CommandName, "DeregisterSession", StringComparison.Ordinal))
+        {
+            var product = await registry.FindProductByRoleAsync(domainEvent.Command.SubjectName, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(product))
+            {
+                registryEvent = RegistryEventFactory.FromDeregister(domainEvent, product);
+            }
+        }
+        if (registryEvent is not null)
+        {
+            await registry.AppendAsync(registryEvent, CancellationToken.None).ConfigureAwait(false);
+        }
         measurement.Success();
     }
 }

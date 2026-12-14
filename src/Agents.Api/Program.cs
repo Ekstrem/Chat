@@ -1,3 +1,4 @@
+using Agents.Api.Notifications;
 using Agents.Application;
 using Agents.Domain;
 using Agents.Domain.Abstraction;
@@ -70,6 +71,8 @@ builder.Services.AddScoped<IAgentSessionRegistry, AgentSessionRegistry>();
 builder.Services.AddSingleton<AgentEventStoreHandler>();
 builder.Services.AddSingleton<AgentEventHandler>();
 builder.Services.AddScoped<AgentProjectionWriter>();
+builder.Services.AddSingleton<RegistryEventHub>();
+builder.Services.AddScoped<RegistryEventLog>();
 builder.Services.AddScoped<IEventProjector, AgentEventProjector>();
 builder.Services.AddEventStoreRebuild<IAgents>();
 
@@ -100,6 +103,7 @@ eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventStoreHandl
 eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>());
 
 app.MapControllers();
+app.MapRegistryStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
 app.MapGet("/metrics", () => Results.Text("# Agents metrics\n", "text/plain; version=0.0.4"));
 

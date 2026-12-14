@@ -10,6 +10,7 @@ public sealed class AgentsDbContext : DbContext
 
     public DbSet<AgentReadModel> Agents => Set<AgentReadModel>();
     public DbSet<AgentSessionReservationRow> AgentSessionReservations => Set<AgentSessionReservationRow>();
+    public DbSet<RegistryEventEntry> RegistryEvents => Set<RegistryEventEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -35,6 +36,15 @@ public sealed class AgentsDbContext : DbContext
             entity.Property(model => model.Product).HasMaxLength(64).IsRequired();
             entity.Property(model => model.Role).HasMaxLength(64).IsRequired();
             entity.HasIndex(model => model.SessionId).IsUnique();
+        });
+
+        modelBuilder.Entity<RegistryEventEntry>(entity =>
+        {
+            entity.ToTable("registry_events");
+            entity.HasKey(model => model.Id);
+            entity.Property(model => model.Sequence).UseIdentityByDefaultColumn();
+            entity.HasIndex(model => model.Sequence).IsUnique();
+            entity.Property(model => model.Payload).HasColumnType("jsonb");
         });
     }
 }

@@ -632,6 +632,7 @@ function normalizeOptions(raw = {}) {
       enabled: raw.sse?.enabled !== false,
       reconnectMs: num(raw.sse?.reconnectMs, 5000, 500),
       staleMs: num(raw.sse?.staleMs, 45000, 10000),
+      agentsUrl: String(raw.sse?.agentsUrl ?? ''),
     },
   }
 }
@@ -939,6 +940,9 @@ export function createPush(ctx, raw, transport, registrations) {
 
   const stopSse = () => {
     sseStarted = false
+    registrySseStarted = false
+    registryAbort?.abort()
+    registryAbort = undefined
     sseAbort?.abort()
     sseAbort = undefined
     if (sseReconnectTimer) {
@@ -1039,6 +1043,71 @@ export function createPush(ctx, raw, transport, registrations) {
     void loop()
   }
 
+  let registrySseStarted = false
+  let registryAbort
+  let registryBuffer = ''
+  // ADR-005: второй стрим — registry-события отдельного BC-Agents.
+  const startRegistrySse = () => {
+    if (!options.sse.agentsUrl || registrySseStarted || push.stopped) return
+    registrySseStarted = true
+    registryAbort = new AbortController()
+    const signal = registryAbort.signal
+    const loop = async () => {
+      while (registrySseStarted && !signal.aborted && !push.stopped) {
+        try {
+          const token = await resolveToken(transport, '@service', sseProduct)
+          const response = await fetch(
+            `${options.sse.agentsUrl}/notifications/stream?product=${encodeURIComponent(sseProduct)}`,
+            {
+              headers: {
+                Accept: 'text/event-stream',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              signal,
+            },
+          )
+          if (!response.ok) throw new Error(`registry SSE ${response.status}`)
+          const reader = response.body?.getReader?.()
+          if (!reader) throw new Error('registry SSE: тело потока недоступно')
+          logger.info?.('[chat-registry] SSE открыт')
+          const decoder = new TextDecoder()
+          while (registrySseStarted && !signal.aborted) {
+            const { done, value } = await reader.read()
+            if (done) break
+            registryBuffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+            let boundary
+            while ((boundary = registryBuffer.indexOf('\n\n')) >= 0) {
+              const frame = registryBuffer.slice(0, boundary)
+              registryBuffer = registryBuffer.slice(boundary + 2)
+              let event = ''
+              let data = ''
+              for (const line of frame.split('\n')) {
+                if (line.startsWith('event:')) event = line.slice(6).trim()
+                else if (line.startsWith('data:')) data += line.slice(5).trim()
+              }
+              if (!event.startsWith('chat.agent-') || !data) continue
+              try {
+                applyRegistryEvent(JSON.parse(data))
+              } catch {
+                // Битый кадр восстановится resync-ом.
+              }
+            }
+          }
+        } catch (error) {
+          if (signal.aborted || push.stopped) return
+          logger.warn?.('[chat-registry] SSE недоступен, resync:', error?.message ?? error)
+          await seedRegistry()
+        }
+        if (!registrySseStarted || signal.aborted || push.stopped) return
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, options.sse.reconnectMs)
+          timer?.unref?.()
+        })
+      }
+    }
+    void loop()
+  }
+
   const heartbeatFile = path.join(options.stateDirectory, `${safeSessionId}.heartbeat.json`)
   const removeHeartbeat = async () => {
     await fs.unlink(heartbeatFile).catch((error) => {
@@ -1057,6 +1126,7 @@ export function createPush(ctx, raw, transport, registrations) {
     } finally {
       // SSE не должен зависеть от успеха первого poll: запускаем в любом случае.
       startSse()
+      startRegistrySse()
     }
     // Страховка после ребута/реконсиляции: если поток так и не открылся — пробуем снова.
     sseEnsureTimer = setInterval(() => {
