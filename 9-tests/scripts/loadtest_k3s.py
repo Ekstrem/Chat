@@ -143,11 +143,16 @@ class Stage:
             "p99_ms": round(percentile(lats, 99), 1),
             "max_ms": round(lats[-1], 1) if lats else 0,
             "err_codes": self.err_codes,
-            "msg_cpu_cores": round((after_msg.get("usage_usec", 0) - before_msg.get("usage_usec", 0)) / 1e6 / elapsed, 2),
-            "msg_throttled": after_msg.get("nr_throttled", 0) - before_msg.get("nr_throttled", 0),
-            "pg_cpu_cores": round((after_pg.get("usage_usec", 0) - before_pg.get("usage_usec", 0)) / 1e6 / elapsed, 2),
-            "pg_throttled": after_pg.get("nr_throttled", 0) - before_pg.get("nr_throttled", 0),
         }
+        # CPU/троттлинг читаем, только если есть доступ к kubectl (запуск на k3s-server);
+        # с клиента на другом узле (k3s-worker1) поля пропускаются.
+        if not any("_error" in x for x in (before_msg, after_msg, before_pg, after_pg)):
+            res.update({
+                "msg_cpu_cores": round((after_msg.get("usage_usec", 0) - before_msg.get("usage_usec", 0)) / 1e6 / elapsed, 2),
+                "msg_throttled": after_msg.get("nr_throttled", 0) - before_msg.get("nr_throttled", 0),
+                "pg_cpu_cores": round((after_pg.get("usage_usec", 0) - before_pg.get("usage_usec", 0)) / 1e6 / elapsed, 2),
+                "pg_throttled": after_pg.get("nr_throttled", 0) - before_pg.get("nr_throttled", 0),
+            })
         return res
 
 
