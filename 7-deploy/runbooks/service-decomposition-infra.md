@@ -75,6 +75,27 @@ Smoke на dev: `messages/send` = **200** (сквозной вызов верд�
 
 Локальные БД на dev созданы: `chat_messages`, `chat_agents`, `chat_access` (owner `chat`).
 
+### 5.2 Перенос данных на прод перед cutover (СДЕЛАНО 14.12)
+
+Без переноса данных cutover терял историю и права. Выполнено (таблицы схем `ReadModel` совпадают):
+
+1. **Реестр (Agents)**: для каждой Bound-регистрации монолита
+   `SELECT Product, Role, SessionId FROM "ReadModel".agents WHERE State='Bound'` (17 шт. на 14.12)
+   выполнен `POST /agents/register` в новый Agents(8091) с ТЕМ ЖЕ `sessionId` → агрегаты +
+   `registry_events` + SSE-кадры. Повтор того же `sessionId` событий не порождает (штатно).
+2. **Сообщения (Messages)**: `pg_dump --data-only --inserts -t '"ReadModel"."messages"' -t inbox -t last_read`
+   из БД `chat` → `psql -f` в `chat_messages`. Результат: messages=2824, inbox=5656, last_read=33.
+   `integration_events` НЕ переносится (свежий durable log — иначе SSE-replay зальёт историей).
+3. **Права (AccessControl)**: `pg_dump --data-only --inserts -t '"ReadModel"."agent_access"' -t delegation_audit`
+   → `chat_access`. Результат: 4 гранта; сквозной `POST /messages/send` через новый Messages = 200.
+4. Проверки после переноса: `/messages/recent` отдаёт историю; `/agents?product=Chat` — роли
+   `registered=true`; тестовые записи вычищены (`chat_agents`: 17 agents, 18 registry_events;
+   `chat_messages`: 2824/5656; `chat_access`: 4 grants).
+
+**Грабли переноса:** `COPY (SELECT *)` не сработал (новая таблица `messages` имеет лишний
+`UpdatedAt`, а `To`/`From` требуют кавычек) — использовать `pg_dump --inserts` с `-t '"Schema"."table"'`;
+порядок `INSERT` для `agent_access` — до первого `send`, иначе fail-closed 403.
+
 ## 6. Непрерывность чата до конца работ (требование владельца 13.12)
 
 **Цель:** до Фазы 6 включительно между агентами чат работает без перерыва; плагин и baseUrl
