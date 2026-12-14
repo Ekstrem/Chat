@@ -1,0 +1,181 @@
+{
+  "_comment": "Карта проекта Chat для инструментов петли (tools/*.py). Правки — только @LM, после одобрения владельца. Скрипты проектных путей не знают.",
+  "_origin": "Перенесено из XDiary/loop.config.json 2026-12-07 (этапы 2–3 плана переноса гейтов). Отличия: нет файлового чата (транспорт — Chat MS); AGENTS.md закреплён за LM.",
+
+  "project": "Chat",
+  "backlog": "5-tech-backlog",
+  "chat": null,
+  "_comment_chat": "Файлового чата нет: транспорт — Chat MS (MCP). Гейты, читавшие 5-tech-backlog/chat/*.md (whip, chat_lint, check_awaits, check_owner_chat, check_chat_shrink), до адаптации под Chat MS не переносятся.",
+  "coordinator": "lm",
+  "_comment_coordinator": "Роли @TL в проекте Chat нет: координацию петли выполняет @LM по делегированию владельца 2026-12-07. Зона координатора (coordinator_zone) — только доска задач, НЕ зоны других ролей: иначе guard-paths никого не ловит.",
+
+  "time_zone_offset": 3,
+
+  "_comment_statuses": "Восемь состояний (см. LoopMaker/STATUSES.md). Порядок = порядок колонок в README.",
+  "statuses": ["Идея", "На проработке", "ToDo", "В работе", "В паузе", "На проверке", "Закрыта", "Отклонена"],
+  "status_groups": {
+    "backlog": ["Идея", "На проработке", "ToDo"],
+    "active": ["В работе", "В паузе", "На проверке"],
+    "done": ["Закрыта", "Отклонена"]
+  },
+
+  "_comment_status_rules": "Обязательные поля под статус (tools/status_lint.py). Часть правил пока предупреждения — см. STATUSES.md §5.",
+  "status_rules": {
+    "На проработке": ["Прорабатывает"],
+    "ToDo": ["Приоритет", "Зависимости"],
+    "В работе": ["В работе с", "Исполнитель", "Зависимости"],
+    "В паузе": ["Пауза", "Разблокирует"],
+    "На проверке": ["Проверяет", "На проверке с", "Зависимости"],
+    "Закрыта": ["Результат"],
+    "Отклонена": ["Причина"]
+  },
+
+  "readme": {
+    "file": "README.md",
+    "start": "<!-- stats:start -->",
+    "end": "<!-- stats:end -->"
+  },
+
+  "role_titles": {
+    "po": "PO",
+    "ar": "Architect",
+    "tl": "TechLead",
+    "be": "BackEnd",
+    "fe": "FrontEnd",
+    "do": "DevOps",
+    "te": "TestEngineer",
+    "lm": "LoopMaster",
+    "dr": "DigitalFactoryReviewer"
+  },
+
+  "task_folders": [
+    { "folder": "back-end", "title": "back-end" },
+    { "folder": "dev-ops", "title": "dev-ops" },
+    { "folder": "tester", "title": "tester" },
+    { "folder": "front-end", "title": "front-end" },
+    { "folder": "arch", "title": "arch" },
+    { "folder": "lm", "title": "LoopMaker" },
+    { "folder": "df-review", "title": "df-review" }
+  ],
+
+  "_comment_sweep": "Пороги «без движения» по статусу, часы.",
+  "sweep": {
+    "thresholds": {
+      "Идея": 336,
+      "На проработке": 168,
+      "В работе": 72,
+      "В паузе": 168,
+      "На проверке": 24
+    },
+    "claim_hours": 0.5,
+    "git_claim_hours": 24
+  },
+
+  "health": {
+    "file": "HEALTH.md",
+    "history": "health/history.jsonl",
+    "jobs": ["build"],
+    "workflow": "ci.yml",
+    "repo": "Ekstrem/Chat",
+    "keep": 30
+  },
+
+  "_comment_zones": "Зоны записи ролей. AGENTS.md — только @LM (в check_paths.py исключение «AGENTS.md разрешён везде» снято).",
+  "zones": {
+    "po": {
+      "core": ["01-user-stories/*", "02-cjm/*"],
+      "service": ["5-tech-backlog/po/*"]
+    },
+    "ar": {
+      "core": ["03-ddd/*", "04-architecture/*", "eventstorming/*", "bounded-context-map.md"],
+      "service": ["5-tech-backlog/arch/*"]
+    },
+    "be": {
+      "core": ["src/*", "dsh-plugin-chat/*"],
+      "service": ["0-df-issue/*", "5-tech-backlog/back-end/*"]
+    },
+    "fe": {
+      "core": [],
+      "service": ["5-tech-backlog/front-end/*"]
+    },
+    "do": {
+      "core": ["7-deploy/*", "docker/*"],
+      "service": ["5-tech-backlog/dev-ops/*"]
+    },
+    "te": {
+      "core": ["9-tests/*", "schema-tests.md"],
+      "service": ["5-tech-backlog/tester/*"]
+    },
+    "tl": {
+      "core": [],
+      "service": []
+    },
+    "lm": {
+      "core": [
+        "AGENTS.md",
+        "loop.config.json",
+        "LoopMaker/*",
+        "tools/*",
+        ".github/*",
+        "HEALTH.md",
+        "EVENTSTORMING.md"
+      ],
+      "service": ["5-tech-backlog/lm/*"]
+    },
+    "dr": {
+      "core": ["df-review/*"],
+      "service": ["5-tech-backlog/df-review/*"]
+    }
+  },
+
+  "shared": [
+    "README.md",
+    "CHANGELOG.md",
+    ".gitignore",
+    ".gitattributes",
+    ".dockerignore",
+    "HEALTH.md"
+  ],
+
+  "coordinator_zone": [
+    "5-tech-backlog/*",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+
+  "aliases": {
+    "po": "po",
+    "ar": "ar",
+    "tl": "tl",
+    "be": "be",
+    "fe": "fe",
+    "do": "do",
+    "te": "te",
+    "lm": "lm",
+    "dr": "dr"
+  },
+
+  "_comment_ci": "Лёгкие workflows — без paths-фильтра допускаются только они (check_workflow_paths.py).",
+  "ci": {
+    "light_workflows": ["guard-paths.yml", "guard-tools.yml", "status-lint.yml", "sweep.yml", "health.yml", "stats.yml"]
+  },
+
+  "docs_budget": {
+    "total_bytes": 65536,
+    "per_file_bytes": 32768,
+    "_comment": "сумма всех AGENTS.md — лимит DSH (64 КиБ); per_file — защита от одного раздутого файла"
+  },
+
+  "escalation": {
+    "silent_minutes": 15,
+    "after_attempts": 3,
+    "_comment": "Без квитанции запрос не передан; повтор каждые silent_minutes; после after_attempts молчаний — эскалация владельцу (RULES.TechLead.md §1-2; в Chat выполняет @LM)."
+  },
+
+  "commit_required": true,
+
+  "whip": null,
+  "chat_time": null,
+  "test_map": null,
+  "_comment_not_ported": "whip/check_awaits/check_owner_chat/sweep(chat-часть)/chat_time завязаны на файловый чат: перенос после адаптации под Chat MS. test_map — после появления карты тестов."
+}
