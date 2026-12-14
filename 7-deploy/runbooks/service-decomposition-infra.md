@@ -250,6 +250,49 @@ prod VPS-1 (31.192.111.168)                     k3s-server (10.10.30.10)
 **Замечание:** старый `chat` в списке остаётся, пока жив контейнер `chat-app` (резерв) — его /metrics
 отдаёт relay `/chat`. Вывести из списка = остановить/удалить `chat-app` (решение владельца).
 
+### 7.3 Grafana: имена без `chat-`, среды, стенд в k3s (14.12)
+
+**Имена сервисов без префикса.** В job `chat-prod-metrics` relabel `service`:
+`regex: '10\.10\.30\.10:9116/(?:chat-)?(.+)'` → `chat`→`chat`, `chat-messages`→`messages`,
+`chat-agents`→`agents`, `chat-access`→`access`. Туда же добавлен `metric_relabel_configs`,
+срезающий ведущий `/` у `http_route` (новые сервисы отдают `/messages/send`, старый чат — `messages/send`;
+панели дашборда написаны без слэша).
+
+**Среды.** У целей есть label `env` (`prod` — VPS-1). В дашборд добавлена переменная «Среда»
+(`label_values(http_server_request_duration_seconds_count{product="chat"}, env)`), во все запросы
+панелей добавлен фильтр `env=~"$env"`. Вторая среда — **k3s** (см. ниже).
+
+**Стенд чата в k3s (env=k3s).** Хосты k3s — **aarch64** (Orange Pi), прод — x86_64, qemu-binfmt на проде нет.
+Сборка arm64-образов: на проде `dotnet publish <Api>.csproj -c Release -r linux-arm64 --self-contained false`
+→ минимальный Dockerfile `FROM mcr.microsoft.com/dotnet/aspnet:8.0` + COPY publish →
+`podman build --arch arm64` → `podman save` → tar на k3s-server → `sudo k3s ctr -n k8s.io images import`
+(образы ложатся как `localhost/chat.messages:arm-k3s`, `chat.agents`, `chat.accesscontrol`).
+Манифесты: namespace `chat-k3s`; `chat-pg` (postgres:16, init ConfigMap создаёт `chat_messages|chat_agents|chat_access`);
+деплойменты `chat-messages|chat-agents|chat-access` (nodeSelector `k3s-server`, `AuthMode=bypass` для стенда,
+`imagePullPolicy: Never`, поды с аннотациями `prometheus.io/scrape=true|port|path` и labels
+`app.kubernetes.io/name: messages|agents|access`). Продление: `/hc` readiness/liveness.
+Проверка: `curl <ClusterIP>:8090/messages/send` → 200, `/messages/recent`, `/messages/inbox` → 200,
+таблицы миграций созданы (7/6/5).
+
+**Скрейп k3s-стенда.** Job `chat-k3s-metrics`: `kubernetes_sd role=pod`, namespace `chat-k3s`,
+keep по аннотации `prometheus.io/scrape`, `__address__` = podIP:annotation-port, `service` из
+label `app.kubernetes.io/name`, `env=k3s`, `product=chat`, тот же `metric_relabel_configs` по `http_route`.
+Targets: `chat-k3s-metrics` (3 шт., env=k3s) и `chat-prod-metrics` (4 шт., env=prod) — все `up`.
+
+**Панели дашборда (коммит 284b2ed, дашборд v8+).**
+- RPS: `GET`, `http_request_method="GET"`, `http_route!~"hc|metrics|notifications/stream"` — чтения
+  матпредставлений по всем сервисам (раньше — жёсткий список `messages/...`, поэтому у agents был «No data»);
+- TPS: `POST`, `http_route=~"messages/send|agents/register|agents/deregister"`;
+- для сервис-специфичных панелей добавлен `or vector(0)` (5xx/timeouts/реестр/доставка/авторизация/DB) —
+  чтобы выбранный сервис показывал 0, а не «No data»;
+- «Служебные запросы»: `http_route=~"hc|metrics|notifications/stream"` (слэш срезан relabel'ом);
+- память: `chat_process_memory_working_set_bytes or process_memory_usage_bytes or
+  process_runtime_dotnet_gc_committed_memory_size_bytes`; CPU: `process_cpu_time_seconds_total or
+  chat_process_cpu_time_seconds_total or vector(0)` — **у новых сервисов процессных метрик пока нет**
+  (BE-007 не включает `AddProcessInstrumentation`), поэтому CPU новых = 0/пусто до отдельной задачи @BE;
+- pod-панели: `namespace=~"xdiary-pilot|chat-k3s"`.
+
+
 
 
 
