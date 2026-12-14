@@ -95,6 +95,7 @@ public static class AgentRegistryStreamEndpoint
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(entry.Payload, JsonOptions);
+        SseRegistryMetrics.EventSent(entry.Payload.EventType);
         await context.Response.WriteAsync(
             $"id: {entry.Id}\nevent: {entry.Payload.EventType}\ndata: {payload}\n\n", cancellationToken);
         await context.Response.Body.FlushAsync(cancellationToken);

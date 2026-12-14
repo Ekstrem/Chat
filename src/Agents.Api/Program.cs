@@ -105,7 +105,7 @@ eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>()
 app.MapControllers();
 app.MapRegistryStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
-app.MapGet("/metrics", () => Results.Text("# Agents metrics\n", "text/plain; version=0.0.4"));
+app.MapGet("/metrics", () => Results.Text(SseRegistryMetrics.Render(), "text/plain; version=0.0.4"));
 
 app.Run();
 
