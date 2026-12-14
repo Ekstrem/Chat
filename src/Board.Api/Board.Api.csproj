@@ -9,6 +9,7 @@
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="1.0.0" />
     <PackageReference Include="DigiTFactory.Libraries.Analyzers.Master" Version="0.1.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="8.10.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
   </ItemGroup>
 </Project>

@@ -51,6 +51,22 @@ public sealed class GitSnapshotReader : IGitSnapshotReader
         return StrictUtf8.GetString(bytes);
     }
 
+    public async Task<bool> CommitExistsAsync(string repoRoot, string commitSha, CancellationToken ct)
+    {
+        ValidateRepository(repoRoot);
+        if (commitSha is null || commitSha.Length != 40 || !ShaPattern.IsMatch(commitSha))
+            throw new ArgumentException("Expected a full 40-digit commit SHA.", nameof(commitSha));
+        try
+        {
+            await RunGitAsync(repoRoot, ct, "cat-file", "-e", commitSha + "^{commit}");
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
     public static void ValidatePath(string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath) || relativePath.StartsWith("/", StringComparison.Ordinal)

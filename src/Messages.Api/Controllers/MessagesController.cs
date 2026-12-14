@@ -4,6 +4,7 @@ using Messages.Application.Commands;
 using Messages.Application.Queries;
 using Messages.InternalContracts;
 using MediatR;
+using Messages.Storage;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Messages.Api.Controllers;
@@ -112,6 +113,22 @@ public sealed class MessagesController : ControllerBase
         if (denied is not null) return denied;
 
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
+        var configuration = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var environment = HttpContext.RequestServices.GetRequiredService<IHostEnvironment>();
+        string? verifiedSubject = null;
+        if (environment.IsDevelopment() &&
+            string.Equals(configuration["DevVerdict:Enabled"], "true", StringComparison.OrdinalIgnoreCase) &&
+            configuration["AuthMode"] == "required" &&
+            configuration["Jwt:Issuer"] == "chat-msg-dev" && configuration["Jwt:Audience"] == "chat-messages-dev" &&
+            configuration["DevVerdict:SigningKey"] is { Length: >= 32 } devKey &&
+            devKey != configuration["Jwt:SigningKey"] && devKey != configuration["Jwt:VerifierSigningKey"] &&
+            User.Identity?.IsAuthenticated == true && User.FindFirst("kind")?.Value == "agent" &&
+            User.FindFirst("product")?.Value == "Chat" && User.FindFirst("role")?.Value == request.Role &&
+            request.Product == "Chat")
+        {
+            verifiedSubject = DevVerdictAttestation.CreateProof(request.CorrelationToken, "Chat", request.Role,
+                request.To.Trim(), request.Text, request.Attachments, request.ReplyTo, request.ExtendedFields, devKey);
+        }
         ChatOperationResult result;
         try
         {
@@ -124,7 +141,8 @@ public sealed class MessagesController : ControllerBase
                     request.Text,
                     request.Attachments,
                     request.ReplyTo,
-                    request.ExtendedFields), cancellationToken)
+                    request.ExtendedFields,
+                    verifiedSubject), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (ArgumentException exception)

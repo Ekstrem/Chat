@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
 [assembly: Xunit.CollectionBehavior(DisableTestParallelization = true)]
@@ -19,10 +20,15 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
     private readonly string[] _diaryPaths;
     private readonly long _epoch;
     private readonly string[] _reviewerRoles;
+    private readonly HttpMessageHandler? _verifierHandler;
+    private readonly string? _verdictCardId;
+    private readonly string? _verdictEndpoint;
     private readonly Dictionary<string, string?> _priorEnvironment = new(StringComparer.Ordinal);
 
     public BoardApiFactory(string connection, string repo, string[] chatPaths,
-        string[]? diaryPaths = null, long epoch = 1, string[]? reviewerRoles = null)
+        string[]? diaryPaths = null, long epoch = 1, string[]? reviewerRoles = null,
+        string? verdictCardId = null, HttpMessageHandler? verifierHandler = null,
+        string? verdictEndpoint = null)
     {
         _connection = connection;
         _repo = repo;
@@ -30,6 +36,9 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
         _diaryPaths = diaryPaths ?? Array.Empty<string>();
         _epoch = epoch;
         _reviewerRoles = reviewerRoles ?? Array.Empty<string>();
+        _verdictCardId = verdictCardId;
+        _verifierHandler = verifierHandler;
+        _verdictEndpoint = verdictEndpoint ?? "https://verifier.example.test/messages/board-verdict/verify";
         var early = new Dictionary<string, string?>
         {
             ["ConnectionStrings__BoardDb"] = connection,
@@ -58,6 +67,14 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
                 ? _diaryPaths[index] : null;
             early[$"Board__Projects__Chat__ReviewerRoles__{index}"] = index < _reviewerRoles.Length
                 ? _reviewerRoles[index] : null;
+        }
+        if (verdictCardId is not null)
+        {
+            early["Board__Projects__Chat__KnownRoles__4"] = "@DO";
+            early["Board__Projects__Chat__VerdictVerification__Endpoint"] = _verdictEndpoint;
+            early["Board__Projects__Chat__VerdictVerification__ServiceToken"] = ServiceVerdictToken();
+            early[$"Board__Projects__Chat__VerdictVerification__Cards__{verdictCardId}__ReviewerRole"] = "@AR";
+            early[$"Board__Projects__Chat__VerdictVerification__Cards__{verdictCardId}__ExecutorRole"] = "@DO";
         }
         foreach (var (key, value) in early)
         {
@@ -109,8 +126,31 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
                 settings[$"Board:Projects:XDiary:CardPaths:{index}"] = _diaryPaths[index];
             for (var index = 0; index < _reviewerRoles.Length; index++)
                 settings[$"Board:Projects:Chat:ReviewerRoles:{index}"] = _reviewerRoles[index];
+            if (_verdictCardId is not null)
+            {
+                settings["Board:Projects:Chat:KnownRoles:4"] = "@DO";
+                settings["Board:Projects:Chat:VerdictVerification:Endpoint"] = _verdictEndpoint;
+                settings["Board:Projects:Chat:VerdictVerification:ServiceToken"] = ServiceVerdictToken();
+                settings[$"Board:Projects:Chat:VerdictVerification:Cards:{_verdictCardId}:ReviewerRole"] = "@AR";
+                settings[$"Board:Projects:Chat:VerdictVerification:Cards:{_verdictCardId}:ExecutorRole"] = "@DO";
+            }
             configuration.AddInMemoryCollection(settings);
         });
+        if (_verifierHandler is not null)
+            builder.ConfigureServices(services => services.AddHttpClient<Board.Api.Indexing.BoardVerdictVerifier>()
+                .ConfigurePrimaryHttpMessageHandler(() => _verifierHandler));
+    }
+
+    public static string ServiceVerdictToken()
+    {
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey));
+        var jwt = new JwtSecurityToken("chat", "chat", new[]
+        {
+            new Claim("product", "Chat"), new Claim("kind", "service"),
+            new Claim("scope", "verdict-result-only")
+        }, expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
 
     public static string Token(string product, string role, string kind = "agent")

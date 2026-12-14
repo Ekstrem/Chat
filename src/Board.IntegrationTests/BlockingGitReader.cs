@@ -15,6 +15,9 @@ internal sealed class BlockingGitReader : IGitSnapshotReader
     public Task<string> ReadHeadAsync(string repoRoot, string branch, CancellationToken cancellationToken)
         => _inner.ReadHeadAsync(repoRoot, branch, cancellationToken);
 
+    public Task<bool> CommitExistsAsync(string repoRoot, string commitSha, CancellationToken cancellationToken)
+        => _inner.CommitExistsAsync(repoRoot, commitSha, cancellationToken);
+
     public async Task<string> ReadCardTextAsync(string repoRoot, string commitSha,
         string relativePath, CancellationToken cancellationToken)
     {

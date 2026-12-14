@@ -38,7 +38,7 @@ public sealed class SendMessageHandler : ICommandHandler, IRequestHandler<SendMe
             .GetAggregateWithCompletionAsync(Guid.NewGuid(), cancellationToken)
             .ConfigureAwait(false);
         var (command, versionWarning) = CommandVersion.Resolve(
-            aggregate.Version, request.CorrelationToken, "SendMessage", request.Role);
+            aggregate.Version, request.CorrelationToken, "SendMessage", request.DevVerifiedSubject ?? request.Role);
 
         var result = aggregate.SendMessage(
             command,

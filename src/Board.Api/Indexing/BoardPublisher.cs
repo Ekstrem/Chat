@@ -15,15 +15,17 @@ public sealed class BoardPublisher
     private readonly BoardCardParser _parser;
     private readonly BoardOptions _options;
     private readonly TimeProvider _clock;
+    private readonly BoardVerdictVerifier _verifier;
 
     public BoardPublisher(BoardDbContext db, IGitSnapshotReader git, BoardCardParser parser,
-        IOptions<BoardOptions> options, TimeProvider clock)
+        IOptions<BoardOptions> options, TimeProvider clock, BoardVerdictVerifier verifier)
     {
         _db = db;
         _git = git;
         _parser = parser;
         _options = options.Value;
         _clock = clock;
+        _verifier = verifier;
     }
 
     public async Task PublishAsync(string product, CancellationToken cancellationToken)
@@ -51,8 +53,29 @@ public sealed class BoardPublisher
             foreach (var path in paths)
             {
                 var text = await _git.ReadCardTextAsync(project.RepositoryPath, sha, path, cancellationToken);
-                cards.Add(_parser.Parse(path, text, project.CoordinatorRole,
-                    project.KnownRoles, project.ReviewerRoles));
+                // Card policy is selected by the parsed exact ID, never by untrusted path alone.
+                var parsed = _parser.Parse(path, text, project.CoordinatorRole,
+                    project.KnownRoles, project.ReviewerRoles,
+                    product == "Chat" && (Path.GetFileName(path) == "DO-164.md"
+                        || Path.GetFileName(path).StartsWith("DO-164-", StringComparison.Ordinal))
+                        ? project.VerdictVerification?.Cards.GetValueOrDefault("DO-164") : null);
+                if (parsed.VerdictLink is null && parsed.SubmissionSha is { } pendingSha
+                    && !await _git.CommitExistsAsync(project.RepositoryPath, pendingSha, cancellationToken))
+                    parsed = parsed with { NextAction = null, NextRole = null,
+                        Diagnostic = "Сдача не существует как git commit в доверенном репозитории." };
+                if (parsed.VerdictLink is { } link)
+                {
+                    var exists = await _git.CommitExistsAsync(project.RepositoryPath, link.SubmissionSha, cancellationToken);
+                    bool? matched = exists && project.VerdictVerification is not null
+                        ? await _verifier.VerifyAsync(product, parsed.CardId, link, project.VerdictVerification, cancellationToken)
+                        : null;
+                    parsed = matched == true
+                        ? parsed with { NextAction = link.Verdict == "принято" ? "Закрыть" : "Доработать",
+                            NextRole = link.ExecutorRole, Diagnostic = null }
+                        : parsed with { NextAction = null, NextRole = null,
+                            Diagnostic = exists ? "Вердикт не подтверждён сервисом сообщений." : "Сдача не существует как git commit в доверенном репозитории." };
+                }
+                cards.Add(parsed);
             }
             if (cards.Select(card => card.CardId).Distinct(StringComparer.Ordinal).Count() != cards.Count)
                 throw new InvalidOperationException("Дубли cardId в манифесте");
@@ -87,7 +110,8 @@ public sealed class BoardPublisher
             if (!string.Equals(sha, latestHead, StringComparison.Ordinal))
                 throw new InvalidOperationException("HEAD изменился до публикации; будет повторная сборка");
             if (sync.MaxPublishedEpoch == project.RulesEpoch
-                && active?.CommitSha == sha && active.RulesVersion == rulesVersion)
+                && active?.CommitSha == sha && active.RulesVersion == rulesVersion
+                && await SameCardsAsync(product, active.Generation, cards, cancellationToken))
             {
                 sync.LastCheckedAt = now;
                 sync.LastSuccessfulCheckAt = now;
@@ -133,6 +157,22 @@ public sealed class BoardPublisher
                 observedGeneration, cancellationToken);
             throw;
         }
+    }
+
+    private async Task<bool> SameCardsAsync(string product, long generation,
+        List<BoardSourceCard> cards, CancellationToken cancellationToken)
+    {
+        var previous = await _db.Cards.AsNoTracking()
+            .Where(row => row.Product == product && row.Generation == generation)
+            .OrderBy(row => row.CardId).ToListAsync(cancellationToken);
+        var current = cards.OrderBy(card => card.CardId, StringComparer.Ordinal).ToList();
+        return previous.Count == current.Count && previous.Zip(current).All(pair =>
+            pair.First.CardId == pair.Second.CardId && pair.First.Title == pair.Second.Title
+            && pair.First.Status == pair.Second.Status && pair.First.SourcePath == pair.Second.SourcePath
+            && pair.First.NextAction == pair.Second.NextAction && pair.First.NextRole == pair.Second.NextRole
+            && pair.First.BlockReason == pair.Second.BlockReason
+            && pair.First.UnblockCondition == pair.Second.UnblockCondition
+            && pair.First.Diagnostic == pair.Second.Diagnostic);
     }
 
     private async Task MarkFailureAsync(string product, long rulesEpoch, string? rulesVersion,

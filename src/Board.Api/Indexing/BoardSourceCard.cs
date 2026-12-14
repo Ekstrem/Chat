@@ -9,4 +9,6 @@ public sealed record BoardSourceCard(
     string? NextRole,
     string? BlockReason,
     string? UnblockCondition,
-    string? Diagnostic);
+    string? Diagnostic,
+    BoardVerdictLink? VerdictLink = null,
+    string? SubmissionSha = null);

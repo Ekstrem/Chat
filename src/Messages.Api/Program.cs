@@ -21,6 +21,10 @@ using Messages.DomainServices;
 using Messages.InternalContracts;
 using Messages.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -95,6 +99,32 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHealthChecks();
 builder.Services.AddChatAuthentication(builder.Environment, builder.Configuration);
+var verifierEnabled = builder.Environment.IsDevelopment() &&
+    builder.Configuration["Jwt:VerifierSigningKey"] is { Length: >= 32 } verifierKey &&
+    builder.Configuration["Jwt:VerifierAudience"] is { Length: > 0 } verifierAudience &&
+    verifierAudience == "chat-verdict-dev" && verifierAudience != builder.Configuration["Jwt:Audience"] &&
+    verifierKey != builder.Configuration["Jwt:SigningKey"] &&
+    verifierKey != builder.Configuration["DevVerdict:SigningKey"] &&
+    builder.Configuration["Jwt:VerifierIssuer"] == "chat-verdict-dev" &&
+    builder.Configuration.GetValue<bool>("DevVerdict:Enabled");
+if (verifierEnabled)
+{
+    builder.Services.AddAuthentication().AddJwtBearer("verdict-verifier", options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = builder.Configuration["Jwt:VerifierIssuer"],
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Jwt:VerifierAudience"],
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:VerifierSigningKey"]!)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+}
 builder.Services.AddTransient<ChatAuthenticationMiddleware>();
 
 var app = builder.Build();
@@ -107,6 +137,35 @@ if (!app.Environment.IsEnvironment("Testing"))
 }
 
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if (verifierEnabled)
+    {
+        var verifier = await context.AuthenticateAsync("verdict-verifier");
+        if (verifier.Succeeded && verifier.Principal is not null)
+        {
+            var exactRoute = context.Request.Path.Equals("/messages/board-verdict/verify", StringComparison.Ordinal) &&
+                             HttpMethods.IsPost(context.Request.Method);
+            if (!exactRoute || verifier.Principal.FindFirst("kind")?.Value != "service" ||
+                verifier.Principal.FindFirst("product")?.Value != "Chat" ||
+                !verifier.Principal.HasClaim("scope", "verdict-result-only"))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            context.User = verifier.Principal;
+            context.Items["DevVerifierJwtValidated"] = true;
+        }
+    }
+    if (context.User.Identity?.IsAuthenticated == true &&
+        context.User.HasClaim("scope", "verdict-result-only") &&
+        !context.Items.ContainsKey("DevVerifierJwtValidated"))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    await next(context);
+});
 app.UseMiddleware<ChatAuthenticationMiddleware>();
 
 var eventBus = app.Services.GetRequiredService<IEventBus>();

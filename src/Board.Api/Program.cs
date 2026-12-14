@@ -6,6 +6,7 @@ using Board.Api.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Polly;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("BoardDb")
@@ -25,6 +26,9 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IGitSnapshotReader, GitSnapshotReader>();
 builder.Services.AddSingleton<BoardCardParser>();
+builder.Services.AddHttpClient<BoardVerdictVerifier>()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+    .AddResilienceHandler("verdict-result-only", pipeline => pipeline.AddTimeout(TimeSpan.FromSeconds(5)));
 builder.Services.AddScoped<BoardPublisher>();
 builder.Services.AddScoped<BoardReadService>();
 builder.Services.AddSingleton<BoardCursorCodec>();

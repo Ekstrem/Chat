@@ -34,7 +34,8 @@ public sealed class BoardConcurrencyTests
             delayedGit,
             oldScope.ServiceProvider.GetRequiredService<BoardCardParser>(),
             oldScope.ServiceProvider.GetRequiredService<IOptions<BoardOptions>>(),
-            oldScope.ServiceProvider.GetRequiredService<TimeProvider>());
+            oldScope.ServiceProvider.GetRequiredService<TimeProvider>(),
+            oldScope.ServiceProvider.GetRequiredService<BoardVerdictVerifier>());
         var oldTask = oldPublisher.PublishAsync("Chat", CancellationToken.None);
         try
         {

@@ -37,9 +37,9 @@ public static class ChatAuthentication
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuer = true,
-                        ValidIssuer = "chat",
+                        ValidIssuer = environment.IsDevelopment() ? configuration["Jwt:Issuer"] ?? "chat" : "chat",
                         ValidateAudience = true,
-                        ValidAudience = "chat",
+                        ValidAudience = environment.IsDevelopment() ? configuration["Jwt:Audience"] ?? "chat" : "chat",
                         ValidateIssuerSigningKey = true,
                         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
                         ValidateLifetime = true,

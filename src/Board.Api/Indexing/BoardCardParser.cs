@@ -7,13 +7,16 @@ public sealed class BoardCardParser
 {
     private static readonly Regex Heading = new(@"\A# (?<id>[A-Za-z][A-Za-z0-9]*-[0-9]+)\s+[—–-]\s+(?<title>[^\r\n]+)\z", RegexOptions.CultureInvariant);
     private static readonly Regex Role = new(@"\A@[A-Za-z][A-Za-z0-9_-]*\z", RegexOptions.CultureInvariant);
+    private static readonly Regex FullSha = new(@"\A[0-9a-fA-F]{40}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex ExactGuid = new(@"\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Statuses = new(StringComparer.Ordinal)
     {
         "Идея", "На проработке", "ToDo", "В работе", "В паузе", "На проверке", "Закрыта", "Отклонена"
     };
 
     public BoardSourceCard Parse(string relativePath, string markdown, string? coordinatorRole,
-        IReadOnlyCollection<string> knownRoles, IReadOnlyCollection<string> reviewerRoles)
+        IReadOnlyCollection<string> knownRoles, IReadOnlyCollection<string> reviewerRoles,
+        BoardVerdictCardOptions? verdictPolicy = null)
     {
         GitSnapshotReader.ValidatePath(relativePath);
         ArgumentNullException.ThrowIfNull(markdown);
@@ -56,7 +59,7 @@ public sealed class BoardCardParser
             var colon = line.IndexOf(':');
             if (colon < 1) continue;
             var key = line[..colon];
-            if (key is not ("Статус" or "Исполнитель" or "Вердикт" or "Прорабатывает" or "Проверяет" or "Пауза" or "Разблокирует")) continue;
+            if (key is not ("Статус" or "Исполнитель" or "Вердикт" or "Прорабатывает" or "Проверяет" or "Пауза" or "Разблокирует" or "Сдача" or "Сдача вердикта" or "messageId")) continue;
             if (!fields.TryAdd(key, line[(colon + 1)..].Trim()))
                 throw new InvalidDataException($"Duplicate {key} in '{relativePath}'.");
         }
@@ -64,6 +67,8 @@ public sealed class BoardCardParser
             throw new InvalidDataException($"Missing or unsupported exact status in '{relativePath}'.");
 
         string? nextAction = null, nextRole = null, diagnostic = null;
+        BoardVerdictLink? link = null;
+        string? submissionSha = null;
         var blockReason = fields.GetValueOrDefault("Пауза");
         var unblock = fields.GetValueOrDefault("Разблокирует");
         switch (status)
@@ -95,29 +100,63 @@ public sealed class BoardCardParser
                 break;
             case "На проверке":
                 var verdict = fields.GetValueOrDefault("Вердикт");
-                if (verdict is null)
+                if (verdict is null && fields.Keys.Any(key => key is "Сдача вердикта" or "messageId"))
+                    diagnostic = "Доказательство без поля Вердикт; адресат не определён.";
+                else if (verdict is null)
                 {
+                    var submission = fields.GetValueOrDefault("Сдача");
+                    if (verdictPolicy is not null)
+                    {
+                        if (submission is null || !FullSha.IsMatch(submission))
+                        {
+                            diagnostic = "Для проверки пилотной сдачи требуется полный 40-значный SHA git commit.";
+                            break;
+                        }
+                        submissionSha = submission.ToLowerInvariant();
+                    }
                     nextAction = "Проверить";
                     var requestedReviewer = FieldRole(fields, "Проверяет", knownRoles);
-                    nextRole = requestedReviewer is not null
-                               && reviewerRoles.Contains(requestedReviewer, StringComparer.Ordinal)
-                        ? requestedReviewer : null;
+                    var requestedExecutor = FieldRole(fields, "Исполнитель", knownRoles);
+                    nextRole = verdictPolicy is not null
+                        ? requestedReviewer == verdictPolicy.ReviewerRole
+                          && requestedExecutor == verdictPolicy.ExecutorRole
+                          && requestedReviewer != requestedExecutor ? requestedReviewer : null
+                        : requestedReviewer is not null && reviewerRoles.Contains(requestedReviewer, StringComparer.Ordinal)
+                            ? requestedReviewer : null;
                     if (nextRole is null)
-                        diagnostic = "Не указана роль Проверяет с явным проектным допуском к ревью.";
+                    {
+                        nextAction = null;
+                        diagnostic = verdictPolicy is null
+                            ? "Не указана роль Проверяет с явным проектным допуском к ревью."
+                            : "Нужны явные независимые Проверяет и Исполнитель с допуском только к этой сдаче.";
+                    }
                 }
                 else if (verdict is "доработка" or "принято")
                 {
-                    // Ни положительный, ни отрицательный вердикт без идентификатора сдачи
-                    // не доказывают, что решение относится к текущему результату.
-                    nextAction = "Уточнить вердикт по текущей сдаче";
-                    diagnostic = "Нельзя подтвердить привязку вердикта к текущей сдаче по одному полю Вердикт.";
+                    diagnostic = "Нет валидного доказательства вердикта по текущей сдаче.";
+                    var submission = fields.GetValueOrDefault("Сдача");
+                    var verdictSubmission = fields.GetValueOrDefault("Сдача вердикта");
+                    var messageId = fields.GetValueOrDefault("messageId");
+                    var reviewer = FieldRole(fields, "Проверяет", knownRoles);
+                    var executor = FieldRole(fields, "Исполнитель", knownRoles);
+                    if (verdictPolicy is not null && submission is not null && FullSha.IsMatch(submission)
+                        && string.Equals(submission, verdictSubmission, StringComparison.OrdinalIgnoreCase)
+                        && messageId is not null && ExactGuid.IsMatch(messageId)
+                        && Guid.TryParseExact(messageId, "D", out var parsedId) && parsedId != Guid.Empty
+                        && reviewer is not null && executor is not null && reviewer != executor
+                        && reviewer == verdictPolicy.ReviewerRole && executor == verdictPolicy.ExecutorRole)
+                    {
+                        link = new BoardVerdictLink(parsedId, submission.ToLowerInvariant(), verdict, reviewer, executor);
+                        diagnostic = null;
+                        nextAction = null;
+                    }
                 }
                 else diagnostic = "Неизвестный вердикт; адресат не определён.";
                 break;
         }
         return new BoardSourceCard(id, title, status, relativePath, nextAction, nextRole,
             string.IsNullOrWhiteSpace(blockReason) ? null : blockReason,
-            string.IsNullOrWhiteSpace(unblock) ? null : unblock, diagnostic);
+            string.IsNullOrWhiteSpace(unblock) ? null : unblock, diagnostic, link, submissionSha);
     }
 
     private static string? FieldRole(Dictionary<string, string> fields, string name,

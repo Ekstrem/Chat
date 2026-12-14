@@ -1,3 +1,4 @@
+using AccessControl.Api.Security;
 using AccessControl.Application;
 using AccessControl.Domain;
 using AccessControl.Domain.Abstraction;
@@ -84,6 +85,9 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddHealthChecks();
 builder.Services.AddChatAuthentication(builder.Environment, builder.Configuration);
 builder.Services.AddTransient<ChatAuthenticationMiddleware>();
+if (builder.Configuration.GetValue<bool>("BoardDevAcl:Enabled")
+    && !builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+    throw new InvalidOperationException("BoardDevAcl допускается только в изолированном dev AccessControl");
 
 var app = builder.Build();
 
@@ -96,6 +100,7 @@ if (!app.Environment.IsEnvironment("Testing"))
 
 app.UseAuthentication();
 app.UseMiddleware<ChatAuthenticationMiddleware>();
+app.UseMiddleware<BoardDevServiceScopeMiddleware>();
 
 var eventBus = app.Services.GetRequiredService<IEventBus>();
 eventBus.Subscribe<IAccessControl>(app.Services.GetRequiredService<AccessEventStoreHandler>());

@@ -18,7 +18,11 @@ public static class BoardRulesVersion
             reviewerRoles = project.ReviewerRoles.OrderBy(role => role, StringComparer.Ordinal).ToArray(),
             parser = options.ParserVersion,
             nextAction = options.NextActionVersion,
-            coordinator = project.CoordinatorRole
+            coordinator = project.CoordinatorRole,
+            verdictEndpoint = project.VerdictVerification?.Endpoint,
+            verdictCards = project.VerdictVerification?.Cards.OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => new { cardId = entry.Key, reviewer = entry.Value.ReviewerRole,
+                    executor = entry.Value.ExecutorRole }).ToArray()
         });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
     }

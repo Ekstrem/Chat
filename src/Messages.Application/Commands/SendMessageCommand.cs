@@ -17,4 +17,5 @@ public sealed record SendMessageCommand(
     string Text,
     Guid[]? Attachments = null,
     Guid? ReplyTo = null,
-    Dictionary<string, string>? ExtendedFields = null) : IRequest<ChatOperationResult>;
+    Dictionary<string, string>? ExtendedFields = null,
+    string? DevVerifiedSubject = null) : IRequest<ChatOperationResult>;

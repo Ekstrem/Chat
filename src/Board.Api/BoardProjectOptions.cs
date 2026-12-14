@@ -13,4 +13,5 @@ public sealed class BoardProjectOptions
     /// <summary>Явный доверенный допуск к ревью; членства в KnownRoles недостаточно.</summary>
     public List<string> ReviewerRoles { get; set; } = new();
     public string? CoordinatorRole { get; set; }
+    public BoardVerdictOptions? VerdictVerification { get; set; }
 }
