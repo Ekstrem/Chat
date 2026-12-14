@@ -1,6 +1,6 @@
 # Образы трёх сервисов Chat, опубликованные CI (workflow ci.yml, job docker-services).
-# Зафиксирован последний зелёный build: ce79ccf (ADR-005 Agents SSE, QG green, полный CI).
+# Зафиксирован последний зелёный build: 287dc6a (BE-006 U1-U3 + ADR-005, QG green, полный CI).
 # Формат: <service> <image>:<tag>
-messages      ghcr.io/ekstrem/chat-messages:budget-cqrs-ce79ccf
-agents        ghcr.io/ekstrem/chat-agents:budget-cqrs-ce79ccf
-accesscontrol ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-ce79ccf
+messages      ghcr.io/ekstrem/chat-messages:budget-cqrs-287dc6a
+agents        ghcr.io/ekstrem/chat-agents:budget-cqrs-287dc6a
+accesscontrol ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-287dc6a
