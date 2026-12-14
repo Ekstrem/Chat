@@ -4,6 +4,7 @@ using Agents.InternalContracts.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Repositories;
 using DigiTFactory.Libraries.SeedWorks.Events;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Agents.Storage;
 
@@ -12,13 +13,16 @@ public sealed class AgentEventStoreHandler : IAsyncDomainEventHandler<IAgents>
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly AgentsValueObjectSerializer _serializer;
+    private readonly ILogger<AgentEventStoreHandler> _logger;
 
     public AgentEventStoreHandler(
         IServiceScopeFactory scopeFactory,
-        AgentsValueObjectSerializer serializer)
+        AgentsValueObjectSerializer serializer,
+        ILogger<AgentEventStoreHandler> logger)
     {
         _scopeFactory = scopeFactory;
         _serializer = serializer;
+        _logger = logger;
     }
 
     public async Task HandleAsync(IDomainEvent<IAgents> domainEvent)
@@ -44,7 +48,18 @@ public sealed class AgentEventStoreHandler : IAsyncDomainEventHandler<IAgents>
         }
         if (registryEvent is not null)
         {
-            await registry.AppendAsync(registryEvent, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await registry.AppendAsync(registryEvent, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Registry event {EventType} {Product}/{Role} не записан",
+                    registryEvent.EventType, registryEvent.Product, registryEvent.Role);
+                throw;
+            }
         }
         measurement.Success();
     }
