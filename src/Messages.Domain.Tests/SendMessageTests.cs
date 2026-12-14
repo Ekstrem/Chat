@@ -133,4 +133,40 @@ public sealed class SendMessageTests
         Assert.Equal(version, model.Root.Timestamp);
         Assert.Equal(version, model.Version);
     }
+
+    [Theory]
+    [InlineData("текст\u0000")]
+    [InlineData("текст\u0008")]
+    [InlineData("текст\u001F")]
+    public void SendMessage_When_ControlCharacters_Should_Reject(string text)
+    {
+        var result = MessageFixture.EmptyAggregate().SendMessage(
+            MessageFixture.Command("SendMessage"), MessageFixture.Product, MessageFixture.Role,
+            "@DO", text, null, null, null);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+    }
+
+    [Fact]
+    public void SendMessage_When_LoneSurrogate_Should_Reject()
+    {
+        var result = MessageFixture.EmptyAggregate().SendMessage(
+            MessageFixture.Command("SendMessage"), MessageFixture.Product, MessageFixture.Role,
+            "@DO", "текст \uD800", null, null, null);
+
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+    }
+
+    [Theory]
+    [InlineData("Привет, мир")]
+    [InlineData("😀 emoji")]
+    public void SendMessage_When_ValidUtf8_Should_Accept(string text)
+    {
+        var result = MessageFixture.EmptyAggregate().SendMessage(
+            MessageFixture.Command("SendMessage"), MessageFixture.Product, MessageFixture.Role,
+            "@DO", text, null, null, null);
+
+        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal(text, ((IMessagesAnemicModel)result.BusinessOperationData.Model).Text.Value);
+    }
 }

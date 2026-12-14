@@ -37,6 +37,30 @@ internal sealed class MessageText : IMessageText
             return false;
         }
 
+        if (text.Any(ch => char.IsControl(ch) && ch != '\n' && ch != '\r' && ch != '\t'))
+        {
+            reason = "text: управляющие символы запрещены (кроме \\n, \\r, \\t)";
+            return false;
+        }
+
+        for (var index = 0; index < text.Length; index += 1)
+        {
+            if (char.IsHighSurrogate(text[index]))
+            {
+                if (index + 1 >= text.Length || !char.IsLowSurrogate(text[index + 1]))
+                {
+                    reason = "text: одиночный суррогат UTF-16 запрещён";
+                    return false;
+                }
+                index += 1;
+            }
+            else if (char.IsLowSurrogate(text[index]))
+            {
+                reason = "text: одиночный суррогат UTF-16 запрещён";
+                return false;
+            }
+        }
+
         if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxBytes)
         {
             reason = $"text: превышен предел {MaxBytes} байт UTF-8";

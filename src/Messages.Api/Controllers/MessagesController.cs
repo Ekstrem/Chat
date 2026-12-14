@@ -101,24 +101,62 @@ public sealed class MessagesController : ControllerBase
             return BadRequest(ChatOperationResult.Fail("correlationToken: обязателен и не может быть пустым"));
         }
 
+        var utf8Error = InvalidUtf8Reason(request.Text);
+        if (utf8Error is not null)
+        {
+            return BadRequest(ChatOperationResult.Fail(utf8Error));
+        }
+
         var denied = RequireSelf(request.Product, request.Role);
         denied ??= await RequireWriteTargets(request.Product, request.To);
         if (denied is not null) return denied;
 
         HttpContext.Items["ChatCorrelationToken"] = request.CorrelationToken;
-        var result = await _mediator
-            .Send(new SendMessageCommand(
-                request.CorrelationToken,
-                request.Product,
-                request.Role,
-                NormalizeWriteTargets(request.To),
-                request.Text,
-                request.Attachments,
-                request.ReplyTo,
-                request.ExtendedFields), cancellationToken)
-            .ConfigureAwait(false);
+        ChatOperationResult result;
+        try
+        {
+            result = await _mediator
+                .Send(new SendMessageCommand(
+                    request.CorrelationToken,
+                    request.Product,
+                    request.Role,
+                    NormalizeWriteTargets(request.To),
+                    request.Text,
+                    request.Attachments,
+                    request.ReplyTo,
+                    request.ExtendedFields), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ChatOperationResult.Fail(exception.Message));
+        }
 
         return ToActionResult(result);
+    }
+
+    /// <summary>U2 BE-006: невалидный UTF-8/управляющие отвергаются на границе, без замены.</summary>
+    private static string? InvalidUtf8Reason(string? text)
+    {
+        if (text is null) return "text: обязателен";
+        if (text.Contains('\uFFFD', StringComparison.Ordinal))
+            return "text: невалидный UTF-8 (обнаружен U+FFFD)";
+        if (text.Any(ch => char.IsControl(ch) && ch != '\n' && ch != '\r' && ch != '\t'))
+            return "text: управляющие символы запрещены (кроме \\n, \\r, \\t)";
+        for (var index = 0; index < text.Length; index += 1)
+        {
+            if (char.IsHighSurrogate(text[index]))
+            {
+                if (index + 1 >= text.Length || !char.IsLowSurrogate(text[index + 1]))
+                    return "text: одиночный суррогат UTF-16 запрещён";
+                index += 1;
+            }
+            else if (char.IsLowSurrogate(text[index]))
+            {
+                return "text: одиночный суррогат UTF-16 запрещён";
+            }
+        }
+        return null;
     }
 
     /// <summary>Messages.AddAttachment — добавить вложение.</summary>
