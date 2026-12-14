@@ -72,9 +72,7 @@ public sealed class MessageLifecycleTests
     [Fact]
     public void ReadMessage_When_EmptyAddressee_Should_Reject()
     {
-        var result = MessageFixture.ExistingMessage()
-            .ReadMessage(MessageFixture.Command("ReadMessage", 5), "  ");
-
-        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+        Assert.Throws<ArgumentException>(() => MessageFixture.ExistingMessage()
+            .ReadMessage(MessageFixture.Command("ReadMessage", 5), "  "));
     }
 }

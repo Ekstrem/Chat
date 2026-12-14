@@ -31,10 +31,8 @@ public sealed class ValidatorCoverageTests
     [Fact]
     public void ExistingMessageValidator_When_NewAggregate_ShouldReject_ReadMessage()
     {
-        var result = MessageFixture.EmptyAggregate()
-            .ReadMessage(MessageFixture.Command("ReadMessage", 5), "@DO");
-
-        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
+        Assert.Throws<ArgumentException>(() => MessageFixture.EmptyAggregate()
+            .ReadMessage(MessageFixture.Command("ReadMessage", 5), "@DO"));
     }
 
     [Fact]

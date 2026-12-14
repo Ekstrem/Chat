@@ -34,14 +34,14 @@ internal sealed class Aggregate : IMessagesAggregate
         Guid? replyTo,
         IReadOnlyDictionary<string, string>? extendedFields)
     {
-        if (!MessageText.TryCreate(text, out var messageText, out var textReason))
+        if (!MessageText.TryCreate(text, out var messageText, out _))
         {
-            throw new ArgumentException(textReason, nameof(text));
+            messageText = MessageText.Empty();
         }
 
-        if (!MessageAddressee.TryCreate(to, product, out var addressee, out var toReason))
+        if (!MessageAddressee.TryCreate(to, product, out var addressee, out _))
         {
-            throw new ArgumentException(toReason, nameof(to));
+            addressee = MessageAddressee.Empty();
         }
 
         var version = ResolveVersion(command);
@@ -72,11 +72,6 @@ internal sealed class Aggregate : IMessagesAggregate
 
     public AggregateResult<IMessages, IMessagesAnemicModel> AddAttachment(ICommandToAggregate command, Guid attachmentId)
     {
-        if (!new ExistingMessageValidator().IsSatisfiedBy(CurrentData()))
-        {
-            throw new InvalidOperationException(new ExistingMessageValidator().Reason);
-        }
-
         if (attachmentId == Guid.Empty)
         {
             throw new ArgumentException("attachmentId: идентификатор вложения обязателен", nameof(attachmentId));
@@ -108,11 +103,6 @@ internal sealed class Aggregate : IMessagesAggregate
 
     public AggregateResult<IMessages, IMessagesAnemicModel> ReadMessage(ICommandToAggregate command, string addressee)
     {
-        if (!new ExistingMessageValidator().IsSatisfiedBy(CurrentData()))
-        {
-            throw new InvalidOperationException(new ExistingMessageValidator().Reason);
-        }
-
         if (!MessageAddressee.TryCreate(addressee, _model.Root.Product, out var readerValue, out var readerReason) ||
             readerValue.Items.Count != 1 ||
             string.Equals(readerValue.Items[0].Role, "ALL", StringComparison.OrdinalIgnoreCase))
