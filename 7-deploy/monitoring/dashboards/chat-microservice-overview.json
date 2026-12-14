@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "id": null,
+  "id": 51,
   "panels": [
     {
       "description": "Reads per second — GET-запросы к материализованным представлениям (inbox/recent/search/read-cursor). Без /hc, /metrics, /stream.",
@@ -39,7 +39,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_request_method=\"GET\", http_route=~\"messages/inbox|messages/recent|messages/search|messages/read-cursor\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_request_method=\"GET\", http_route!~\"hc|metrics|notifications/stream\"}[5m])) or vector(0)",
           "legendFormat": "RPS",
           "refId": "A"
         }
@@ -82,7 +82,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_request_method=\"POST\", http_route=~\"messages/send|agents\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_request_method=\"POST\", http_route=~\"messages/send|agents/register|agents/deregister\"}[5m])) or vector(0)",
           "legendFormat": "TPS",
           "refId": "A"
         }
@@ -132,7 +132,7 @@
       },
       "targets": [
         {
-          "expr": "100 * sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"5..\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "expr": "100 * sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=~\"5..\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])) or vector(0)",
           "refId": "A"
         }
       ],
@@ -178,7 +178,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\"}[5m])))",
           "refId": "A"
         }
       ],
@@ -219,7 +219,7 @@
       },
       "targets": [
         {
-          "expr": "http_server_active_requests{service=~\"$service\"}",
+          "expr": "http_server_active_requests{service=~\"$service\", env=~\"$env\"}",
           "refId": "A"
         }
       ],
@@ -257,7 +257,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"$route\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[5m]))",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -296,7 +296,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (http_request_method) (rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "expr": "sum by (http_request_method) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m]))",
           "legendFormat": "{{http_request_method}}",
           "refId": "A"
         }
@@ -335,7 +335,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m]))",
           "legendFormat": "{{http_response_status_code}}",
           "refId": "A"
         }
@@ -374,22 +374,22 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"$route\"}[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[5m])))",
           "legendFormat": "P50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.90, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"$route\"}[5m])))",
+          "expr": "histogram_quantile(0.90, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[5m])))",
           "legendFormat": "P90",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"$route\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[5m])))",
           "legendFormat": "P95",
           "refId": "C"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"$route\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[5m])))",
           "legendFormat": "P99",
           "refId": "D"
         }
@@ -416,7 +416,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (le) (increase(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"$route\"}[2m]))",
+          "expr": "sum by (le) (increase(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"$route\"}[2m]))",
           "refId": "A"
         }
       ],
@@ -454,7 +454,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"5..\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=~\"5..\"}[5m])) or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -493,7 +493,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"4..\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=~\"4..\"}[5m])) or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -536,7 +536,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=\"504\"}[1h]))",
+          "expr": "sum(increase(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=\"504\"}[1h])) or vector(0)",
           "refId": "A"
         }
       ],
@@ -587,7 +587,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.5\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", le=\"0.5\"}[5m]))",
           "legendFormat": "медленнее 500мс, req/s",
           "refId": "A"
         }
@@ -626,7 +626,7 @@
       },
       "targets": [
         {
-          "expr": "rate(chat_process_cpu_time_seconds_total{service=~\"$service\"}[5m]) * 100",
+          "expr": "(rate(process_cpu_time_seconds_total{service=~\"$service\", env=~\"$env\"}[5m]) * 100 or rate(chat_process_cpu_time_seconds_total{service=~\"$service\", env=~\"$env\"}[5m]) * 100) or vector(0)",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -665,7 +665,7 @@
       },
       "targets": [
         {
-          "expr": "chat_process_memory_working_set_bytes{service=~\"$service\"}",
+          "expr": "(chat_process_memory_working_set_bytes{service=~\"$service\", env=~\"$env\"} or process_memory_usage_bytes{service=~\"$service\", env=~\"$env\"} or process_runtime_dotnet_gc_committed_memory_size_bytes{service=~\"$service\", env=~\"$env\"})",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -703,17 +703,17 @@
       },
       "targets": [
         {
-          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", generation=\"gen0\"}[1m])",
+          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", env=~\"$env\", generation=\"gen0\"}[1m])",
           "legendFormat": "Gen0",
           "refId": "A"
         },
         {
-          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", generation=\"gen1\"}[1m])",
+          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", env=~\"$env\", generation=\"gen1\"}[1m])",
           "legendFormat": "Gen1",
           "refId": "B"
         },
         {
-          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", generation=\"gen2\"}[1m])",
+          "expr": "rate(process_runtime_dotnet_gc_collections_count_total{service=~\"$service\", env=~\"$env\", generation=\"gen2\"}[1m])",
           "legendFormat": "Gen2",
           "refId": "C"
         }
@@ -752,7 +752,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (generation) (process_runtime_dotnet_gc_heap_size_bytes{service=~\"$service\"})",
+          "expr": "sum by (generation) (process_runtime_dotnet_gc_heap_size_bytes{service=~\"$service\", env=~\"$env\"})",
           "legendFormat": "Gen{{generation}}",
           "refId": "A"
         }
@@ -791,7 +791,7 @@
       },
       "targets": [
         {
-          "expr": "process_runtime_dotnet_gc_committed_memory_size_bytes{service=~\"$service\"}",
+          "expr": "process_runtime_dotnet_gc_committed_memory_size_bytes{service=~\"$service\", env=~\"$env\"}",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -830,7 +830,7 @@
       },
       "targets": [
         {
-          "expr": "rate(process_runtime_dotnet_exceptions_count_total{service=~\"$service\"}[5m])",
+          "expr": "rate(process_runtime_dotnet_exceptions_count_total{service=~\"$service\", env=~\"$env\"}[5m]) or vector(0)",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -869,7 +869,7 @@
       },
       "targets": [
         {
-          "expr": "kestrel_active_connections{service=~\"$service\"}",
+          "expr": "kestrel_active_connections{service=~\"$service\", env=~\"$env\"}",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -908,7 +908,7 @@
       },
       "targets": [
         {
-          "expr": "rate(kestrel_connection_duration_seconds_count{service=~\"$service\"}[5m])",
+          "expr": "rate(kestrel_connection_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])",
           "legendFormat": "new/s",
           "refId": "A"
         }
@@ -947,7 +947,7 @@
       },
       "targets": [
         {
-          "expr": "kestrel_queued_connections{service=~\"$service\"}",
+          "expr": "kestrel_queued_connections{service=~\"$service\", env=~\"$env\"}",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -994,7 +994,7 @@
       },
       "targets": [
         {
-          "expr": "increase(kube_pod_container_status_restarts_total{namespace=\"xdiary-pilot\", pod=~\"$pod\"}[24h])",
+          "expr": "increase(kube_pod_container_status_restarts_total{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\"}[24h])",
           "refId": "A"
         }
       ],
@@ -1031,12 +1031,12 @@
       },
       "targets": [
         {
-          "expr": "rate(container_cpu_usage_seconds_total{namespace=\"xdiary-pilot\", pod=~\"$pod\"}[5m])",
+          "expr": "rate(container_cpu_usage_seconds_total{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\"}[5m])",
           "legendFormat": "usage",
           "refId": "A"
         },
         {
-          "expr": "kube_pod_container_resource_limits{namespace=\"xdiary-pilot\", pod=~\"$pod\", resource=\"cpu\"}",
+          "expr": "kube_pod_container_resource_limits{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\", resource=\"cpu\"}",
           "legendFormat": "limit",
           "refId": "B"
         }
@@ -1074,12 +1074,12 @@
       },
       "targets": [
         {
-          "expr": "container_memory_working_set_bytes{namespace=\"xdiary-pilot\", pod=~\"$pod\"}",
+          "expr": "container_memory_working_set_bytes{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\"}",
           "legendFormat": "usage",
           "refId": "A"
         },
         {
-          "expr": "kube_pod_container_resource_limits{namespace=\"xdiary-pilot\", pod=~\"$pod\", resource=\"memory\"}",
+          "expr": "kube_pod_container_resource_limits{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\", resource=\"memory\"}",
           "legendFormat": "limit",
           "refId": "B"
         }
@@ -1118,12 +1118,12 @@
       },
       "targets": [
         {
-          "expr": "rate(container_network_receive_bytes_total{namespace=\"xdiary-pilot\", pod=~\"$pod\"}[5m])",
+          "expr": "rate(container_network_receive_bytes_total{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\"}[5m])",
           "legendFormat": "RX",
           "refId": "A"
         },
         {
-          "expr": "rate(container_network_transmit_bytes_total{namespace=\"xdiary-pilot\", pod=~\"$pod\"}[5m])",
+          "expr": "rate(container_network_transmit_bytes_total{namespace=~\"xdiary-pilot|chat-k3s\", pod=~\"$pod\"}[5m])",
           "legendFormat": "TX",
           "refId": "B"
         }
@@ -1162,7 +1162,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m])) - sum by (http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.1\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])) - sum by (http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", le=\"0.1\"}[5m]))",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -1203,7 +1203,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - (sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", le=\"0.1\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))))",
+          "expr": "100 * (1 - (sum(rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", le=\"0.1\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m]))))",
           "legendFormat": "доля >100мс",
           "refId": "A"
         }
@@ -1242,7 +1242,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(db_client_commands_duration_seconds_count{service=~\"$service\"}[5m])) - sum(rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", le=\"100\"}[5m]))",
+          "expr": "sum(rate(db_client_commands_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])) - sum(rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", le=\"100\"}[5m])) or vector(0)",
           "legendFormat": ">100мс",
           "refId": "A"
         }
@@ -1281,7 +1281,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", env=~\"$env\"}[5m]))) or vector(0)",
           "legendFormat": "p50",
           "refId": "A"
         },
@@ -1290,7 +1290,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", env=~\"$env\"}[5m]))) or vector(0)",
           "legendFormat": "p95",
           "refId": "B"
         },
@@ -1299,7 +1299,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(db_client_commands_duration_seconds_bucket{service=~\"$service\", env=~\"$env\"}[5m]))) or vector(0)",
           "legendFormat": "p99",
           "refId": "C"
         }
@@ -1353,7 +1353,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"agents.*\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"agents.*\"}[5m])) or vector(0)",
           "legendFormat": "agents.*",
           "refId": "A"
         }
@@ -1391,7 +1391,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"agents.*\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"agents.*\"}[5m])) or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -1430,7 +1430,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"agents.*\"}[5m]))) * 1000",
+          "expr": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"agents.*\"}[5m]))) * 1000 or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -1482,7 +1482,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"401|403\"}[5m]))",
+          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=~\"401|403\"}[5m])) or vector(0)",
           "legendFormat": "{{http_response_status_code}}",
           "refId": "A"
         }
@@ -1522,7 +1522,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_response_status_code=~\"401|403\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "expr": "100 * sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_response_status_code=~\"401|403\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\"}[5m])) or vector(0)",
           "legendFormat": "отказы %",
           "refId": "A"
         }
@@ -1561,7 +1561,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"agents\", http_request_method=\"POST\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"agents\", http_request_method=\"POST\"}[5m])) or vector(0)",
           "legendFormat": "POST /agents (register/deregister)",
           "refId": "A"
         }
@@ -1612,7 +1612,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"messages.*\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"messages.*\"}[5m])) or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -1650,7 +1650,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route=~\"messages.*\"}[5m]))) * 1000",
+          "expr": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", env=~\"$env\", http_route=~\"messages.*\"}[5m]))) * 1000 or vector(0)",
           "legendFormat": "{{http_route}}",
           "refId": "A"
         }
@@ -1689,7 +1689,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"agents.*\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"agents.*\"}[5m])) or vector(0)",
           "legendFormat": "Служебный поллинг реестра (agents/*, НЕ бизнес-метрика)",
           "refId": "A"
         }
@@ -1728,7 +1728,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route=~\"/hc|/metrics|/notifications/stream\"}[5m]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service=~\"$service\", env=~\"$env\", http_route=~\"hc|metrics|notifications/stream\"}[5m]))",
           "legendFormat": "служебные",
           "refId": "A"
         }
@@ -1763,6 +1763,32 @@
         "query": {
           "query": "label_values(http_server_request_duration_seconds_count{product=\"chat\"}, service)",
           "refId": "q1"
+        },
+        "refresh": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "includeAll": true,
+        "label": "Среда",
+        "multi": true,
+        "name": "env",
+        "query": {
+          "query": "label_values(http_server_request_duration_seconds_count{product=\"chat\"}, env)",
+          "refId": "qEnv"
         },
         "refresh": 1,
         "type": "query"
@@ -1816,5 +1842,5 @@
   "timezone": "browser",
   "title": "Microservice Overview — Chat (ADR-037 §4)",
   "uid": "chat-microservice-overview",
-  "version": 7
+  "version": 9
 }
