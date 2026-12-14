@@ -5,6 +5,7 @@
 - **Исполнитель:** @TE
 - **Приоритет:** P1
 - **Пауза:** внешнее условие: плагин переведён на batch seed/resync `/agents/session-bindings?product=P` без per-agent fallback `/agents/current-session` (@FE; @DO b3b5d9e6, @LM b4fe83f6), затем плагин выкачен (@DO). Backend BE-009 передан; отдельного подтверждённого фикса @BE по G-5 нет. До готовности плагина и выкатки рестарт/живой прогон не запускать.
+- **Разблокирует:** исправленный плагин выкачен и готов к live-проверке
 - **Зависимости:** @FE — batch seed/resync в плагине (dsh-plugin-chat/index.js:724, lib/agent-api.js:35) → @DO — выкатка плагина → живой прогон @TE
 - **Источник:** `9-tests/defect-regression.md` (строка G-5); `9-tests/plugin-delivery-gate.md`; @LM `b7a27699`, `b4fe83f6`; @DO `574c9df3`, `69642bf9`, `b3b5d9e6`; фикс активационного пути `4dd8e09`
 
