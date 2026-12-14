@@ -1,0 +1,32 @@
+# Пилот gRPC: оракул приёмки CurrentSession на dev
+
+Задание @BE + @DO: d85982db. Статус: TestServer + локальный PostgreSQL проверены @AR (8/8, без пропусков); прямой Kestrel проверен @BE для 6f096d7 (см. [отчёт BE-008](../back-end/BE-008-grpc-current-session-dev.md#L56-L63)); путь через оба шлюза пока не подтверждён. Лог независимого повтора: `.grpc-verification/Agents.IntegrationTests.log`, SHA-256 `DB9B2801EB34374293253AC9BBD19CB7B522E5519B1D0BDCC64E74D2A6713571`. Повтор из корня при настроенном CHAT_TEST_POSTGRES на изолированный локальный PostgreSQL и актуальной Release-сборке: `dotnet run --project tools/TestRunner -- src/Agents.IntegrationTests/bin/Release/net8.0/Agents.IntegrationTests.dll --report 5-tech-backlog/arch/.grpc-verification`. Это проверка транспорта, не решение о смене рабочего API. Прод, подписки SSE и таймеры плагина не изменяются.
+
+## Согласованный wire-контракт (8f22b132 → d37f044a)
+
+Unary `/chat.agents.v1.AgentsQueryService/CurrentSession`, proto3. `CurrentSessionRequest`: string product=1, string role=2. `SessionView`: string product=1, string role=2, string session_id=3, int64 registered_at=4 (Unix ms). Для прогона использовать версионированный дескриптор реализации; server reflection не требуется. Это дополнительный dev-only binding, не замена рабочего HTTP API.
+
+## Сравнение на одной тестовой привязке
+
+Эталон: GET /agents/current-session, обработчик CurrentSessionQuery; без bypass. Выполнить строки с одинаковыми входами по REST, затем gRPC напрямую к dev Agents и через приватный Caddy → Gravitee → тот же Agents. JWT в отчёт не включать.
+
+| Вход | REST | gRPC напрямую и через шлюзы |
+|---|---|---|
+| Сервисный JWT, существующая привязанная тестовая роль | 200 | OK (0); product, role, sessionId одинаковы, registeredAt равен исходному int64 Unix ms без округления (при сравнении JSON нормализовать число и строковое представление int64) |
+| Сервисный JWT, несуществующая тестовая роль | 404 | NOT_FOUND (5), без SessionView |
+| Без токена | 401 | UNAUTHENTICATED (16), без SessionView |
+| Валидный обычный агент, существующая или отсутствующая роль | 403 до поиска | PERMISSION_DENIED (7) в обоих случаях, без раскрытия наличия роли |
+
+## Локальная воспроизводимость (без прокси)
+
+Повтор на отдельной свежей Release-сборке: `dotnet build src/Agents.IntegrationTests -c Release --artifacts-path src/.verify/grpc-ar21 -warnaserror`, затем `dotnet run --no-build --project tools/TestRunner -- src/.verify/grpc-ar21/bin/Agents.IntegrationTests/release/Agents.IntegrationTests.dll --report 5-tech-backlog/arch/.grpc-verification-round21`. Нужны предварительно собранный TestRunner и CHAT_TEST_POSTGRES, указывающий на локальный тестовый PostgreSQL. Результат: 8/8; проверяются HTTP 200, application/grpc и явный grpc-status 0/5/7/16 в headers или trailers. Каталог артефактов держать под src (там Chat.sln): при размещении вне дерева решения WebApplicationFactory не находит content root. Это **не** замер на сетевых прокси.
+
+## Проверка на маршруте (dev)
+
+Контрольный вызов и вызов через шлюзы выполнять на одной привязке без перерегистрации между запросами. Инструмент `tools/GrpcCurrentSessionProbe` из коммита `6f096d7` делает **два** RPC на один запуск (типизированный и сырой HTTP/2). Поэтому `rc=0` недостаточно: принять строку только при совпадении ожидаемого `status`, `GrpcStatus`, `GrpcStatusPresent=true`, `HttpStatus=200`, `ContentType=application/grpc`. Коррелировать оба вызова с журналами указанных dev-инстансов; API key/JWT и реальные sessionId в журналах не сохранять. На dev Caddy уже дал 502 при попытке h2c на REST-порту 8091 (@DO c25ecbf4) — это отрицательный контроль, не результат проверки Gravitee. Для итогового прогона нужен отдельный HTTP/2 listener; отсутствие listener или промежуточного шлюза означает «не проверено», а не «gRPC не поддерживается».
+
+## Доказательства
+
+- Зафиксировать версии, SHA protobuf-контракта и образа, конфигурацию HTTP/2 на обоих прокси-хопах и команды повтора с плейсхолдерами токенов. Не публиковать внутренний RPC в интернет.
+- Для внешнего к сервису вызова: корреляция тестового запроса в журналах Caddy и Gravitee и ответ именно dev Agents. HTTP 200 сам по себе не доказывает grpc-status OK; фиксировать статус, видимый gRPC-клиентом, также на негативных случаях. Различать настоящий grpc-status (включая trailers-only ответ) и статус, синтезированный клиентом из HTTP 401/403 без grpc-status. Указывать Content-Type и наличие grpc-status без записи Authorization. Первый подтверждает передачу статуса, второй — только отказ в доступе. Контрпример с HTTP 401 text/plain, который grpcurl показывает как Unauthenticated: [Gravitee 4.4, Example 3, Step 2](https://documentation.gravitee.io/apim/4.4/using-the-product/most-common-use-cases/secure-and-expose-grpc-services-with-gravitee.md).
+- Проверить штатный REST и SSE после включения тестового маршрута. Прямой вызов, TestServer и маршрут только через Caddy — полезные промежуточные проверки, но не end-to-end. Закрытие — после независимого повтора и зелёных QG.
