@@ -60,8 +60,11 @@ public sealed class QueryController : ControllerBase
     private bool AuthorizedFor(string product, out string? role)
     {
         role = User.FindFirst("role")?.Value;
-        return _options.Projects.ContainsKey(product)
+        // Пилотная очередь предназначена только личной роли, не общей service-идентичности.
+        return _options.Projects.TryGetValue(product, out var project)
                && string.Equals(User.FindFirst("product")?.Value, product, StringComparison.Ordinal)
-               && !string.IsNullOrWhiteSpace(role);
+               && string.Equals(User.FindFirst("kind")?.Value, "agent", StringComparison.Ordinal)
+               && role is not null
+               && project.KnownRoles.Contains(role, StringComparer.Ordinal);
     }
 }

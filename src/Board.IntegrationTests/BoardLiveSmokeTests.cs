@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using Board.Api.Queries;
+using Board.QueryProbe;
 using Xunit;
 
 namespace Board.IntegrationTests;
@@ -35,6 +36,12 @@ public sealed class BoardLiveSmokeTests
         start.ArgumentList.Add(binary);
         start.ArgumentList.Add("--urls");
         start.ArgumentList.Add($"http://127.0.0.1:{port}");
+        // Тест стартует только со своим манифестом: никакие env других фабрик/продуктов
+        // не должны попадать в отдельный Kestrel-процесс и создавать ложные карточки.
+        foreach (var key in start.Environment.Keys
+                     .Where(key => key.StartsWith("Board__Projects__", StringComparison.OrdinalIgnoreCase))
+                     .ToArray())
+            start.Environment.Remove(key);
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ConnectionStrings__BoardDb"] = database.ConnectionString;
         start.Environment["Jwt__SigningKey"] = "board-fixture-only-signing-key-not-for-production-2026";
@@ -83,6 +90,16 @@ public sealed class BoardLiveSmokeTests
             client.DefaultRequestHeaders.Authorization = null;
             using var denied = await client.GetAsync("/api/boards/Chat/my-actions");
             Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using var queryOutput = new StringWriter();
+            using var queryErrors = new StringWriter();
+            var queryExit = await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE",
+                BoardApiFactory.Token("Chat", "@BE"), queryOutput, queryErrors, CancellationToken.None);
+            Assert.Equal(0, queryExit);
+            Assert.Contains("my-actions: freshness=fresh", queryOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("cards: freshness=fresh", queryOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("commitSha=" + sha, queryOutput.ToString(), StringComparison.Ordinal);
+            Assert.Contains("sourcePath=cards/BE-001.md", queryOutput.ToString(), StringComparison.Ordinal);
+            Assert.Equal(string.Empty, queryErrors.ToString());
         }
         finally
         {

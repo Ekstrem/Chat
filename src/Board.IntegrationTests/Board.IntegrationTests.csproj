@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Board.Api\Board.Api.csproj" />
+    <ProjectReference Include="..\Board.QueryProbe\Board.QueryProbe.csproj" />
   </ItemGroup>
 </Project>

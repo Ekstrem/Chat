@@ -9,6 +9,16 @@
 - `GET /api/boards/{product}/cards`, `cards/{cardId}`, `my-actions`: JWT `product/role` проверяется до чтения; чужой проект 403, без JWT 401. Cursor подписан и привязан к поколению/продукту/роли/фильтру; смена поколения 409. Без публикации 503, пустой успешный список 200 [], при ошибке предыдущий снимок помечается stale. Ответы — только Read Store, источник в Card через `sourcePath` + `snapshot.commitSha`.
 - Неопределённая роль — `nextRole=null` + диагностика; голое `Вердикт: принято/доработка` без привязки к текущей сдаче не назначает роль. Разметка `**Статус:**` обязательна, включая штатный формат списка `- **Статус:**` (`- Статус:` невалиден). Все структурированные поля читаются как с Markdown-маркером списка, так и без него. Для `На проверке` известная роль не получает поручение без явного допуска в `ReviewerRoles`; без политики — diagnostic/null.
 
+## Самостоятельная роль: QueryProbe
+
+@DO один раз задаёт каждой рабочей сессии **свой** `BOARD_URL` (приватный dev), `BOARD_PRODUCT=Chat`, `BOARD_ROLE=@роль` и `BOARD_TOKEN` (личный короткоживущий JWT в защищённой переменной, не в аргументах/логе; `kind=agent`). Роль сама запускает одну команду:
+
+```powershell
+dotnet run --project src/Board.QueryProbe/Board.QueryProbe.csproj -c Release
+```
+
+Пробник буферизует все страницы `my-actions` и общей `cards` (limit 100), сверяет поколение, печатает freshness/commitSha/cardId/sourcePath/nextRole/nextAction и непустые diagnostic/unblockCondition; stale, 401/403, 503 и смена поколения — ненулевой exit и явная диагностика, не «работы нет». Server JWT тоже проверяет `product`, проектную роль и `kind=agent`, общая service-идентичность отклоняется. CLI использует `IHttpClientFactory` и пакет `Microsoft.Extensions.Http.Resilience` 8.10.0 с retry (net8); QG master включён без подавлений. Приватный dev URL/роль-токены пока готовит @DO, не включать публично.
+
 ## Повторить локально
 
 PostgreSQL 16 доступен на localhost; тест создаёт/удаляет отдельные БД `board_test_*` через `CHAT_TEST_POSTGRES` (по умолчанию локальный postgres/postgres). Нужен `git` в PATH.

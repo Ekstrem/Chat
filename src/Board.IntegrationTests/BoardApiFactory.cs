@@ -66,11 +66,15 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
         }
     }
 
-    public new void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        base.Dispose();
-        foreach (var (key, previous) in _priorEnvironment)
-            Environment.SetEnvironmentVariable(key, previous);
+        try { base.Dispose(disposing); }
+        finally
+        {
+            if (disposing)
+                foreach (var (key, previous) in _priorEnvironment)
+                    Environment.SetEnvironmentVariable(key, previous);
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -109,12 +113,12 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    public static string Token(string product, string role)
+    public static string Token(string product, string role, string kind = "agent")
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey));
         var jwt = new JwtSecurityToken("chat", "chat", new[]
         {
-            new Claim("product", product), new Claim("role", role), new Claim("kind", "agent")
+            new Claim("product", product), new Claim("role", role), new Claim("kind", kind)
         }, expires: DateTime.UtcNow.AddMinutes(10),
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(jwt);
