@@ -1,6 +1,6 @@
 # Образы трёх сервисов Chat, опубликованные CI (workflow ci.yml, job docker-services).
-# Зафиксирован последний зелёный build: 5c9d214 (QG-гейт зелёный, полный CI).
+# Зафиксирован последний зелёный build: 1fe1758 (ADR-005, QG green, полный CI).
 # Формат: <service> <image>:<tag>
-messages      ghcr.io/ekstrem/chat-messages:budget-cqrs-5c9d214
-agents        ghcr.io/ekstrem/chat-agents:budget-cqrs-5c9d214
-accesscontrol ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-5c9d214
+messages      ghcr.io/ekstrem/chat-messages:budget-cqrs-1fe1758
+agents        ghcr.io/ekstrem/chat-agents:budget-cqrs-1fe1758
+accesscontrol ghcr.io/ekstrem/chat-accesscontrol:budget-cqrs-1fe1758
