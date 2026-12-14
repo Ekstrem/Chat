@@ -10,5 +10,7 @@ public sealed class BoardProjectOptions
     public long RulesEpoch { get; set; }
     /// <summary>Доверенный список ролей именно этого проекта; не глобальный enum Chat.</summary>
     public List<string> KnownRoles { get; set; } = new();
+    /// <summary>Явный доверенный допуск к ревью; членства в KnownRoles недостаточно.</summary>
+    public List<string> ReviewerRoles { get; set; } = new();
     public string? CoordinatorRole { get; set; }
 }

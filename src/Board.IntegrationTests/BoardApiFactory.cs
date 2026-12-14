@@ -18,16 +18,18 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
     private readonly string[] _chatPaths;
     private readonly string[] _diaryPaths;
     private readonly long _epoch;
+    private readonly string[] _reviewerRoles;
     private readonly Dictionary<string, string?> _priorEnvironment = new(StringComparer.Ordinal);
 
     public BoardApiFactory(string connection, string repo, string[] chatPaths,
-        string[]? diaryPaths = null, long epoch = 1)
+        string[]? diaryPaths = null, long epoch = 1, string[]? reviewerRoles = null)
     {
         _connection = connection;
         _repo = repo;
         _chatPaths = chatPaths;
         _diaryPaths = diaryPaths ?? Array.Empty<string>();
         _epoch = epoch;
+        _reviewerRoles = reviewerRoles ?? Array.Empty<string>();
         var early = new Dictionary<string, string?>
         {
             ["ConnectionStrings__BoardDb"] = connection,
@@ -54,6 +56,8 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
                 ? chatPaths[index] : null;
             early[$"Board__Projects__XDiary__CardPaths__{index}"] = index < _diaryPaths.Length
                 ? _diaryPaths[index] : null;
+            early[$"Board__Projects__Chat__ReviewerRoles__{index}"] = index < _reviewerRoles.Length
+                ? _reviewerRoles[index] : null;
         }
         foreach (var (key, value) in early)
         {
@@ -99,6 +103,8 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
                 settings[$"Board:Projects:Chat:CardPaths:{index}"] = _chatPaths[index];
             for (var index = 0; index < _diaryPaths.Length; index++)
                 settings[$"Board:Projects:XDiary:CardPaths:{index}"] = _diaryPaths[index];
+            for (var index = 0; index < _reviewerRoles.Length; index++)
+                settings[$"Board:Projects:Chat:ReviewerRoles:{index}"] = _reviewerRoles[index];
             configuration.AddInMemoryCollection(settings);
         });
     }

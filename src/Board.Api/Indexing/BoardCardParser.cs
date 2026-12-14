@@ -13,7 +13,7 @@ public sealed class BoardCardParser
     };
 
     public BoardSourceCard Parse(string relativePath, string markdown, string? coordinatorRole,
-        IReadOnlyCollection<string> knownRoles)
+        IReadOnlyCollection<string> knownRoles, IReadOnlyCollection<string> reviewerRoles)
     {
         GitSnapshotReader.ValidatePath(relativePath);
         ArgumentNullException.ThrowIfNull(markdown);
@@ -34,6 +34,10 @@ public sealed class BoardCardParser
         {
             if (raw.StartsWith("## ", StringComparison.Ordinal)) break;
             var line = raw.Trim();
+            // status_lint.STATUS_LINE допускает список `- **Статус:** ...`;
+            // один Markdown-маркер одинаково снимается у всех полей карточки.
+            if (line.StartsWith("-", StringComparison.Ordinal))
+                line = line[1..].TrimStart();
             if (line.StartsWith("Статус:", StringComparison.Ordinal)
                 || (line.StartsWith("**Статус", StringComparison.Ordinal)
                     && !line.StartsWith("**Статус:**", StringComparison.Ordinal)))
@@ -94,8 +98,12 @@ public sealed class BoardCardParser
                 if (verdict is null)
                 {
                     nextAction = "Проверить";
-                    nextRole = FieldRole(fields, "Проверяет", knownRoles);
-                    if (nextRole is null) diagnostic = "Не указана явная роль Проверяет.";
+                    var requestedReviewer = FieldRole(fields, "Проверяет", knownRoles);
+                    nextRole = requestedReviewer is not null
+                               && reviewerRoles.Contains(requestedReviewer, StringComparer.Ordinal)
+                        ? requestedReviewer : null;
+                    if (nextRole is null)
+                        diagnostic = "Не указана роль Проверяет с явным проектным допуском к ревью.";
                 }
                 else if (verdict is "доработка" or "принято")
                 {

@@ -51,7 +51,8 @@ public sealed class BoardPublisher
             foreach (var path in paths)
             {
                 var text = await _git.ReadCardTextAsync(project.RepositoryPath, sha, path, cancellationToken);
-                cards.Add(_parser.Parse(path, text, project.CoordinatorRole, project.KnownRoles));
+                cards.Add(_parser.Parse(path, text, project.CoordinatorRole,
+                    project.KnownRoles, project.ReviewerRoles));
             }
             if (cards.Select(card => card.CardId).Distinct(StringComparer.Ordinal).Count() != cards.Count)
                 throw new InvalidOperationException("Дубли cardId в манифесте");

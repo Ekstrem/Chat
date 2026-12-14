@@ -15,6 +15,7 @@ public static class BoardRulesVersion
             branch = project.Branch,
             paths = project.CardPaths.OrderBy(path => path, StringComparer.Ordinal).ToArray(),
             knownRoles = project.KnownRoles.OrderBy(role => role, StringComparer.Ordinal).ToArray(),
+            reviewerRoles = project.ReviewerRoles.OrderBy(role => role, StringComparer.Ordinal).ToArray(),
             parser = options.ParserVersion,
             nextAction = options.NextActionVersion,
             coordinator = project.CoordinatorRole

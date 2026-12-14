@@ -75,7 +75,7 @@ public sealed class BoardSnapshotTests
             "# BE-001 — Работа\n**Статус:** На проверке\n**Проверяет:** @AR\n");
         var firstSha = await git.CommitAsync();
         using var factory = new BoardApiFactory(database.ConnectionString, git.Root,
-            new[] { "cards/BE-001.md" });
+            new[] { "cards/BE-001.md" }, reviewerRoles: new[] { "@AR" });
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", BoardApiFactory.Token("Chat", "@AR"));
@@ -207,12 +207,12 @@ public sealed class BoardSnapshotTests
         var parser = new BoardCardParser();
         var unknown = parser.Parse("cards/BE-001.md",
             "# BE-001 — Работа\n**Статус:** В работе\n**Исполнитель:** @UNKNOWN\n",
-            "@LM", new[] { "@BE", "@LM" });
+            "@LM", new[] { "@BE", "@LM" }, Array.Empty<string>());
         Assert.Null(unknown.NextRole);
         Assert.NotNull(unknown.Diagnostic);
         var known = parser.Parse("cards/BE-001.md",
             "# BE-001 — Работа\n**Статус:** В работе\n**Исполнитель:** @BE\n",
-            "@LM", new[] { "@BE", "@LM" });
+            "@LM", new[] { "@BE", "@LM" }, Array.Empty<string>());
         Assert.Equal("@BE", known.NextRole);
     }
 
@@ -223,7 +223,7 @@ public sealed class BoardSnapshotTests
     {
         var parser = new BoardCardParser();
         Assert.Throws<InvalidDataException>(() => parser.Parse("cards/BE-005.md",
-            $"# BE-005 — Legacy карточка\n{status}\n", "@LM", new[] { "@LM" }));
+            $"# BE-005 — Legacy карточка\n{status}\n", "@LM", new[] { "@LM" }, Array.Empty<string>()));
     }
 
     [Theory]
@@ -234,7 +234,8 @@ public sealed class BoardSnapshotTests
         var parser = new BoardCardParser();
         var card = parser.Parse("cards/BE-001.md",
             $"# BE-001 — Поставка\\n**Статус:** На проверке\\n**Исполнитель:** @BE\\n**Проверяет:** @AR\\n**Вердикт:** {verdict}\\n"
-                .Replace("\\n", "\n", StringComparison.Ordinal), "@LM", new[] { "@AR", "@BE", "@LM" });
+                .Replace("\\n", "\n", StringComparison.Ordinal), "@LM",
+                new[] { "@AR", "@BE", "@LM" }, new[] { "@AR" });
         Assert.Null(card.NextRole);
         Assert.NotNull(card.Diagnostic);
     }
