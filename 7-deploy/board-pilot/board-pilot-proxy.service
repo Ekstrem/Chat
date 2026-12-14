@@ -1,0 +1,13 @@
+[Unit]
+Description=Board pilot local TCP proxy 127.0.0.1:18081 -> kubernetes ClusterIP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/board-pilot-proxy.env
+ExecStart=/usr/bin/python3 /usr/local/bin/board-pilot-proxy.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
