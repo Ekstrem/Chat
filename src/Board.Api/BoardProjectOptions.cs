@@ -1,0 +1,14 @@
+namespace Board.Api;
+
+/// <summary>Точный allowlist карточек одного продукта и доверенная роль координатора.</summary>
+public sealed class BoardProjectOptions
+{
+    public string RepositoryPath { get; set; } = string.Empty;
+    public string Branch { get; set; } = string.Empty;
+    public List<string> CardPaths { get; set; } = new();
+    /// <summary>Монотонный номер активации правил; откат только с большим номером.</summary>
+    public long RulesEpoch { get; set; }
+    /// <summary>Доверенный список ролей именно этого проекта; не глобальный enum Chat.</summary>
+    public List<string> KnownRoles { get; set; } = new();
+    public string? CoordinatorRole { get; set; }
+}

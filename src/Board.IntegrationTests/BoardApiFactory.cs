@@ -1,0 +1,116 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
+
+[assembly: Xunit.CollectionBehavior(DisableTestParallelization = true)]
+
+namespace Board.IntegrationTests;
+
+internal sealed class BoardApiFactory : WebApplicationFactory<Program>
+{
+    private const string SigningKey = "board-fixture-only-signing-key-not-for-production-2026";
+    private readonly string _connection;
+    private readonly string _repo;
+    private readonly string[] _chatPaths;
+    private readonly string[] _diaryPaths;
+    private readonly long _epoch;
+    private readonly Dictionary<string, string?> _priorEnvironment = new(StringComparer.Ordinal);
+
+    public BoardApiFactory(string connection, string repo, string[] chatPaths,
+        string[]? diaryPaths = null, long epoch = 1)
+    {
+        _connection = connection;
+        _repo = repo;
+        _chatPaths = chatPaths;
+        _diaryPaths = diaryPaths ?? Array.Empty<string>();
+        _epoch = epoch;
+        var early = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings__BoardDb"] = connection,
+            ["Jwt__SigningKey"] = SigningKey,
+            ["Board__EnablePoller"] = "false",
+            ["Board__Projects__Chat__RepositoryPath"] = repo,
+            ["Board__Projects__Chat__Branch"] = "main",
+            ["Board__Projects__Chat__RulesEpoch"] = epoch.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["Board__Projects__Chat__KnownRoles__0"] = "@BE",
+            ["Board__Projects__Chat__KnownRoles__1"] = "@AR",
+            ["Board__Projects__Chat__KnownRoles__2"] = "@LM",
+            ["Board__Projects__Chat__KnownRoles__3"] = "@FE",
+            ["Board__Projects__Chat__CoordinatorRole"] = "@LM",
+            ["Board__Projects__XDiary__RepositoryPath"] = repo,
+            ["Board__Projects__XDiary__Branch"] = "main",
+            ["Board__Projects__XDiary__RulesEpoch"] = "1",
+            ["Board__Projects__XDiary__KnownRoles__0"] = "@FE",
+            ["Board__Projects__XDiary__KnownRoles__1"] = "@LM",
+            ["Board__Projects__XDiary__CoordinatorRole"] = "@LM"
+        };
+        for (var index = 0; index < 10; index++)
+        {
+            early[$"Board__Projects__Chat__CardPaths__{index}"] = index < chatPaths.Length
+                ? chatPaths[index] : null;
+            early[$"Board__Projects__XDiary__CardPaths__{index}"] = index < _diaryPaths.Length
+                ? _diaryPaths[index] : null;
+        }
+        foreach (var (key, value) in early)
+        {
+            _priorEnvironment.Add(key, Environment.GetEnvironmentVariable(key));
+            Environment.SetEnvironmentVariable(key, value);
+        }
+    }
+
+    public new void Dispose()
+    {
+        base.Dispose();
+        foreach (var (key, previous) in _priorEnvironment)
+            Environment.SetEnvironmentVariable(key, previous);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var settings = new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:BoardDb"] = _connection,
+                ["Jwt:SigningKey"] = SigningKey,
+                ["Board:EnablePoller"] = "false",
+                ["Board:PollSeconds"] = "3600",
+                ["Board:Projects:Chat:RepositoryPath"] = _repo,
+                ["Board:Projects:Chat:Branch"] = "main",
+                ["Board:Projects:Chat:RulesEpoch"] = _epoch.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Board:Projects:Chat:KnownRoles:0"] = "@BE",
+                ["Board:Projects:Chat:KnownRoles:1"] = "@AR",
+                ["Board:Projects:Chat:KnownRoles:2"] = "@LM",
+                ["Board:Projects:Chat:KnownRoles:3"] = "@FE",
+                ["Board:Projects:Chat:CoordinatorRole"] = "@LM",
+                ["Board:Projects:XDiary:RepositoryPath"] = _repo,
+                ["Board:Projects:XDiary:Branch"] = "main",
+                ["Board:Projects:XDiary:RulesEpoch"] = "1",
+                ["Board:Projects:XDiary:KnownRoles:0"] = "@FE",
+                ["Board:Projects:XDiary:KnownRoles:1"] = "@LM",
+                ["Board:Projects:XDiary:CoordinatorRole"] = "@LM"
+            };
+            for (var index = 0; index < _chatPaths.Length; index++)
+                settings[$"Board:Projects:Chat:CardPaths:{index}"] = _chatPaths[index];
+            for (var index = 0; index < _diaryPaths.Length; index++)
+                settings[$"Board:Projects:XDiary:CardPaths:{index}"] = _diaryPaths[index];
+            configuration.AddInMemoryCollection(settings);
+        });
+    }
+
+    public static string Token(string product, string role)
+    {
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey));
+        var jwt = new JwtSecurityToken("chat", "chat", new[]
+        {
+            new Claim("product", product), new Claim("role", role), new Claim("kind", "agent")
+        }, expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(jwt);
+    }
+}
