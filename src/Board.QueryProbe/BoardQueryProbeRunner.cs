@@ -128,14 +128,37 @@ public static class BoardQueryProbeRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         await output.WriteLineAsync($"{queue}: freshness={result.Snapshot.Freshness} generation={result.Snapshot.Generation} commitSha={result.Snapshot.CommitSha} count={result.Items.Count}");
-        foreach (var card in result.Items)
+        if (queue == "cards")
         {
-            await output.WriteLineAsync($"  cardId={card.CardId} status={card.Status} sourcePath={card.SourcePath} nextRole={card.NextRole ?? "-"} nextAction={card.NextAction ?? "-"}");
-            if (!string.IsNullOrWhiteSpace(card.Diagnostic))
-                await output.WriteLineAsync($"    diagnostic={card.Diagnostic}");
-            if (!string.IsNullOrWhiteSpace(card.UnblockCondition))
-                await output.WriteLineAsync($"    unblockCondition={card.UnblockCondition}");
+            var free = result.Items.Where(card => card.Status == "ToDo" && card.NextRole is null).ToArray();
+            if (free.Length > 0)
+            {
+                await output.WriteLineAsync("available-to-claim (not assigned; ToDo):");
+                foreach (var card in free)
+                    await PrintCardAsync(output, card, result.Snapshot.CommitSha, true);
+            }
+            var others = result.Items.Where(card => card.Status != "ToDo" || card.NextRole is not null).ToArray();
+            if (others.Length > 0)
+            {
+                await output.WriteLineAsync("overview-other (not your personal queue):");
+                foreach (var card in others)
+                    await PrintCardAsync(output, card, result.Snapshot.CommitSha, false);
+            }
         }
+        else
+            foreach (var card in result.Items)
+                await PrintCardAsync(output, card, result.Snapshot.CommitSha, false);
+    }
+
+    private static async Task PrintCardAsync(TextWriter output, Card card, string commitSha, bool freeToClaim)
+    {
+        await output.WriteLineAsync($"  cardId={card.CardId} status={card.Status} sourcePath={card.SourcePath} nextRole={card.NextRole ?? "-"} nextAction={card.NextAction ?? "-"}");
+        if (freeToClaim)
+            await output.WriteLineAsync($"    priority=not-indexed; open source {card.SourcePath} at commitSha={commitSha} before claiming");
+        if (!string.IsNullOrWhiteSpace(card.Diagnostic))
+            await output.WriteLineAsync($"    diagnostic={card.Diagnostic}");
+        if (!string.IsNullOrWhiteSpace(card.UnblockCondition))
+            await output.WriteLineAsync($"    unblockCondition={card.UnblockCondition}");
     }
 
     private static bool ValidAgentToken(string token, string product, string expectedRole)

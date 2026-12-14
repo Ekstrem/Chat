@@ -17,7 +17,7 @@
 dotnet run --project src/Board.QueryProbe/Board.QueryProbe.csproj -c Release
 ```
 
-Пробник буферизует все страницы `my-actions` и общей `cards` (limit 100), сверяет поколение, печатает freshness/commitSha/cardId/sourcePath/nextRole/nextAction и непустые diagnostic/unblockCondition; stale, 401/403, 503 и смена поколения — ненулевой exit и явная диагностика, не «работы нет». Server JWT тоже проверяет `product`, проектную роль и `kind=agent`, общая service-идентичность отклоняется. CLI использует `IHttpClientFactory` и пакет `Microsoft.Extensions.Http.Resilience` 8.10.0 с retry (net8); QG master включён без подавлений. Приватный dev URL/роль-токены пока готовит @DO, не включать публично.
+Пробник буферизует все страницы `my-actions` и общей `cards` (limit 100), сверяет поколение, печатает freshness/commitSha/cardId/sourcePath/nextRole/nextAction и непустые diagnostic/unblockCondition; в общем обзоре отдельно показывает свободные ToDo без назначения и честно предлагает открыть sourcePath на commitSha ради приоритета (Board его не индексирует); stale, 401/403, 503 и смена поколения — ненулевой exit и явная диагностика, не «работы нет». Server JWT тоже проверяет `product`, проектную роль и `kind=agent`, общая service-идентичность отклоняется. CLI использует `IHttpClientFactory` и пакет `Microsoft.Extensions.Http.Resilience` 8.10.0 с retry (net8); QG master включён без подавлений. Приватный dev URL/роль-токены выданы @DO только scoped, публичный доступ не включать; рабочий манифест ещё сверяется @LM.
 
 ## Повторить локально
 

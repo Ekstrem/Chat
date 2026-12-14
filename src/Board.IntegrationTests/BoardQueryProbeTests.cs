@@ -45,6 +45,36 @@ public sealed class BoardQueryProbeTests
     }
 
     [Fact]
+    public async Task RunAsync_WhenTodoIsFree_ShouldSeparateItAndRequireSourcePriorityCheck()
+    {
+        var own = new object[]
+        {
+            new { cardId = "BE-002", status = "В работе", sourcePath = "cards/BE-002.md",
+                nextRole = "@BE", nextAction = "Исполнить" }
+        };
+        var overview = new object[]
+        {
+            new { cardId = "DO-161", status = "ToDo", sourcePath = "cards/DO-161.md",
+                nextRole = (string?)null, nextAction = "Доступна к взятию" },
+            own[0]
+        };
+        using var client = Client(request => request.RequestUri!.AbsolutePath.EndsWith("/cards", StringComparison.Ordinal)
+            ? Page(overview, 2) : Page(own, 1));
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        Assert.Equal(0, await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", Token(),
+            output, errors, CancellationToken.None));
+        var text = output.ToString();
+        var personalEnd = text.IndexOf("cards: freshness=", StringComparison.Ordinal);
+        Assert.True(personalEnd > 0);
+        Assert.DoesNotContain("DO-161", text[..personalEnd], StringComparison.Ordinal);
+        Assert.Contains("available-to-claim (not assigned; ToDo):", text, StringComparison.Ordinal);
+        Assert.Contains("priority=not-indexed; open source cards/DO-161.md at commitSha=abc123 before claiming", text, StringComparison.Ordinal);
+        Assert.Contains("overview-other (not your personal queue):", text, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, errors.ToString());
+    }
+
+    [Fact]
     public async Task RunAsync_WhenRoleIsUnassigned_ShouldShowExternalPauseAndMissingOwnerDiagnostics()
     {
         var overview = new object[]
