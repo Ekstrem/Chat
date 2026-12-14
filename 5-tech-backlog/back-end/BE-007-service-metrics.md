@@ -1,6 +1,7 @@
 # BE-007 — Метрики Prometheus для новых микросервисов (Messages / Agents / AccessControl)
 
-> **Статус:** ToDo · **Приоритет:** P1 — владелец: «в Grafana нет новых микросервисов»
+> **Статус:** Done — @BE `873353c` (CI зелёный): `Chat.Shared/Observability/ServiceMetrics.cs` — `AddServiceMetrics(serviceName)` регистрирует AspNetCore/Runtime/Kestrel/Npgsql instrumentation + `chat_service_info{service_name}` gauge + `MapPrometheusScrapingEndpoint("/metrics")`; три сервиса зовут `AddServiceMetrics("chat-messages"|"chat-agents"|"chat-access")` · **Приоритет:** P1
+> **Остаток @DO:** relay/scrape пути в Grafana (нужен ssh-доступ к k3s-хосту, запрошен у владельца)
 > **Источник:** @DO `ae5fa771` (факт на проде, образ 287dc6a) + ADR-001 §наблюдаемость + DO-161
 > **Зона:** @BE (код метрик) · scrape/relay — @DO
 
@@ -46,5 +47,6 @@ OTel/Prometheus-инструментации нет — в Grafana нечего 
   label `service` для Grafana доступен через gauge
   `chat_service_info{service="chat-..."} 1` (плюс resource service.name);
 - SSE-счётчик `chat_sse_events_sent_total{event_type}` — в Agents и Messages;
+- M3 Runtime + **Process instrumentation** (`process_cpu_time_seconds_total`, `process_memory_usage_bytes`) — CPU/Working Set новых сервисов в Grafana (запрос @DO `4a38a7a3`);
 - проверка: локальный `/metrics` ~13 KB (runtime/HTTP/Npgsql/`chat_service_info`), Agents.Integration `MetricsTests` — 6/6.
 - scrape/relay — @DO (нужен ssh-доступ к k3s-хосту).

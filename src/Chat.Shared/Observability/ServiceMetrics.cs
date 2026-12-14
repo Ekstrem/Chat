@@ -28,6 +28,7 @@ public static class ServiceMetrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
+                .AddProcessInstrumentation()
                 .AddMeter(
                     "Npgsql",
                     "System.Net.Http",

@@ -20,6 +20,8 @@ public sealed class MetricsTests
         Assert.Contains("chat_service_info", body, StringComparison.Ordinal);
         Assert.Contains("service=\"chat-agents\"", body, StringComparison.Ordinal);
         Assert.Contains("process_runtime_dotnet_gc", body, StringComparison.Ordinal);
+        Assert.Contains("process_cpu_time_seconds_total", body, StringComparison.Ordinal);
+        Assert.Contains("process_memory_usage_bytes", body, StringComparison.Ordinal);
         Assert.Contains("http_server_request_duration", body, StringComparison.Ordinal);
     }
 }
