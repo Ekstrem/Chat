@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using System.Threading.Channels;
 using Messages.Storage;
@@ -10,6 +11,10 @@ namespace Messages.Api.Notifications;
 public static class NotificationStreamEndpoint
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly Meter Meter = new("Chat.Sse");
+    private static readonly Counter<long> EventsSent = Meter.CreateCounter<long>(
+        "chat_sse_events_sent_total",
+        description: "Отправленные SSE-события по типу (event_type)");
 
     public static void MapNotificationStream(this WebApplication app)
         => app.MapGet("/notifications/stream", StreamAsync);
@@ -98,6 +103,7 @@ public static class NotificationStreamEndpoint
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(entry.Payload, JsonOptions);
+        EventsSent.Add(1, new KeyValuePair<string, object?>("event_type", entry.Payload.EventType));
         await context.Response.WriteAsync($"id: {entry.Id}\nevent: {entry.Payload.EventType}\ndata: {payload}\n\n", cancellationToken);
         await context.Response.Body.FlushAsync(cancellationToken);
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Agents.Storage;
 using Chat.Shared.Security;
@@ -9,6 +10,10 @@ namespace Agents.Api.Notifications;
 public static class AgentRegistryStreamEndpoint
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly Meter Meter = new("Chat.Sse");
+    private static readonly Counter<long> EventsSent = Meter.CreateCounter<long>(
+        "chat_sse_events_sent_total",
+        description: "Отправленные SSE-события по типу (event_type)");
 
     public static void MapRegistryStream(this WebApplication app)
         => app.MapGet("/notifications/stream", StreamAsync);
@@ -95,7 +100,7 @@ public static class AgentRegistryStreamEndpoint
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(entry.Payload, JsonOptions);
-        SseRegistryMetrics.EventSent(entry.Payload.EventType);
+        EventsSent.Add(1, new KeyValuePair<string, object?>("event_type", entry.Payload.EventType));
         await context.Response.WriteAsync(
             $"id: {entry.Id}\nevent: {entry.Payload.EventType}\ndata: {payload}\n\n", cancellationToken);
         await context.Response.Body.FlushAsync(cancellationToken);

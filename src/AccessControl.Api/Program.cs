@@ -7,6 +7,7 @@ using AccessControl.Storage;
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Chat.Shared.Security;
+using Chat.Shared.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Configuration;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Extensions;
@@ -76,6 +77,7 @@ builder.Services.AddEventStoreRebuild<IAccessControl>();
 builder.Services.AddMediatR(configuration =>
     configuration.RegisterServicesFromAssemblyContaining<GrantWriteAccessCommand>());
 
+builder.Services.AddServiceMetrics("chat-access");
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -101,7 +103,7 @@ eventBus.Subscribe<IAccessControl>(app.Services.GetRequiredService<AccessEventHa
 
 app.MapControllers();
 app.MapGet("/hc", () => Results.Ok("ok"));
-app.MapGet("/metrics", () => Results.Text("# AccessControl metrics\n", "text/plain; version=0.0.4"));
+app.MapServiceMetrics();
 
 app.Run();
 

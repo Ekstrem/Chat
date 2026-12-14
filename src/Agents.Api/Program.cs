@@ -8,6 +8,7 @@ using Agents.Storage;
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Chat.Shared.Security;
+using Chat.Shared.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Configuration;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Extensions;
@@ -79,6 +80,7 @@ builder.Services.AddEventStoreRebuild<IAgents>();
 builder.Services.AddMediatR(configuration =>
     configuration.RegisterServicesFromAssemblyContaining<RegisterSessionCommand>());
 
+builder.Services.AddServiceMetrics("chat-agents");
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -105,7 +107,7 @@ eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>()
 app.MapControllers();
 app.MapRegistryStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
-app.MapGet("/metrics", () => Results.Text(SseRegistryMetrics.Render(), "text/plain; version=0.0.4"));
+app.MapServiceMetrics();
 
 app.Run();
 

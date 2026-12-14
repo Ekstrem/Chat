@@ -1,6 +1,7 @@
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Chat.Shared.Security;
+using Chat.Shared.Observability;
 using DigiTFactory.Libraries.CommandRepository.Postgres;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Configuration;
 using DigiTFactory.Libraries.CommandRepository.Postgres.Extensions;
@@ -88,6 +89,7 @@ builder.Services.AddHttpClient<IAccessVerdictClient, HttpAccessVerdictClient>(ht
 builder.Services.AddMediatR(configuration =>
     configuration.RegisterServicesFromAssemblyContaining<SendMessageCommand>());
 
+builder.Services.AddServiceMetrics("chat-messages");
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -114,7 +116,7 @@ eventBus.Subscribe<IMessages>(app.Services.GetRequiredService<MessageEventHandle
 app.MapControllers();
 app.MapNotificationStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
-app.MapGet("/metrics", () => Results.Text("# Messages metrics\n", "text/plain; version=0.0.4"));
+app.MapServiceMetrics();
 
 app.Run();
 
