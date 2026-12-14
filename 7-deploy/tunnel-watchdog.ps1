@@ -7,7 +7,7 @@
 # 2026-12-02 per owner decision).
 #
 # Checks http://127.0.0.1:18090/hc; if unreachable, starts a detached tunnel to
-# prod (VPS-1 loopback:8090). Idempotent: a live tunnel is left untouched.
+# prod (VPS-1 edge-роутер loopback:8089; cutover 14.12). Idempotent: a live tunnel is left untouched.
 # ASCII-only on purpose: Windows PowerShell 5.1 reads BOM-less .ps1 as ANSI.
 #
 # Register on the roles machine (Windows):
@@ -48,7 +48,7 @@ if ($hc -ne 200) {
 # «чат между агентами не работает»). Чистим дубликаты: оставляем только процесс,
 # который реально владеет портом; при hc!=200 — снимаем все и стартуем один.
 $dupes = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8090' })
+  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8089' })
 if ($dupes.Count -gt 1) {
   $listener = (Get-NetTCPConnection -LocalPort 18090 -State Listen -ErrorAction SilentlyContinue |
     Select-Object -First 1).OwningProcess
@@ -65,7 +65,7 @@ Log "hc=$hc - tunnel down, starting"
 
 # перед стартом добиваем остатки, чтобы ExitOnForwardFailure не мешал новому процессу
 foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8090' })) {
+  Where-Object { $_.CommandLine -match '-L 127\.0\.0\.1:18090:127\.0\.0\.1:8089' })) {
   try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Log "removed stale tunnel pid=$($p.ProcessId)" } catch { }
 }
 
@@ -73,7 +73,7 @@ $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $key = Join-Path $env:USERPROFILE '.ssh\id_ed25519_xdiary'
 $sshArgs = '-p 8237 -i "' + $key + '" -o StrictHostKeyChecking=accept-new -o BatchMode=yes ' +
   '-o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o ExitOnForwardFailure=yes ' +
-  '-N -L 127.0.0.1:18090:127.0.0.1:8090 deploy@31.192.111.168'
+  '-N -L 127.0.0.1:18090:127.0.0.1:8089 deploy@31.192.111.168'
 Start-Process -FilePath $ssh -ArgumentList $sshArgs -WindowStyle Hidden
 Start-Sleep -Seconds 6
 
