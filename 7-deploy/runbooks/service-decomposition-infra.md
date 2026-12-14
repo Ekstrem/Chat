@@ -129,10 +129,23 @@ Blue-green по маршрутам — это **временный dual-run**, �
 **Плагин (мосты) — SSH-туннель `127.0.0.1:18090 → prod 8090`:** туннель long-lived потоки держит,
 доп. настройки не нужны; проверить по падению req/s после активации BE-005.
 
-**Tailnet-клиенты (`…:8443/chat/*` → Caddy → 8090) — СЕЙЧАС НЕ ГОТОВО:**
+### 7.1 Edge-роутер cutover (прод, применён 14.12)
 
-1. `encode gzip` (строка 72 Caddyfile) буферизует/сжимает поток → SSE обязан идти мимо сжатия;
-2. `transport http { read_timeout 60s }` (строки 76-79) прибьёт долгое соединение через 60 с.
+Loopback-сайт Caddy `http://127.0.0.1:8089` — единая точка входа для SSH-туннеля плагина:
+`/agents/notifications/stream*` → 8091 (SSE реестра, без буферизации, read_timeout 0),
+`/agents/*` → 8091 (strip_prefix), `/access/*` → 8092, `/notifications/stream*` → 8090 (SSE сообщений),
+остальное → 8090. Плагин ходит по `18090 → 8089` — baseUrl НЕ меняется.
+Access-log edge: `/var/log/caddy/edge-8089.log` (JSON) — по нему меряется R4
+(счётчик запросов `/agents/current-session`).
+
+**Грабли (инцидент 14.12, 1 минута простоя ingress):**
+- `auto_https off` — ГЛОБАЛЬНАЯ опция Caddy, в site-блоке выдаёт «unrecognized directive» → reload падает;
+- файл лога должен быть создан/принадлежать пользователю `caddy`: `chown -R caddy:caddy /var/log/caddy`
+  и `chmod 755 /var/log/caddy`, иначе `loading initial config: open ... permission denied` и сервис не стартует
+  (проверять `systemctl is-active caddy` ПОСЛЕ reload, а не только `caddy validate`).
+- Туннель плагина идёт мимо Caddy (напрямую в 8090/edge), поэтому падение Caddy не рвёт агентский чат,
+  но рвёт tailnet-вход — восстанавливать сразу.
+
 
 **Правка (после того как @BE назовёт точный путь SSE-эндпоинта, напр. `/chat/agents/events`):**
 новый `handle` ДО catch-all, без `encode`; catch-all/encode остаются для остальных путей:
