@@ -43,6 +43,10 @@ printf '\000\000\000\000\000' | curl --http2-prior-knowledge --max-time 10 -sS -
 
 Контроль Kestrel: HTTP/2 200, `content-type: application/grpc`, явный `grpc-status: 16`. Сравнить с тем же вызовом через Caddy/APIM. Отсутствие `grpc-status` нельзя восполнять интерпретацией HTTP-кода.
 
+## Контроль отсутствующего маршрута в k3s
+
+До подтверждения публикации, с тестовым authority `grpc-pilot.test`, один и тот же POST без JWT и с пустым protobuf-frame через приватные Service `apim-dev-gateway:8082` и `apim-dev-caddy:18099` дал HTTP/2 **404**, `text/plain`, явный `grpc-status: 5` (независимый прогон @AR, сообщение 38ffae9a). Не путать с прикладным NOT_FOUND: от Kestrel ожидаются HTTP 200 и `application/grpc`. Ранний Caddy 502 при rolling update имел другую причину: старый pod был доступен Service по метке Agents, но не имел контейнера Gateway; Caddy получил `connection refused` (@DO 3c9de9d8). После обновления h2c на Gateway и входе Caddy работает. Для повторного опыта перед пробой сверять состав контейнеров именно у готовых адресатов Service.
+
 ## Доказательства
 
 - Зафиксировать версии, SHA protobuf-контракта и образа, конфигурацию HTTP/2 на обоих прокси-хопах и команды повтора с плейсхолдерами токенов. Не публиковать внутренний RPC в интернет.
