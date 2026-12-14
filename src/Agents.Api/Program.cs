@@ -1,4 +1,6 @@
 using Agents.Api.Notifications;
+using Agents.Api.Grpc.V1;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Agents.Application;
 using Agents.Domain;
 using Agents.Domain.Abstraction;
@@ -22,6 +24,25 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+// Изолированный h2c listener существует только в dev-пилоте; production профиль не меняется.
+var grpcPilot = builder.Environment.IsDevelopment()
+                && builder.Configuration.GetValue<bool>("GrpcPilot:Enabled");
+if (grpcPilot &&
+    (!string.Equals(builder.Configuration["AuthMode"], "required", StringComparison.OrdinalIgnoreCase)
+     || string.IsNullOrWhiteSpace(builder.Configuration["Jwt:SigningKey"])))
+{
+    throw new InvalidOperationException("Dev gRPC pilot требует AuthMode=required и Jwt:SigningKey");
+}
+if (grpcPilot)
+{
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenAnyIP(builder.Configuration.GetValue("GrpcPilot:RestPort", 8091),
+            listener => listener.Protocols = HttpProtocols.Http1);
+        options.ListenLocalhost(builder.Configuration.GetValue("GrpcPilot:Port", 18091),
+            listener => listener.Protocols = HttpProtocols.Http2);
+    });
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 
@@ -81,6 +102,7 @@ builder.Services.AddMediatR(configuration =>
     configuration.RegisterServicesFromAssemblyContaining<RegisterSessionCommand>());
 
 builder.Services.AddServiceMetrics("chat-agents");
+if (grpcPilot) builder.Services.AddGrpc();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -97,6 +119,7 @@ if (!app.Environment.IsEnvironment("Testing"))
     scope.ServiceProvider.GetRequiredService<AgentsDbContext>().Database.Migrate();
 }
 
+app.UseRouting();
 app.UseAuthentication();
 app.UseMiddleware<ChatAuthenticationMiddleware>();
 
@@ -105,6 +128,9 @@ eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventStoreHandl
 eventBus.Subscribe<IAgents>(app.Services.GetRequiredService<AgentEventHandler>());
 
 app.MapControllers();
+if (grpcPilot)
+    app.MapGrpcService<AgentsQueryGrpcService>()
+        .WithMetadata(new GrpcAuthenticationHandledMetadata());
 app.MapRegistryStream();
 app.MapGet("/hc", () => Results.Ok("ok"));
 app.MapServiceMetrics();

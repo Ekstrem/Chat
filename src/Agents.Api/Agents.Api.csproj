@@ -9,12 +9,18 @@
 
   <ItemGroup>
     <PackageReference Include="Autofac.Extensions.DependencyInjection" Version="9.0.0" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.85.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
     <PackageReference Include="DigiTFactory.Libraries.SeedWorks" Version="0.10.0" />
     <PackageReference Include="DigiTFactory.Libraries.CommandRepository.Postgres" Version="0.4.0" />
     <PackageReference Include="DigiTFactory.Libraries.EventBus.InMemory" Version="0.2.0" />
     <PackageReference Include="DigiTFactory.Libraries.ReadRepository.Postgres" Version="0.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos\agents_query_v1.proto" GrpcServices="Both" />
   </ItemGroup>
 
   <ItemGroup>

@@ -8,21 +8,35 @@ namespace Agents.IntegrationTests;
 /// <summary>Поднимает Agents.Api на изолированной БД PostgreSQL; конфиг через env.</summary>
 internal sealed class AgentsApiFactory : WebApplicationFactory<Program>
 {
+    internal const string TestSigningKey = "agents-grpc-dev-only-integration-key-not-for-production-2026";
     private readonly PostgresTestDatabase _database;
+    private readonly bool _requiredAuth;
+    private readonly bool _grpcPilot;
 
-    private AgentsApiFactory(PostgresTestDatabase database) => _database = database;
+    private AgentsApiFactory(PostgresTestDatabase database, bool requiredAuth, bool grpcPilot)
+    {
+        _database = database;
+        _requiredAuth = requiredAuth;
+        _grpcPilot = grpcPilot;
+    }
 
-    public static async Task<AgentsApiFactory> CreateAsync()
+    public static async Task<AgentsApiFactory> CreateAsync(bool requiredAuth = false, bool grpcPilot = false)
     {
         var database = await PostgresTestDatabase.CreateAsync();
         Environment.SetEnvironmentVariable("ConnectionStrings__CommandDb", database.ConnectionString);
         Environment.SetEnvironmentVariable("ConnectionStrings__ReadDb", database.ConnectionString);
-        Environment.SetEnvironmentVariable("AuthMode", "bypass");
-        return new AgentsApiFactory(database);
+        Environment.SetEnvironmentVariable("AuthMode", requiredAuth ? "required" : "bypass");
+        Environment.SetEnvironmentVariable("Jwt__SigningKey", requiredAuth ? TestSigningKey : null);
+        return new AgentsApiFactory(database, requiredAuth, grpcPilot);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
-        => builder.UseEnvironment("Development");
+    {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("AuthMode", _requiredAuth ? "required" : "bypass");
+        builder.UseSetting("Jwt:SigningKey", _requiredAuth ? TestSigningKey : string.Empty);
+        builder.UseSetting("GrpcPilot:Enabled", _grpcPilot ? "true" : "false");
+    }
 
     public new async ValueTask DisposeAsync()
     {

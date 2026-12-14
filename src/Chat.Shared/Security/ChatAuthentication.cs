@@ -81,6 +81,14 @@ public sealed class ChatAuthenticationMiddleware : IMiddleware
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
+        // Только явно размеченный gRPC endpoint сам выдаёт trailers grpc-status (16/7),
+        // иначе HTTP 401 превращается клиентом в ложный gRPC UNAUTHENTICATED.
+        if (context.GetEndpoint()?.Metadata.GetMetadata<GrpcAuthenticationHandledMetadata>() is not null)
+        {
+            await next(context);
+            return;
+        }
+
         if (_state.AllowAnonymous(context) ||
             (context.User.Identity?.IsAuthenticated == true && ChatIdentity.FromPrincipal(context.User, false) is not null) ||
             ChatAuthenticationState.IsOpenAnonymousRequest(context))
