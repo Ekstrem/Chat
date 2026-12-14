@@ -159,7 +159,7 @@ public sealed class PostgresEndToEndTests
                 return view;
             }
 
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
 
         throw new TimeoutException($"Сообщение {messageId} не достигло ожидаемого состояния проекции.");

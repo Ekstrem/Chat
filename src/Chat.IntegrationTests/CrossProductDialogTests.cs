@@ -71,7 +71,7 @@ public sealed class CrossProductDialogTests
             var projected = await client.GetFromJsonAsync<List<MessageView>>(
                 $"/messages/search?to={Uri.EscapeDataString(role)}&limit=100");
             if (projected is not null && projected.Count >= expected) break;
-            await Task.Delay(50);
+            await TestPolling.DelayAsync(50);
         }
 
         return await client.GetFromJsonAsync<InboxView>(

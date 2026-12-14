@@ -57,7 +57,8 @@ internal sealed class Aggregate : IAgentsAggregate
 
     public AggregateResult<IAgents, IAgentAnemicModel> DeregisterSession(ICommandToAggregate command)
     {
-        var candidate = !HasIdentity(_model)
+        var alreadyUnbound = _model.State == AgentState.Unbound && _model.SessionBinding is null;
+        var candidate = !HasIdentity(_model) || alreadyUnbound
             ? _model
             : new AnemicModel
             {

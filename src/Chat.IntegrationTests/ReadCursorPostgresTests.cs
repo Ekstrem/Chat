@@ -29,7 +29,7 @@ public sealed class ReadCursorPostgresTests
             inbox = await client.GetFromJsonAsync<InboxView>(
                 $"/messages/inbox?role={Uri.EscapeDataString(recipient)}&product=Chat");
             if (inbox!.Messages.Count > 0) break;
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
         Assert.NotNull(inbox);
         Assert.Single(inbox.Messages);

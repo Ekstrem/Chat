@@ -32,7 +32,7 @@ public sealed class SearchTimestampApiTests : IClassFixture<ChatApiFactory>
             var rows = await client.GetFromJsonAsync<List<MessageView>>(
                 $"/messages/search?text={marker}&limit=10");
             found = rows?.SingleOrDefault();
-            if (found is null) await Task.Delay(50);
+            if (found is null) await TestPolling.DelayAsync(50);
         }
 
         Assert.NotNull(found);

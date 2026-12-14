@@ -174,7 +174,7 @@ public sealed class CrossProjectMessageApiTests : IClassFixture<ChatApiFactory>
             var value = await read();
             if (value is not null && !(value is bool b && !b)) return value;
 
-            await Task.Delay(50);
+            await TestPolling.DelayAsync(50);
         }
 
         throw new TimeoutException("Проекция не появилась в Read Store за отведённое время.");

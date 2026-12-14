@@ -179,7 +179,7 @@ public sealed class MessageTextIntegrityApiTests : IClassFixture<ChatApiFactory>
                 return value;
             }
 
-            await Task.Delay(50);
+            await TestPolling.DelayAsync(50);
         }
 
         throw new TimeoutException("Сообщение не появилось в Read Store за отведённое время.");

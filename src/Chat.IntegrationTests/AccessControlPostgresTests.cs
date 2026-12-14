@@ -247,7 +247,7 @@ public sealed class AccessControlPostgresTests
                 $"/access/rights?product=Chat&role={Uri.EscapeDataString(role)}"); }
             catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound) { }
             if (rights?.Managers.Contains(manager) == true) return;
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
         throw new TimeoutException($"Manager {manager} for {role}");
     }
@@ -320,7 +320,7 @@ public sealed class AccessControlPostgresTests
             catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound) { }
             var targets = write ? rights?.WriteTargets : rights?.ReadTargets;
             if (targets?.Any(item => item.Target == target) == present && (present || rights is not null)) return;
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
         throw new TimeoutException($"Right {role} -> {target}, present={present}");
     }
@@ -331,7 +331,7 @@ public sealed class AccessControlPostgresTests
         {
             var verdict = await client.GetFromJsonAsync<VerdictView>(DelegationPath(expiresAt, now));
             if (verdict!.Allowed == expected) return verdict;
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
         throw new TimeoutException("Delegation verdict timeout");
     }

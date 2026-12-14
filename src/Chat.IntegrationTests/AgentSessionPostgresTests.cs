@@ -164,7 +164,7 @@ public sealed class AgentSessionPostgresTests
             {
                 // Проекция асинхронна: до первой строки agents resolve возвращает 404.
             }
-            await Task.Delay(100);
+            await TestPolling.DelayAsync(100);
         }
         throw new TimeoutException($"Agent {role} не достиг registered={registered}");
     }

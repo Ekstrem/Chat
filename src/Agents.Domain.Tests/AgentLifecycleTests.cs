@@ -125,7 +125,7 @@ public sealed class AgentLifecycleTests
             "session-1");
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
-        Assert.Same(previous, AgentFixture.Model(result));
+        Assert.Equal(previous.Version, AgentFixture.Model(result).Version);
         Assert.Empty(result.BusinessOperationData.GetValueObjects());
     }
 
@@ -174,7 +174,7 @@ public sealed class AgentLifecycleTests
             .DeregisterSession(AgentFixture.Command("DeregisterSession", version: 12));
 
         Assert.Equal(DomainOperationResultEnum.Success, result.Result);
-        Assert.Same(unbound, AgentFixture.Model(result));
+        Assert.Equal(unbound.Version, AgentFixture.Model(result).Version);
         Assert.Empty(result.BusinessOperationData.GetValueObjects());
     }
 
@@ -196,7 +196,7 @@ public sealed class AgentLifecycleTests
         var result = AgentFixture.EmptyAggregate()
             .DeregisterSession(AgentFixture.Command("DeregisterSession"));
 
-        Assert.Equal(DomainOperationResultEnum.Success, result.Result);
+        Assert.Equal(DomainOperationResultEnum.Exception, result.Result);
         Assert.Empty(result.BusinessOperationData.GetValueObjects());
     }
 

@@ -64,7 +64,7 @@ public sealed class ScenarioS1Tests
                 $"/messages/search?text={Uri.EscapeDataString(text)}&limit=10");
             var view = rows?.SingleOrDefault();
             if (view is not null && (ready?.Invoke(view) ?? true)) return view;
-            await Task.Delay(50);
+            await TestPolling.DelayAsync(50);
         }
         throw new TimeoutException($"Проекция {text} не появилась");
     }
