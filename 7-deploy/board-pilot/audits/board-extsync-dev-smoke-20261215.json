@@ -344,7 +344,7 @@
     {
       "id": "sidecar_not_ready_rollout",
       "expected": "operator rollout gate FAIL; old pod /hc must not be accepted as successful rollout",
-      "actual": "gate rc=1; new pod NotReady/restarts; old pod still serving /hc=200; after rollout undo gate PASS"
+      "actual": "gate rc=1; target pod repo-sync NotReady/restarts; in this capture endpoints=[] and proxy /hc unavailable (an earlier run showed old pod still serving /hc=200); after rollout undo gate PASS"
     }
   ]
 }
