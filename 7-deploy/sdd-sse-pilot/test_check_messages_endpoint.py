@@ -85,5 +85,53 @@ class TestEndpointHandoff(unittest.TestCase):
                 check.current_endpoint('dotnet', d, p, e)
 
 
+def stopped_captures():
+    d, p, e = captures('rust')
+    ready = check.current_endpoint('rust', d, p, e)
+    d['spec']['replicas'] = 0
+    d['metadata']['generation'] += 1
+    d['status'] = {'observedGeneration': d['metadata']['generation'], 'replicas': 0}
+    p['items'] = []
+    e['items'][0]['endpoints'] = []
+    return d, p, e, ready
+
+
+class TestStoppedEndpoint(unittest.TestCase):
+    def test_requires_reconciled_zero_with_previous_ready_receipt(self):
+        receipt = check.stopped_endpoint('rust', *stopped_captures())
+        self.assertEqual(receipt['phase'], 'stopped')
+        self.assertEqual(receipt['previousPodUid'], 'pod-current')
+
+    def test_rejects_stale_controller_or_pending_termination(self):
+        d, p, e, ready = stopped_captures()
+        d['status']['observedGeneration'] -= 1
+        with self.assertRaisesRegex(ValueError, 'has not reconciled'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+        d, p, e, ready = stopped_captures()
+        d['status']['terminatingReplicas'] = 1
+        with self.assertRaisesRegex(ValueError, 'has not reconciled'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+
+    def test_rejects_terminating_endpoint_or_leftover_pod(self):
+        d, p, e, ready = stopped_captures()
+        e['items'][0]['endpoints'] = [{'conditions': {'ready': False, 'terminating': True}}]
+        with self.assertRaisesRegex(ValueError, 'endpoint still present'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+        d, p, e, ready = stopped_captures()
+        p['items'] = [{'metadata': {'deletionTimestamp': '2026-01-01T00:00:00Z'}}]
+        with self.assertRaisesRegex(ValueError, 'pod still present'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+
+    def test_rejects_different_deployment_or_preemptively_changed_pin(self):
+        d, p, e, ready = stopped_captures()
+        d['metadata']['uid'] = 'another-deployment'
+        with self.assertRaisesRegex(ValueError, 'preceding ready receipt'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+        d, p, e, ready = stopped_captures()
+        d['spec']['template']['spec']['containers'][0]['image'] = render.IMAGES['dotnet']
+        with self.assertRaisesRegex(ValueError, 'old image pin changed'):
+            check.stopped_endpoint('rust', d, p, e, ready)
+
+
 if __name__ == '__main__':
     unittest.main()

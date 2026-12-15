@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate local Kubernetes JSON captures for a single pilot Messages endpoint."""
+"""Validate local Kubernetes captures for a ready or stopped pilot Messages deployment."""
 
 import argparse
 import json
@@ -26,6 +26,47 @@ def required_auth(container):
             and env.get('AuthMode') == {'name': 'AuthMode', 'value': 'required'}
             and key == {'name': 'sdd-auth', 'key': 'signing-key'}
             and not {'BypassAuth', 'CHAT_ALLOW_ANONYMOUS', 'CHAT_JWT_SIGNING_KEY'} & env.keys())
+
+
+def pilot_endpoints(slices):
+    endpoints = []
+    for es in slices['items']:
+        sm = es['metadata']
+        require(sm['namespace'] == NS and sm['labels'].get('kubernetes.io/service-name') == 'messages',
+                'endpoint slice belongs to another service or namespace')
+        members = es['endpoints']
+        require(isinstance(members, list), 'invalid endpoint list')
+        if members:
+            require(any(p['port'] == 8080 and p.get('protocol', 'TCP') == 'TCP' for p in es['ports']),
+                    'unexpected Service endpoint port')
+        endpoints.extend(members)
+    return endpoints
+
+
+def stopped_endpoint(implementation, deployment, pods, slices, previous):
+    meta = deployment['metadata']
+    spec, status = deployment['spec'], deployment['status']
+    require(deployment['kind'] == 'Deployment' and meta['namespace'] == NS and meta['name'] == 'messages'
+            and spec['selector'] == {'matchLabels': labels('messages')}, 'wrong deployment')
+    expected = IMAGES[implementation]
+    container, = spec['template']['spec']['containers']
+    require(container['name'] == 'messages' and container['image'] == expected,
+            'old image pin changed before stop confirmation')
+    require((previous['result'], previous['phase'], previous['namespace'], previous['deploymentUid'],
+             previous['imageRef']) == ('PASS', implementation, NS, meta['uid'], expected)
+            and previous['podUid'] and type(previous['generation']) is int
+            and 0 < previous['generation'] < meta['generation'], 'wrong or stale preceding ready receipt')
+    fields = ('replicas', 'updatedReplicas', 'readyReplicas', 'availableReplicas',
+              'unavailableReplicas', 'terminatingReplicas')
+    require(type(spec['replicas']) is int and spec['replicas'] == 0
+            and status['observedGeneration'] == meta['generation']
+            and all(type(status.get(k, 0)) is int and status.get(k, 0) == 0 for k in fields),
+            'zero-replica scale has not reconciled')
+    require(pods['items'] == [], 'old or extra Messages pod still present')
+    require(not pilot_endpoints(slices), 'old or extra Messages endpoint still present')
+    return {'result': 'PASS', 'phase': 'stopped', 'previousImplementation': implementation,
+            'namespace': NS, 'deploymentUid': meta['uid'], 'generation': meta['generation'],
+            'previousPodUid': previous['podUid'], 'imageRef': expected}
 
 
 def current_endpoint(implementation, deployment, pods, slices):
@@ -62,15 +103,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
     require(actual in (expected, manifest, CONFIG[implementation]), 'runtime image ID does not match the pin')
 
-    endpoints = []
-    for es in slices['items']:
-        sm = es['metadata']
-        require(sm['namespace'] == NS and sm['labels'].get('kubernetes.io/service-name') == 'messages',
-                'endpoint slice belongs to another service or namespace')
-        if es['endpoints']:
-            require(any(p['port'] == 8080 and p.get('protocol', 'TCP') == 'TCP' for p in es['ports']),
-                    'unexpected Service endpoint port')
-        endpoints.extend(es['endpoints'])
+    endpoints = pilot_endpoints(slices)
     require(len(endpoints) == 1, 'old, missing or extra Service endpoint')
     e = endpoints[0]
     ref = e.get('targetRef') or {}
@@ -89,11 +122,14 @@ def main():
     p.add_argument('phase', choices=tuple(CONFIG))
     for name in ('deployment', 'pods', 'endpoint_slices'):
         p.add_argument(name, type=Path)
+    p.add_argument('--stopped-after', type=Path, metavar='READY_JSON',
+                   help='require reconciled zero replicas after this previous ready receipt')
     args = p.parse_args()
     try:
         docs = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.deployment, args.pods, args.endpoint_slices)]
-        result = current_endpoint(args.phase, *docs)
+        result = (stopped_endpoint(args.phase, *docs, json.loads(args.stopped_after.read_text(encoding='utf-8-sig')))
+                  if args.stopped_after else current_endpoint(args.phase, *docs))
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent pilot endpoint evidence"}')
         return 1
