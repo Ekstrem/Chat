@@ -63,7 +63,8 @@ def audit(repo, ref, roots, export):
     report = {"healthy": False, "cutoverReady": False,
               "scope": "task-ID filename candidates in supplied roots only; not all obligations",
               "cutoverDecision": "not evaluated: approved obligation scope, externalSync, role access and dev smoke not measured",
-              "refSha": None, "candidatePaths": [], "missing": [], "extras": [],
+              "refSha": None, "candidatePaths": [], "globalRoleIdPathCount": None,
+              "outsideRoots": [], "missing": [], "extras": [],
               "duplicates": {}, "diagnostics": []}
     errors = report["diagnostics"]
     if not roots or any(not safe_path(root) for root in roots):
@@ -104,6 +105,14 @@ def audit(repo, ref, roots, export):
                 source_status[path] = value
                 if value not in STATUSES:
                     errors.append("invalid/legacy source status in candidate: " + path + ": " + repr(value))
+        global_role_paths = sorted(path for path in modes if path.lower().endswith(".md")
+                                   and TASK.match(path.rsplit("/", 1)[-1]))
+        outside = [path for path in global_role_paths
+                   if not any(path.startswith(root + "/") for root in roots)]
+        report["globalRoleIdPathCount"] = len(global_role_paths)
+        report["outsideRoots"] = outside
+        if outside:
+            errors.append("role-ID filename candidates exist outside the explicit roots")
         for root in roots:
             if not any(path.startswith(root + "/") for path in modes):
                 errors.append("root absent from pinned tree: " + root)

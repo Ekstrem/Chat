@@ -58,6 +58,14 @@ class InventoryAuditTest(unittest.TestCase):
         result = self.check(self.export())
         self.assertTrue(result["healthy"], result)
         self.assertNotIn("tasks/ADR-001-implementation-tasks.md", result["candidatePaths"])
+        self.assertEqual(result["globalRoleIdPathCount"], 2)
+
+    def test_role_task_outside_explicit_roots_is_diagnostic(self):
+        self.files["other/TE-001-test.md"] = ("100644", "**Статус:** ToDo\n")
+        result = self.check(self.export())
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["globalRoleIdPathCount"], 3)
+        self.assertEqual(result["outsideRoots"], ["other/TE-001-test.md"])
 
     def test_omission_is_not_healthy(self):
         result = self.check(self.export([self.one]))
