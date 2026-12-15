@@ -1,0 +1,19 @@
+# DO-168: офлайн-наблюдение совместимости JSON журнала
+
+Проверяемая пара остаётся прежней: Rust `1ee47b20f441026c1f5c347f9db60377a3b269d5` → .NET manifest `sha256:e211e8a2a7ca2b36c348b2a646db70f9bec65cdbdfad566c71753795ac27e6fb`. Это наблюдение о десериализации, **не** живой SSE replay, не новая роль или постановка и не разрешение на запуск.
+
+## Наблюдение
+
+1. Rust `integration_log.rs` описывает pointer через `serde(rename_all = "camelCase")` и записывает его посредством `Json(pointer)` в `ReadModel.integration_events.Payload`. Проверяемые файлы совпали с [ревизией Rust](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-storage/src/integration_log.rs#L30-L51).
+2. .NET [подключает `EnableDynamicJson()` без `ConfigureJsonOptions`](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Api/Program.cs#L45-L46) на Read Store. [Адресный DTO](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.InternalContracts/AddressedIntegrationEvent.cs#L4-L17) имеет свойства PascalCase без переименования. [ReplayAfterAsync](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/IntegrationEventLog.cs#L70-L84) материализует `Payload`, затем оставляет только `Payload.Product == product`. Исходники входят в [сверенный срез старого образа](do-168-dotnet-return-source.md).
+3. Из проверенного архива **именно `e211…`** взяты `Npgsql.dll` 8.0.9 (`1186a2b2cf826a65850159c25ee2a072d481b98eb48daa4a505ea3a0c8f6fb2b`) и `Messages.InternalContracts.dll` (`6a4855c8b6ec7c38ed28a5c931bd8277729efaba008c72593cd07b4a24c4c92e`). Отдельный локальный .NET 8 probe создал resolver `JsonDynamicTypeInfoResolverFactory` с параметрами по умолчанию, взял его `SerializerOptions` и десериализовал в точный DTO два синтетических payload с одинаковыми значениями. Никакого соединения с PostgreSQL или HTTP не открывал. Для сверки: [исходник resolver Npgsql 8.0.9](https://github.com/npgsql/npgsql/blob/v8.0.9/src/Npgsql/Internal/ResolverFactories/JsonDynamicTypeInfoResolverFactory.cs).
+
+```text
+Npgsql=8.0.9.0 transport=offline caseInsensitive=False
+camel_product_match=False camel_event_id_empty=True
+Pascal_product_match=True Pascal_event_id_match=True
+```
+
+**Риск на ревью:** при том же mapping сохранённая Rust-строка B может быть видна read-only запросом, но не пройти фильтр .NET по `Payload.Product` — известный `Last-Event-ID` сам по себе этого не предотвращает. Offline probe не моделировал запрос к живой БД, стартовый sync или реальный поток, поэтому не утверждает фактическую потерю B в пилоте. Готовность авторизованного SSE по заголовкам и успех AR-002 по истории/inbox не исключают этот риск.
+
+Для двухпланового ревью: не менять сохранённый payload вручную и не подменять replay новым send, историей, резервным образом или resync. При авторизованном контрольном опыте отдельно записать подтверждённую B в durable log и фактические SSE-кадры; если B не пришла, зафиксировать отрицательный результат и сверять mapping совместно с @AR. Исправление приложения, новая пара образов и изменение критерия — отдельные решения. До авторских ревизий и ревью стенд и прогон не запущены.
