@@ -4,3 +4,4 @@
 *.sql text eol=lf
 *.lock text eol=lf
 *.md text eol=lf
+7-deploy/board-pilot/audits/* text eol=lf
