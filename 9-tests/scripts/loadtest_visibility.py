@@ -5,10 +5,10 @@ messageId -> первое наблюдение ЭТОГО messageId в inbox с�
 
 Запуск на k3s-worker1 (генератор), сервис — на k3s-server. Только свой тестовый адресат,
 чужие инбоксы не читаются. Опрос inbox: интервал 100 мс; дедлайн видимости 30 с от t0
-(экспериментальный, согласованного SLO нет); после остановки потока — drain 15 с.
-inbox сам двигает read-курсор роли (это получатель @TE — свой тестовый), поэтому ID
-собираются из каждого ответа; пропуск не-увиденных контролируется счётом
-accepted/seen/late/unseen и сверкой итога.
+(экспериментальный, согласованного SLO нет); наблюдение — до max(t0) + 30 с + 15 с (late/unseen
+к концу наблюдения). inbox сам двигает read-курсор роли (свой тестовый @TE), поэтому ID
+собираются из каждого ответа; пропуск контролируется счётом accepted/seen/late/unseen.
+Фиксируется плановое/фактическое время отправки и отставание (lag).
 """
 import argparse
 import http.client
@@ -138,7 +138,9 @@ def run_one(args, repeat_index):
             "to": args.to,
             "text": f"vis {run_id} {i}",
         })
-        rec = {"seq": i, "t0": t0, "messageId": None, "status": None, "success": False, "http_ms": None}
+        rec = {"seq": i, "sched_ms": round((target - t_start) * 1000.0, 1),
+               "lag_ms": round((t0 - target) * 1000.0, 1), "t0": t0,
+               "messageId": None, "status": None, "success": False, "http_ms": None}
         try:
             st, data = c.post("/messages/send", body)
             t_http = time.perf_counter()
@@ -163,15 +165,11 @@ def run_one(args, repeat_index):
         # если уже всё отправлено — не ждём
     sender_done.set()
 
-    # ожидание видимости: пока не увидены все принятые или не истёк дедлайн+drain
-    deadline_ts = t_start + n / args.rate + args.deadline_sec + args.drain_sec
+    # Наблюдение — до max(t0) + deadline + drain (полное окно, без раннего выхода):
+    # так late/unseen классифицируются к концу наблюдения, а не по раннему all_seen.
+    t_last = attempts[-1]["t0"] if attempts else time.perf_counter()
+    deadline_ts = t_last + args.deadline_sec + args.drain_sec
     while time.perf_counter() < deadline_ts:
-        with lock:
-            accepted_ids = list(sent.keys())
-            missing = [m for m in accepted_ids if m not in seen]
-        if accepted_ids and not missing:
-            time.sleep(0.3)  # дать последнему poll завершиться
-            break
         time.sleep(0.05)
     stop.set()
     th.join(timeout=5)
@@ -195,6 +193,9 @@ def run_one(args, repeat_index):
                 seen_cat["unseen_by_end"].append(mid)
     lat.sort()
     http_ms = sorted([a["http_ms"] for a in accepted if a["http_ms"] is not None])
+    lags = sorted([a["lag_ms"] for a in attempts if a.get("lag_ms") is not None])
+    lag_over_1 = sum(1 for x in lags if x > 1.0)
+    http_over_50 = sum(1 for x in http_ms if x > 50.0)
     n_attempts = len(attempts)
     n_accepted = len(accepted)
     actual_rate = round(n_attempts / max(0.001, (attempts[-1]["t0"] - t_start + 0.001)) if attempts else 0.0, 1)
@@ -204,6 +205,14 @@ def run_one(args, repeat_index):
         "profile": args.profile or f"{args.host}:{args.port}",
         "offered_rate_per_s": args.rate, "seconds": args.seconds,
         "actual_send_rate_per_s": actual_rate,
+        "planned_last_t0_rel_ms": round((n - 1) / args.rate * 1000.0, 1) if n else None,
+        "last_t0_rel_ms": round((attempts[-1]["t0"] - t_start) * 1000.0, 1) if attempts else None,
+        "send_lag_max_ms": round(lags[-1], 1) if lags else None,
+        "send_lag_mean_ms": round(sum(lags) / len(lags), 1) if lags else None,
+        "send_lag_p95_ms": pct(lags, 95),
+        "sends_lag_over_1ms": lag_over_1,
+        "http_over_50ms": http_over_50,
+        "observation_end_rel_ms": round((t_last - t_start) * 1000.0 + (args.deadline_sec + args.drain_sec) * 1000.0, 1),
         "attempts": n_attempts,
         "accepted": n_accepted,
         "seen_by_deadline": len(seen_cat["by_deadline"]),
@@ -226,6 +235,7 @@ def run_one(args, repeat_index):
                 "messages": [
                     {"seq": a["seq"], "messageId": a["messageId"], "status": a["status"],
                      "success": a["success"], "http_ms": a["http_ms"],
+                     "sched_ms": a.get("sched_ms"), "lag_ms": a.get("lag_ms"),
                      "t0_rel_ms": round((a["t0"] - t_start) * 1000.0, 1),
                      "seen_rel_ms": round((seen[a["messageId"]] - t_start) * 1000.0, 1)
                      if a["messageId"] in seen else None,
