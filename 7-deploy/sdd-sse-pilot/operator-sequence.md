@@ -53,7 +53,7 @@ K scale deployment/postgres --replicas=1 && K rollout status deployment/postgres
 K scale deployment/access --replicas=1 && K rollout status deployment/access --timeout=120s
 ```
 
-Контроль доступа выполнять только в пилоте: положительные проверки по PostgreSQL, DNS и HTTP AccessControl; отрицательные — с согласованным синтетическим источником и заведомо слушающим test-only endpoint, чтобы не спутать блокировку политики с закрытым портом. Если доказательство изоляции требует второго контура, сначала согласовать его на ревью; не пробовать рабочие сервисы. Отдельный `CanWrite` preflight описан в [README](README.md#проверка-готовности-do-p2-машинный-jwt-и-canwrite).
+Сетевые контроли выполнять только в пилоте по [матрице DO-P2](network-witness.md), окончательную сверку — после запуска Rust, до передачи стенда. Отдельный `CanWrite` preflight описан в [README](README.md#проверка-готовности-do-p2-машинный-jwt-и-canwrite).
 
 ## 2. Схема .NET, затем готовность Rust
 
