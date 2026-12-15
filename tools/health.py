@@ -165,17 +165,22 @@ def render(row, history):
     verdict = "🔴 обнаружены ошибки" if lint and lint["errors"] else ("🟡 частичные данные" if not complete else "🟢 измеренный срез без ошибок линтера")
     def val(value):
         return "⚪ не измерено" if value is None else str(value)
+    previous_ci = next((h for h in reversed(history) if h.get("ci") and h.get("ci_job") == row.get("ci_job")
+                        and h.get("ci_branch") == row.get("ci_branch")), None)
+    ci_text = (f"{ci['seconds']} с, n={ci['samples']}" if ci else
+               f"⚪ сейчас не измерено; прошлый замер {previous_ci['ci']['seconds']} с, n={previous_ci['ci']['samples']}"
+               f" ({previous_ci['ts']})" if previous_ci else "⚪ не измерено")
     lines = ["# 🩺 Здоровье петли Chat — " + row["ts"].replace("T", " "), "",
              MARKER, "", "**" + verdict + "** · Git остаётся источником задач; Board только тень до отдельного cutover.", "",
              "| Сигнал | Значение | Статус |", "|---|---:|:---:|",
              f"| Ошибки локального линтера | {val(lint['errors'] if lint else None)} | {'🔴' if lint and lint['errors'] else '🟢' if lint else '⚪'} |",
              f"| Предупреждения линтера | {val(lint['warnings'] if lint else None)} | {'🟡' if lint and lint['warnings'] else '🟢' if lint else '⚪'} |",
              f"| Без движения (только охват sweep) | {val(sweep['stale'] if sweep else None)} | {'⚪' if sweep is None or sweep['vocab'] else '🟡' if sweep['stale'] else '🟢'} |",
-             f"| Неканонический статус | {val(sweep['vocab'] if sweep else None)} | {'🟡' if sweep and sweep['vocab'] else '🟢' if sweep else '⚪'} |",
+             f"| Проблемы чтения статусов (sweep) | {val(sweep['vocab'] if sweep else None)} | {'🟡' if sweep and sweep['vocab'] else '🟢' if sweep else '⚪'} |",
              f"| Обещания без старта (Chat MCP) | {val(sweep['claims'] if sweep else None)} | {'⚪' if not sweep or sweep['claims'] is None else '🟡' if sweep['claims'] else '🟢'} |",
-             f"| Теневой Board, карточек | {val(board['total'] if board else None)} | {'🟢' if board else '⚪'} |",
-             f"| Диагностики Board | {val(board['diagnostics'] if board else None)} | {'🟡' if board and board['diagnostics'] else '🟢' if board else '⚪'} |",
-             f"| CI p95 успешных ({row['ci_job']} / {row.get('ci_branch', 'main')}) | {str(ci['seconds']) + ' с, n=' + str(ci['samples']) if ci else '⚪ не измерено'} | {'🟢' if ci else '⚪'} |", "",
+             f"| Теневой Board, карточек | {val(board['total'] if board else None)} | {'🟦 замер' if board else '⚪'} |",
+             f"| Диагностики Board (только индекс) | {val(board['diagnostics'] if board else None)} | {'🟡' if board and board['diagnostics'] else '🟦 замер' if board else '⚪'} |",
+             f"| CI p95 успешных ({row['ci_job']} / {row.get('ci_branch', 'main')}) | {ci_text} | {'🟦 замер' if ci else '⚪'} |", "",
              f"Охват локального каталога: {row['path_count']} Markdown-файлов, fingerprint `{row['scope']}`; ",
              f"Git HEAD `{row['git_sha']}`. Локальные скрипты не равны опубликованному CI. ",
              "Ошибка запуска/неполная страница/отсутствие сети ⇒ ⚪, **никогда не зелёный ноль**.", ""]

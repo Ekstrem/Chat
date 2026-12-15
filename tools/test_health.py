@@ -68,6 +68,21 @@ class HealthTests(unittest.TestCase):
         self.assertIn("точек: 2", same)
         self.assertIn("▁█", same)
 
+    def test_measured_board_size_and_ci_latency_are_not_pass_verdicts(self):
+        row = {"ts": "2026-12-15T06:00:00Z", "scope": "a", "path_count": 6,
+               "git_sha": "abc", "lint": {"errors": 0, "warnings": 0},
+               "sweep": {"stale": 0, "vocab": 0, "claims": None},
+               "board": {"total": 9, "diagnostics": 0, "counts": {"ToDo": 9},
+                         "generation": 17, "sha": "sha", "checked_at": "timestamp"},
+               "ci": {"seconds": 174, "samples": 20}, "ci_job": "build-and-test"}
+        rendered = health.render(row, [])
+        self.assertIn("| Теневой Board, карточек | 9 | 🟦 замер |", rendered)
+        self.assertIn("| CI p95 успешных (build-and-test / main) | 174 с, n=20 | 🟦 замер |", rendered)
+        self.assertIn("частичные данные", rendered)
+        unavailable = health.render({**row, "ci": None}, [row])
+        self.assertIn("⚪ сейчас не измерено; прошлый замер 174 с, n=20 (2026-12-15T06:00:00Z)", unavailable)
+        self.assertNotIn("| 174 с, n=20 | 🟦 замер |", unavailable)
+
     def test_output_must_remain_inside_root(self):
         root = Path.cwd().resolve()
         for path in ("../outside.md", "/outside.md", "a/../../outside.md"):
