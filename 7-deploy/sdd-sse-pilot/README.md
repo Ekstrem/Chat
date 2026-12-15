@@ -8,6 +8,7 @@
 python -B test_render.py -v
 python -B test_check_local_images.py -v
 python -B test_check_sse_ready.py -v
+python -B test_compare_journal.py -v
 python -B render.py base
 python -B render.py dotnet
 python -B render.py rust
@@ -31,3 +32,9 @@ python -B render.py rust
 Для `python -B check_sse_ready.py` нужны два отдельно выпущенных JWT изолированного контура в переменных процесса `SDD_PROBE_JWT` и `SDD_OTHER_PRODUCT_JWT`. Их не указывать в команде, не писать в файлы/логи и удалить по окончании. Пробные JWT: `iss=aud=chat`, `role=@SDDProbe`, `kind=agent`, продукты соответственно `SddReplayPilot` и `SddReplayControl`, остаток TTL не больше 15 минут. Локальная сверка claims отсекает рабочие и сервисные identities, но не проверяет подпись — это делает проверяемый сервер. Эти продукты нужны для проверки допуска SSE и не определяют идентификаторы опыта TE.
 
 Проверка делает только `GET /hc` (200) и три `GET /notifications/stream` (без JWT → 401, другой продукт → 403, свой продукт → 200 + `text/event-stream`). На положительный ответ даётся socket timeout 25 секунд, чтобы дождаться заголовков, даже если они приходят с heartbeat. Код не посылает `Last-Event-ID`, не читает SSE-кадры, не следует редиректам и не делает `send` или `inbox`. Выход показывает коды/результат без токенов. Это одна проверка готовности транспорта и обязательной авторизации, **не** проверка AccessControl для записи и **не** доказательство replay или wake.
+
+## Квитанция DO-P3/P4: факт записи A/B в общей БД
+
+Только после ревью выполнить [read-only запрос](journal_witness.sql) дважды с **одним набором входов**: пока Rust ещё работает после записи B и после того, как .NET стал единственным endpoint, но до reconnect TE. Подключение только к `messages_sdd` точного тестового экземпляра под его отдельной идентичностью `sdd_admin`; не брать параметры подключения из рабочих профилей. Для `psql -X -qAt -v ON_ERROR_STOP=1` оператор передаёт `-v` с **несекретными** `run_id`, `system_id` (из квитанции подготовки этой PostgreSQL), `product`, `recipient` (точный адрес в pointer), `message_a`, `message_b`, `event_a` (SSE ID A, не ID сообщения). UUID опыта и пары A/B согласуются с планом TE. SQL не возвращает текст сообщений или полный payload; он выводит один JSON с выбранными идентификаторами и позициями либо ничего при несовпавшей БД/идентичности.
+
+Сохранить stdout каждого запроса в отдельную квитанцию. До остановки Rust получить `PASS` от `python -B compare_journal.py before.json`; отсутствие, неоднозначность или неверный порядок A/B — **STOP до переключения**. После возврата `python -B compare_journal.py before.json after.json` проверяет ту же БД/систему/подписку, исходные `eventId(A/B)` и позиции, затем отдаёт TE исходный `eventId(B)` для сверки с потоком. Оператор отдельно фиксирует время и pod/endpoint каждой версии и факт, что запись B сделана после disconnect. Сам JSON не доказывает момент остановки Rust, версию endpoint, SSE replay или эффект клиента. Inbox и его курсор запрос не читает и не меняет.

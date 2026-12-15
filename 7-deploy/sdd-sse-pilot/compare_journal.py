@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Compare two local DO-P3/P4 JSON witnesses; no database or network access."""
+
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+from uuid import UUID
+
+
+def canonical_uuid(value):
+    return isinstance(value, str) and str(UUID(value)) == value
+
+
+def validate(doc):
+    keys = ('runId', 'eventA', 'messageA', 'messageB')
+    if not isinstance(doc, dict) or not all(canonical_uuid(doc[k]) for k in keys):
+        raise ValueError('invalid identifiers')
+    if doc['database'] != 'messages_sdd' or not re.fullmatch(r'[1-9][0-9]{0,19}', doc['systemId']):
+        raise ValueError('wrong database or invalid system ID')
+    if doc['messageA'] == doc['messageB'] or not all(isinstance(doc[k], str) and doc[k]
+                                                     for k in ('product', 'recipient')):
+        raise ValueError('ambiguous request scope')
+    ts = datetime.fromisoformat(doc['utc'])
+    if ts.tzinfo is None:
+        raise ValueError('receipt timestamp lacks timezone')
+    a, b = doc['events']
+    if (a['slot'], b['slot'], a['messageId'], b['messageId'], a['eventId']) != (
+            'A', 'B', doc['messageA'], doc['messageB'], doc['eventA']):
+        raise ValueError('missing or ambiguous A/B identity')
+    if (not canonical_uuid(b['eventId']) or a['eventId'] == b['eventId']
+            or type(a['sequence']) is not int or type(b['sequence']) is not int
+            or not 0 < a['sequence'] < b['sequence']):
+        raise ValueError('invalid B identity or journal order')
+    scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'product', 'recipient'))
+    events = tuple((e['eventId'], e['messageId'], e['sequence']) for e in (a, b))
+    return scope, events, ts
+
+
+def compare(before, after):
+    scope_before, events_before, ts_before = validate(before)
+    scope_after, events_after, ts_after = validate(after)
+    if scope_before != scope_after or events_before != events_after or ts_before >= ts_after:
+        raise ValueError('scope, journal rows or observation order differ')
+    return {'result': 'PASS', 'eventIdB': events_before[1][0], 'sequenceB': events_before[1][2]}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('before', type=Path)
+    p.add_argument('after', type=Path, nargs='?')
+    args = p.parse_args()
+    try:
+        before = json.loads(args.before.read_text(encoding='utf-8-sig'))
+        if args.after is None:
+            _, events, _ = validate(before)
+            result = {'result': 'PASS', 'scope': 'before-only',
+                      'eventIdB': events[1][0], 'sequenceB': events[1][2]}
+        else:
+            result = compare(before, json.loads(args.after.read_text(encoding='utf-8-sig')))
+    except (OSError, KeyError, TypeError, ValueError):
+        print('{"result":"STOP","reason":"invalid, absent or mismatched journal witnesses"}')
+        return 1
+    print(json.dumps(result, separators=(',', ':')))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

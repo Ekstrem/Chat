@@ -1,0 +1,62 @@
+from copy import deepcopy
+import unittest
+from uuid import UUID
+
+from compare_journal import compare, validate
+
+
+def ident(n):
+    return str(UUID(int=n))
+
+
+def sample(second):
+    return {
+        'runId': ident(1), 'product': 'TestPilot', 'recipient': '@Test@TestPilot',
+        'eventA': ident(4), 'messageA': ident(2), 'messageB': ident(3),
+        'systemId': '7770000000000000001', 'database': 'messages_sdd',
+        'utc': f'2026-01-01T00:00:{second:02d}+00:00',
+        'events': [
+            {'slot': 'A', 'eventId': ident(4), 'messageId': ident(2), 'sequence': 11},
+            {'slot': 'B', 'eventId': ident(5), 'messageId': ident(3), 'sequence': 16},
+        ],
+    }
+
+
+class TestJournalWitness(unittest.TestCase):
+    def test_exact_identity_across_versions(self):
+        self.assertEqual(compare(sample(1), sample(2)),
+                         {'result': 'PASS', 'eventIdB': ident(5), 'sequenceB': 16})
+
+    def test_stop_before_switch_if_b_missing_or_duplicate(self):
+        for size in (1, 3):
+            before = sample(1)
+            before['events'] = (before['events'] + [deepcopy(before['events'][1])])[:size]
+            with self.assertRaises(ValueError):
+                validate(before)
+
+    def test_stop_on_changed_event_message_or_sequence(self):
+        for key, value in (('eventId', ident(6)), ('messageId', ident(22)), ('sequence', 17), ('sequence', 10)):
+            after = sample(2)
+            after['events'][1][key] = value
+            with self.assertRaises(ValueError):
+                compare(sample(1), after)
+
+    def test_stop_on_wrong_pg_or_subscription(self):
+        for key, value in (('systemId', '7770000000000000002'), ('database', 'chat_messages'),
+                           ('recipient', '@Other@TestPilot'), ('product', 'TestOther')):
+            after = sample(2)
+            after[key] = value
+            with self.assertRaises(ValueError):
+                compare(sample(1), after)
+
+    def test_stop_on_wrong_a_cursor_or_receipt_order(self):
+        before = sample(1)
+        before['eventA'] = before['messageA']
+        with self.assertRaises(ValueError):
+            validate(before)
+        with self.assertRaises(ValueError):
+            compare(sample(2), sample(2))
+
+
+if __name__ == '__main__':
+    unittest.main()
