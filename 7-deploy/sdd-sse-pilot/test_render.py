@@ -77,6 +77,50 @@ class TestDraft(unittest.TestCase):
                                 "kubernetes.io/metadata.name": "kube-system"})
                             self.assertTrue(all(p["port"] == 53 for p in rule["ports"]))
 
+    def test_exact_pilot_connectivity_rules_and_service_ports(self):
+        configs = render.base()
+
+        def selector(component):
+            return {"matchLabels": {"app.kubernetes.io/part-of": "chat-sdd-pilot",
+                                     "app.kubernetes.io/component": component}}
+
+        def pod(component):
+            return {"podSelector": selector(component)}
+
+        def rule(direction, peers, *ports):
+            return {direction: peers, "ports": [{"protocol": proto, "port": port} for proto, port in ports]}
+
+        dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+               "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}
+        dns_rule = rule("to", [dns], ("UDP", 53), ("TCP", 53))
+        expected = {
+            "default-deny": ({}, [], []),
+            "postgres-flows": (selector("postgres"),
+                               [rule("from", [pod("access"), pod("messages")], ("TCP", 5432))], []),
+            "access-flows": (selector("access"), [rule("from", [pod("messages")], ("TCP", 8092))],
+                             [rule("to", [pod("postgres")], ("TCP", 5432)), dns_rule]),
+            "messages-flows": (selector("messages"), [],
+                               [rule("to", [pod("postgres")], ("TCP", 5432)),
+                                rule("to", [pod("access")], ("TCP", 8092)), dns_rule]),
+        }
+        policies = {o["metadata"]["name"]: o["spec"] for o in configs if o["kind"] == "NetworkPolicy"}
+        self.assertEqual(policies, {name: {"podSelector": sel, "policyTypes": ["Ingress", "Egress"],
+                                          "ingress": inbound, "egress": outbound}
+                                    for name, (sel, inbound, outbound) in expected.items()})
+
+        services = {o["metadata"]["name"]: o["spec"] for o in configs if o["kind"] == "Service"}
+        self.assertEqual(set(services), {"postgres", "access", "messages"})
+        for component, port in (("postgres", 5432), ("access", 8092), ("messages", 8080)):
+            self.assertEqual(services[component]["selector"], selector(component)["matchLabels"])
+            self.assertEqual(services[component]["ports"], [{"port": port, "targetPort": port}])
+        for obj in configs + [render.messages("rust"), render.messages("dotnet")]:
+            if obj["kind"] == "Deployment":
+                component = obj["metadata"]["name"]
+                template = obj["spec"]["template"]
+                self.assertEqual(template["metadata"]["labels"], selector(component)["matchLabels"])
+                container, = template["spec"]["containers"]
+                self.assertEqual(container["ports"], [{"containerPort": services[component]["ports"][0]["targetPort"]}])
+
     def test_db_readiness_references_the_two_isolated_logins(self):
         obj = next(o for o in render.base() if o["kind"] == "Deployment" and o["metadata"]["name"] == "postgres")
         e = envmap(obj["spec"])
