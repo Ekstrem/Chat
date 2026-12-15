@@ -16,6 +16,7 @@ python -B test_check_access_ready.py -v
 python -B test_check_messages_endpoint.py -v
 python -B test_check_postgres_storage.py -v
 python -B test_compare_journal.py -v
+python -B test_check_rollback_handoff.py -v
 python -B render.py base
 python -B render.py dotnet
 python -B render.py rust
@@ -69,3 +70,9 @@ python -B render.py rust
 После ревью, в сверенном kube-context, снять `PVC postgres` в `chat-sdd-pilot`, только тот `PV`, который назван в `PVC.spec.volumeName`, и pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=postgres` в этом namespace. Не просматривать остальные PV. Перед остановкой Rust и после запуска .NET сохранить отдельные результаты `python -B check_postgres_storage.py snapshot claim.json volume.json postgres-pods.json messages-endpoint.json --run-id <UUID> --observed-at <ISO-8601-UTC>`. Передаются свежий результат проверки endpoint для соответствующей фазы, один UUID опыта и фактическое время UTC наблюдения Kubernetes-снимков. Проверяются Bound PVC/PV по `claimRef.uid`, закреплённый образ PostgreSQL и монтирование `PGDATA` на нужный PVC. Сохранять вывод проверки, не raw Pod spec.
 
 `python -B check_postgres_storage.py compare storage-before.json storage-after.json` — STOP при повторном использовании одной квитанции, несовпадении опыта, времени или Messages-версий, пересоздании PVC/PV даже с теми же именами, смене PostgreSQL pod или перезапуске контейнера. Квитанции не подписаны, свежесть исходных захватов фиксирует оператор. Это проверка двух Kubernetes-снимков; она не заменяет `system_identifier` и точные записи A/B из БД и не проверяет работу SSE.
+
+## Сводка передачи DO-P3/P4
+
+Перед reconnect TE сохранить несекретную временную отметку наблюдений в `timeline.json`: `runId`, `messagesDeploymentUid`, `rustPodUid`, `dotnetPodUid`, `rustAbsentAt` (Rust pod и endpoint отсутствуют), `dotnetReadyAt` (ровно один проверенный endpoint .NET). Время указывать в UTC, проверить согласованность часов PostgreSQL и оператора. Файл фиксирует наблюдения оператора, не создаётся по предположению из команд переключения.
+
+`python -B check_rollback_handoff.py journal-before.json journal-after.json storage-before.json storage-after.json timeline.json` повторяет обе независимые сверки и дополнительно проверяет, что они относятся к **одному** UUID опыта и своим экземплярам Messages; обе первые квитанции предшествуют подтверждённому отсутствию Rust, обе вторые не раньше готовности .NET. Это `PASS` только передачи входов DO-P3/P4, не приёмка replay. Любая несогласованность — STOP перед reconnect, без заявления о потере B. Как проверять принятие A, считать SSE-кадры и фиксировать эффект клиента, определяет авторский план TE.
