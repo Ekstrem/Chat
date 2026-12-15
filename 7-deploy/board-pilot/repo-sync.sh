@@ -56,28 +56,36 @@ write_status() {
   return 1
 }
 
+publish_status() {
+  if ! write_status "$1" "$2" "$3" "$4" "$5"; then
+    echo "repo-sync: fatal: status publication failed; exiting non-zero" >&2
+    rm -f "$STATUS" 2>/dev/null || true
+    exit 1
+  fi
+}
+
 load_last_success
 
 while true; do
   ts="$(date -u +%FT%TZ)"
   if ! git -C "$REPO" fetch --prune "$REMOTE" "+refs/heads/*:refs/heads/*"; then
     echo "repo-sync: git fetch failed at $ts; signal NOT updated" >&2
-    write_status error fetch_failed "$BRANCH" "" "$ts" || true
+    publish_status error fetch_failed "$BRANCH" "" "$ts"
   else
     sha="$(git -C "$REPO" rev-parse --verify "refs/heads/$BRANCH^{commit}" 2>/dev/null || true)"
     if [ -z "$sha" ]; then
       echo "repo-sync: fetch rc=0 but ref refs/heads/$BRANCH not found at $ts; signal NOT updated" >&2
-      write_status error ref_missing "$BRANCH" "" "$ts" || true
+      publish_status error ref_missing "$BRANCH" "" "$ts"
     else
       ts="$(date -u +%FT%TZ)"
       tmp="${SIGNAL}.tmp.$$"
       if printf '%s ref=%s sha=%s fetch_rc=0\n' "$ts" "$BRANCH" "$sha" > "$tmp" && mv "$tmp" "$SIGNAL"; then
         LAST_OK_REF="$BRANCH"; LAST_OK_SHA="$sha"; LAST_OK_AT="$ts"
-        write_status ok "" "$BRANCH" "$sha" "$ts" || true
+        publish_status ok "" "$BRANCH" "$sha" "$ts"
       else
         rm -f "$tmp" 2>/dev/null || true
         echo "repo-sync: signal write/rename failed for $SIGNAL at $ts; signal NOT updated" >&2
-        write_status error marker_write_failed "$BRANCH" "$sha" "$ts" || true
+        publish_status error marker_write_failed "$BRANCH" "$sha" "$ts"
       fi
     fi
   fi
