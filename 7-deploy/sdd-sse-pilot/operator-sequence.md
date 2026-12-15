@@ -1,0 +1,57 @@
+# DO-168 — последовательность оператора после совместного ревью
+
+**Пока только план.** Ничего из этого ранбука не выполнять до явного решения @AR по двум авторским Git-ревизиям DO-168 и TE-002. Сохранить ссылку на решение, обе ревизии, согласованное окно, идентификатор опыта и пару digest. Текущая проверяемая пара: Rust `9507…` → прежний .NET `e211…`. `2bf8158a…` не является запасной кнопкой этого опыта. Ранбук не берёт задачу за TE и не определяет её способ подсчёта эффекта.
+
+## 0. Привязка окружения
+
+- Сверить четыре файла с [OCI-lock](https://github.com/Ekstrem/Chat/blob/b75935499fc4d43ca744c97ba0f88fda898ba729/7-deploy/board-pilot/audits/do-168-image-review-lock.json) и [порядком staging](image-staging.md). Разрешить четыре точные ссылки в CRI целевого `k3s-server`, до запуска получить 4×PASS `check_local_images.py`. Существующие теги/образы не менять. Убедиться, что целевой kube-context ведёт к согласованному dev, а `chat-sdd-pilot` не существует. Если namespace уже есть или контекст неоднозначен — STOP, не «усыновлять» его и не чистить.
+- Следующие примеры — отдельные контрольные блоки, не общий исполняемый скрипт. `PILOT_CONTEXT` заполняет оператор после независимой сверки API-сервера и узла. Не переключать глобальный kube-context и не подставлять текущий контекст по умолчанию. Все namespaced вызовы проходят через фиксированный `K`:
+
+```bash
+K() { kubectl --context "${PILOT_CONTEXT:?reviewed dev context is required}" --namespace chat-sdd-pilot "$@"; }
+```
+
+Выполнить рендер `base`, `dotnet`, `rust` в три локальных JSON без секретов. Проверить, что namespace ровно один (`chat-sdd-pilot`), все прочие объекты используют его и все Deployment содержат `replicas: 0`. Не применять документ, в котором изменился хотя бы один pin или scope.
+
+## 1. Отдельная PostgreSQL и AccessControl
+
+1. Создать **только** проверенный base из пустого окружения (`K create -f base.json`, не повторный apply поверх чужого namespace). Сохранить UID созданного namespace для уборки. Если create завершился частично, остановиться и перечислить созданные точные ресурсы; не повторять весь блок вслепую. Должны существовать default-deny policies и ClusterIP Services без внешней публикации.
+2. По [подготовке credentials](README.md#локальная-подготовка-пилотных-учётных-данных) получить два новых строго пилотных Secret. Применить в зафиксированный namespace без вывода тел. Срок машинного JWT должен пережить опыт; никакого `AuthMode=bypass` при истечении.
+3. Поднять по одному компоненту, не раньше готовности предыдущего:
+
+```bash
+K scale deployment/postgres --replicas=1 && K rollout status deployment/postgres --timeout=120s
+```
+
+Перед запуском `access`: проверить Bound PVC, успешные SCRAM-подключения обеих отдельных ролей и отказ PostgreSQL при неверном пароле. Зафиксировать `system_identifier`, PVC UID и привязанный PV UID. При частичном bootstrap не очищать PVC автоматически. Только после этого:
+
+```bash
+K scale deployment/access --replicas=1 && K rollout status deployment/access --timeout=120s
+```
+
+Контроль доступа выполнять только в пилоте: положительные проверки по PostgreSQL, DNS и HTTP AccessControl; отрицательные — с согласованным синтетическим источником и заведомо слушающим test-only endpoint, чтобы не спутать блокировку политики с закрытым портом. Если доказательство изоляции требует второго контура, сначала согласовать его на ревью; не пробовать рабочие сервисы. Отдельный `CanWrite` preflight описан в [README](README.md#проверка-готовности-do-p2-машинный-jwt-и-canwrite).
+
+## 2. Схема .NET, затем готовность Rust
+
+Сначала поставить `dotnet.json` с `replicas: 0`, проверить pin `e211…`, поднять одну реплику. Дождаться миграций и health (**без** отправки A/B, паблишеров или рабочих подписок). Остановить Deployment Messages перед сменой шаблона:
+
+```bash
+K scale deployment/messages --replicas=0
+K get pods -l app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=messages -o json
+K get endpointslices -l kubernetes.io/service-name=messages -o json
+```
+
+Продолжать только когда выборка pods пуста и нет ни одного endpoint (включая terminating) во всех EndpointSlices. Затем поставить `rust.json` также с `replicas: 0`, сверить `9507…`, поднять одну реплику и дождаться rollout. Для одного и того же Deployment сохранить UID; доказать запуск именно Rust по единственному endpoint, pod UID, фактическому `imageID`, `AuthMode=required` и ссылке на Secret. Не сохранять raw JSON с переменными и не публиковать его в Git. Проверить живые SSE 401/403/200 и `text/event-stream` только через localhost и проверенный pod без `Last-Event-ID`, плюс штатную доступность AccessControl из сети Messages, не делая send A/B.
+
+**Готовность к передаче TE** — согласованная пара, 4×CRI PASS, неизменная тестовая PostgreSQL, зафиксированная изоляция, одна работающая Rust-реплика и авторизованный SSE. Записать время, namespace/UID, источник данных и результаты DO-P1/P2. Это готовность входов, не результат replay.
+
+## 3. Стык DO/TE при согласованном опыте
+
+- После disconnect и B от TE, пока Rust ещё работает, получить read-only квитанцию [журнала A/B](README.md#квитанция-do-p3p4-факт-записи-ab-в-общей-бд), квитанцию [endpoint](README.md#квитанция-do-p2p4-версия-единственного-endpoint-messages) и [тома](README.md#квитанция-do-p2p4-тот-же-том-postgresql). Без исходного `eventId(B)` и `Sequence(B)>Sequence(A)` переходить на .NET нельзя.
+- Закрыть Rust port-forward, снова масштабировать только Messages до нуля и доказать отсутствие прежнего pod/endpoint. Поставить `dotnet.json` с нулём реплик, сверить `e211…`, затем поднять ровно одну реплику. PostgreSQL и AccessControl не заменять. После rollout сверить тот же Deployment UID и новый .NET pod UID, тот же PVC/PV и `system_identifier`, те же A/B и Service endpoint именно нового pod. Любое расхождение — STOP, не retry через новое сообщение.
+- Открыть **новый** forward командой `K port-forward --address 127.0.0.1 pod/<точный-проверенный-dotnet-pod> 18180:8080`. Forward на Service никогда не перепривязывать по предположению; проверить health и admission на этом forward без `Last-Event-ID`, затем закрыть пробную подписку. Передать TE .NET pod/digest, времена, идентификаторы A/B, исходный `eventId(B)`, результат предпосылок. Только затем TE проводит согласованную контрольную пробу. Новый send B, переписывание JSON, история/inbox и resync не подменяют replay.
+- В сдаче отдельно фиксировать невалидные предусловия, отказ позиции A, полное/неполное окно, A/B-кадры и эффект. Если B не пришла после принятой A и полного окна, SSE DoD не пройден; [риск camelCase](https://github.com/Ekstrem/Chat/blob/615befdabdb71fb26d2b0483436a081565d25217/7-deploy/board-pilot/audits/do-168-legacy-json-case-20261215.md) остаётся гипотезой причины до живого подтверждения. Не объявлять отрицательный тест готовностью безопасного возврата.
+
+## 4. Завершение
+
+После передачи несекретной квитанции остановить forwards и workload, проверить **тот же** записанный UID `chat-sdd-pilot` перед удалением. Снять только этот тестовый namespace/его Secrets и проверить очистку **только известного** PV с `Delete`; ни prune, ни удаление общих image refs. Если UID не совпал или остался том с другим `claimRef`, ничего не удалять автоматически. Закрыть тестовые credentials и убрать свои точные частные временные каталоги. Активный Board, существующий `chat-k3s`, рабочий DSH и prod вне ранбука.
