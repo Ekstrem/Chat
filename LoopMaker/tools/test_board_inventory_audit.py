@@ -41,7 +41,7 @@ class InventoryAuditTest(unittest.TestCase):
         snapshot = {"commitSha": self.sha, "generation": 3}
         return {"snapshot": snapshot, "cardPaths": [c["sourcePath"] for c in cards],
                 "cards": cards, "pages": [{"snapshot": dict(snapshot), "items": list(cards),
-                                            "total": len(cards), "nextCursor": None}]}
+                                            "total": len(cards), "cursor": None, "nextCursor": None}]}
 
     def check(self, data, roots=None):
         return audit_module.audit(Path("unused"), "HEAD", roots if roots is not None else ["tasks"], data)
@@ -115,6 +115,24 @@ class InventoryAuditTest(unittest.TestCase):
         self.assertFalse(result["healthy"])
         self.assertTrue(any("cursor generation" in d for d in result["diagnostics"]))
         self.assertTrue(any("snapshot generation" in d for d in result["diagnostics"]))
+
+    def test_cursor_chain_must_be_explicit_and_continuous(self):
+        data = self.export()
+        snapshot = dict(data["snapshot"])
+        data["pages"] = [
+            {"snapshot": snapshot, "items": [self.one], "total": 2,
+             "cursor": None, "nextCursor": "opaque"},
+            {"snapshot": snapshot, "items": [self.two], "total": 2,
+             "cursor": "opaque", "nextCursor": None},
+        ]
+        self.assertTrue(self.check(data)["healthy"])
+        data["pages"][1]["cursor"] = "unrelated"
+        self.assertTrue(any("does not match previous" in d for d in self.check(data)["diagnostics"]))
+        data["pages"][1]["cursor"] = "opaque"
+        data["pages"][0]["cursor"] = "unexpected"
+        self.assertTrue(any("initial cursor" in d for d in self.check(data)["diagnostics"]))
+        data["pages"][0].pop("cursor")
+        self.assertTrue(any("cursor was not recorded" in d for d in self.check(data)["diagnostics"]))
 
     def test_symlink_candidate_rejected(self):
         self.files["tasks/BE-003-link.md"] = ("120000", "BE-001-first.md")

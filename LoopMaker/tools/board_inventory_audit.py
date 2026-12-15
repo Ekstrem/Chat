@@ -193,6 +193,14 @@ def audit(repo, ref, roots, export):
         ps = page.get("snapshot")
         if not isinstance(ps, dict) or ps.get("generation") != generation or ps.get("commitSha") != sha:
             errors.append(label + " snapshot generation/SHA differs from pinned export")
+        # A nonempty nextCursor is not evidence that the next page was actually
+        # requested with it. Require the complete, explicit cursor chain.
+        if "cursor" not in page:
+            errors.append(label + " cursor was not recorded")
+        elif i == 0 and page["cursor"] is not None:
+            errors.append(label + " initial cursor must be null")
+        elif i > 0 and page["cursor"] != pages[i - 1].get("nextCursor"):
+            errors.append(label + " cursor does not match previous nextCursor")
         if "cursorGeneration" in page and page["cursorGeneration"] != generation:
             errors.append(label + " cursor generation differs from snapshot")
         items = page.get("items")
