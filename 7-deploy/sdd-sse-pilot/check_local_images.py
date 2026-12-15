@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Read-only preflight on the pilot ARM64 node; never pull, import or run."""
 
+import argparse
+from datetime import datetime, timezone
 import json
 import re
+import socket
 import subprocess
 import sys
 
-from render import IMAGES
+from render import IMAGES, NODE
 
 CTR = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "content", "get")
 STORE = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "images", "ls")
@@ -30,49 +33,75 @@ def store_target(ref, listing):
     return tuple(rows[0][1:3])
 
 
-def check(ref, listing, read=load):
+def inspect_reference(ref, listing, read=load):
     # Check the immutable platform manifest, not the digest of a tag's index.
     digest = ref.rsplit("@", 1)[1]
     try:
         target = store_target(ref, listing)
     except ValueError:
-        return "ambiguous or invalid containerd image record"
+        raise ValueError("ambiguous or invalid containerd image record") from None
     if target is None:
-        return "exact digest reference missing from containerd image store"
+        raise ValueError("exact digest reference missing from containerd image store")
     media_type, target_digest = target
     if media_type not in MANIFEST_TYPES or target_digest != digest:
-        return "containerd target is not the pinned platform manifest"
+        raise ValueError("containerd target is not the pinned platform manifest")
     try:
         config_digest = read(*CTR, digest)["config"]["digest"]
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", config_digest):
+            raise ValueError("invalid config digest")
         config = read(*CTR, config_digest)
+        platform = config["os"], config["architecture"]
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-        return "manifest or config unavailable"
-    if (config.get("os"), config.get("architecture")) != ("linux", "arm64"):
-        return "not a linux/arm64 manifest"
+        raise ValueError("manifest or config unavailable") from None
+    if platform != ("linux", "arm64"):
+        raise ValueError("not a linux/arm64 manifest")
     try:
         resolved = read(*CRI, ref)["status"]["id"]
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-        return "exact digest reference not resolved by CRI"
+        raise ValueError("exact digest reference not resolved by CRI") from None
     if resolved != config_digest:
-        return "CRI image ID does not match pinned manifest config"
-    return None
+        raise ValueError("CRI image ID does not match pinned manifest config")
+    return {"result": "PASS", "reference": ref, "targetMediaType": media_type,
+            "targetDigest": target_digest, "configDigest": config_digest, "criImageId": resolved}
+
+
+def read_store():
+    return subprocess.run(STORE, capture_output=True, check=True, timeout=15, text=True).stdout
+
+
+def capture(host, *, list_store=read_store, read=load):
+    receipt = {"scope": "DO-168/local-image-preflight-only", "expectedNode": NODE}
+    if host != NODE:
+        return {**receipt, "result": "STOP", "reason": "not the designated pilot node"}
+    receipt["node"] = host
+    try:
+        listing = list_store()
+    except (subprocess.SubprocessError, OSError, UnicodeError):
+        return {**receipt, "result": "STOP", "reason": "could not read local containerd image records"}
+    images = {}
+    for name, ref in IMAGES.items():
+        try:
+            images[name] = inspect_reference(ref, listing, read)
+        except ValueError as exc:
+            images[name] = {"result": "FAIL", "reference": ref, "reason": str(exc)}
+    return {**receipt, "observedAt": datetime.now(timezone.utc).isoformat(), "images": images,
+            "result": "PASS" if all(img["result"] == "PASS" for img in images.values()) else "STOP"}
 
 
 def main():
-    try:
-        listing = subprocess.run(STORE, capture_output=True, check=True, timeout=15, text=True).stdout
-    except (subprocess.SubprocessError, OSError, UnicodeError):
-        print("STOP: could not read local containerd image records")
-        return 1
-    failed = False
-    for name, ref in IMAGES.items():
-        error = check(ref, listing)
-        if error:
-            failed = True
-            print(f"FAIL {name}: {error}")
-        else:
-            print(f"PASS {name}: exact containerd target and CRI config match the pin")
-    return int(failed)
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--json", action="store_true", help="print a scoped receipt without raw runtime metadata")
+    args = p.parse_args()
+    receipt = capture(socket.gethostname())
+    if args.json:
+        print(json.dumps(receipt, separators=(",", ":")))
+    elif "reason" in receipt:
+        print(f"STOP: {receipt['reason']}")
+    else:
+        for name, image in receipt["images"].items():
+            reason = image.get("reason", "exact containerd target and CRI config match the pin")
+            print(f"{image['result']} {name}: {reason}")
+    return int(receipt["result"] != "PASS")
 
 
 if __name__ == "__main__":
