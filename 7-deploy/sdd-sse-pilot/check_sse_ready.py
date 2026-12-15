@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""DO-P2 HTTP readiness only: fixed isolated loopback forward, no send or replay."""
+
+import base64
+import http.client
+import json
+import os
+import re
+import sys
+import time
+
+HOST = "127.0.0.1"
+PORT = 18180
+PRODUCT = "SddReplayPilot"
+CONTROL_PRODUCT = "SddReplayControl"
+ROLE = "@SDDProbe"
+STREAM = "/notifications/stream?product=" + PRODUCT
+
+
+def pilot_token(token, product, now):
+    # This is a local misuse guard, not signature verification. The server
+    # validates the signature. Do not send unknown or operational identities.
+    if not token or len(token) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}", token):
+        return False
+    part = token.split(".")[1]
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except (ValueError, UnicodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    exp = payload.get("exp")
+    return (payload.get("iss") == payload.get("aud") == "chat"
+            and payload.get("product") == product and payload.get("role") == ROLE
+            and payload.get("kind") == "agent" and type(exp) is int and now < exp <= now + 900)
+
+
+def headers_only(path, token, timeout, *, port=PORT):
+    headers = {"Accept": "text/event-stream", "Connection": "close"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    # No redirect following or proxy lookup; status and media type only.
+    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers=headers)
+        with conn.getresponse() as r:
+            media = (r.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
+            return r.status, media
+    finally:
+        conn.close()
+
+
+def preflight(own, control, *, read=headers_only, now=None):
+    now = time.time() if now is None else now
+    if not (pilot_token(own, PRODUCT, now) and pilot_token(control, CONTROL_PRODUCT, now)):
+        return {"result": "STOP", "reason": "invalid or missing short-lived synthetic probe tokens"}
+    checks = []
+    for label, path, token, timeout, expect in (
+            ("health", "/hc", None, 5, 200),
+            ("no-token", STREAM, None, 5, 401),
+            ("other-product", STREAM, control, 5, 403),
+            ("own-product", STREAM, own, 25, 200)):
+        try:
+            status, media = read(path, token, timeout)
+        except (OSError, ValueError, http.client.HTTPException):
+            checks.append({"check": label, "error": "transport or header failure"})
+            return {"result": "STOP", "checks": checks}
+        entry = {"check": label, "status": status}
+        checks.append(entry)
+        if label == "own-product":
+            entry["eventStream"] = media == "text/event-stream"
+        if status != expect or (label == "own-product" and not entry["eventStream"]):
+            return {"result": "STOP", "checks": checks}
+    return {"result": "PASS", "checks": checks}
+
+
+def main():
+    result = preflight(os.environ.get("SDD_PROBE_JWT"), os.environ.get("SDD_OTHER_PRODUCT_JWT"))
+    print(json.dumps(result, separators=(",", ":")))
+    return int(result["result"] != "PASS")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
