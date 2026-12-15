@@ -109,6 +109,8 @@ AUTHOR_BY_FOLDER = {
     "arch": "ar",
     "devops": "do",
     "back-end": "be",
+    "microservice-rust": "mrd",
+    "plugin-developer": "pd",
     "front-end": "fe",
     "tester": "te",
 }

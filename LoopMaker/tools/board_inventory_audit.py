@@ -13,11 +13,12 @@ BE-001.md or BE-001-description.md); they are NOT all obligations. Export shape:
  "cards":[{"sourcePath":"path/BE-001.md","cardId":"BE-001",
            "status":"ToDo","nextRole":null,"diagnostic":null}],
  "pages":[{"snapshot":{"commitSha":"<40 hex>","generation":1},
-           "items":[<card objects>],"total":1,"nextCursor":null}]}
+           "items":[<card objects>],"total":1,"cursor":null,"nextCursor":null}]}
 Pages must cover the unfiltered cards exactly once in order; an empty pages array is
-not evidence of completeness. An opaque nextCursor is never decoded: a page's optional
-cursorGeneration (if exported by a trusted collector) is checked, and every page's
-snapshot must match the export's generation and SHA. No token, URL or network input.
+not evidence of completeness. Every page records its request cursor; it must equal
+the preceding page's opaque nextCursor (the first cursor and final nextCursor are null).
+An opaque cursor is never decoded. An optional cursorGeneration is checked, and every
+page's snapshot must match the export's generation and SHA. No token, URL or network input.
 """
 
 import argparse
@@ -29,7 +30,7 @@ import subprocess
 import sys
 
 # Only Chat role task IDs, not ADR-001 or another numbered design document.
-ROLE = r"(?:PO|AR|BE|FE|DO|TE|TL|DR|LM|EX)"
+ROLE = r"(?:PO|AR|BE|MRD|PD|FE|DO|TE|TL|DR|LM|EX)"
 TASK = re.compile(r"(" + ROLE + r"-[0-9]{3,})(?:-|\.|$)")
 ID = re.compile(ROLE + r"-[0-9]{3,}\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")

@@ -41,6 +41,8 @@
     "ar": "Architect",
     "tl": "TechLead",
     "be": "BackEnd",
+    "mrd": "MicroserviceRustDeveloper",
+    "pd": "PluginDeveloper",
     "fe": "FrontEnd",
     "do": "DevOps",
     "te": "TestEngineer",
@@ -50,6 +52,8 @@
 
   "task_folders": [
     { "folder": "back-end", "title": "back-end" },
+    { "folder": "microservice-rust", "title": "microservice-rust" },
+    { "folder": "plugin-developer", "title": "plugin-developer" },
     { "folder": "dev-ops", "title": "dev-ops" },
     { "folder": "tester", "title": "tester" },
     { "folder": "front-end", "title": "front-end" },
@@ -93,8 +97,16 @@
       "service": ["5-tech-backlog/arch/*"]
     },
     "be": {
-      "core": ["src/*", "dsh-plugin-chat/*"],
+      "core": ["src/*"],
       "service": ["0-df-issue/*", "5-tech-backlog/back-end/*"]
+    },
+    "mrd": {
+      "core": [],
+      "service": ["5-tech-backlog/microservice-rust/*"]
+    },
+    "pd": {
+      "core": ["dsh-plugin-chat/*", "dsh-plugin-chat-delivery/*"],
+      "service": ["5-tech-backlog/plugin-developer/*"]
     },
     "fe": {
       "core": [],
@@ -150,6 +162,8 @@
     "ar": "ar",
     "tl": "tl",
     "be": "be",
+    "mrd": "mrd",
+    "pd": "pd",
     "fe": "fe",
     "do": "do",
     "te": "te",

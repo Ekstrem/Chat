@@ -29,6 +29,14 @@ class StatusSyntaxTests(unittest.TestCase):
         self.assertEqual(status_lint.field_value(text, "Приоритет"), "")
         self.assertEqual(status_lint.field_value("**Приоритет:**\n**Зависимости:** нет\n", "Приоритет"), "")
 
+    def test_new_peer_roles_keep_self_review_prohibited(self):
+        for folder, role in (("plugin-developer", "PD"), ("microservice-rust", "MRD")):
+            with self.subTest(role=role):
+                rel = f"5-tech-backlog/{folder}/{role}-001.md"
+                self.assertEqual(status_lint.self_review(rel, f"**Проверяет:** @{role}\n"),
+                                 (role.lower(), role.lower()))
+                self.assertIsNone(status_lint.self_review(rel, "**Проверяет:** @AR\n"))
+
     def test_prose_cannot_fake_field(self):
         text = "Поле Статус: ToDo упомянуто в документации.\n## Результат\n"
         self.assertIsNone(status_lint.STATUS_RE.search(text))

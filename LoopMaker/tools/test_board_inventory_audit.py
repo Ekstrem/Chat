@@ -60,6 +60,14 @@ class InventoryAuditTest(unittest.TestCase):
         self.assertNotIn("tasks/ADR-001-implementation-tasks.md", result["candidatePaths"])
         self.assertEqual(result["globalRoleIdPathCount"], 2)
 
+    def test_plugin_and_rust_developer_task_ids_are_in_inventory(self):
+        self.files["tasks/PD-001-plugin.md"] = ("100644", "**Статус:** ToDo\n")
+        self.files["tasks/MRD-001-rust.md"] = ("100644", "**Статус:** ToDo\n")
+        result = self.check(self.export())
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["globalRoleIdPathCount"], 4)
+        self.assertEqual(result["missing"], ["tasks/MRD-001-rust.md", "tasks/PD-001-plugin.md"])
+
     def test_role_task_outside_explicit_roots_is_diagnostic(self):
         self.files["other/TE-001-test.md"] = ("100644", "**Статус:** ToDo\n")
         result = self.check(self.export())
