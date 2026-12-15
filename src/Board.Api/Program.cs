@@ -16,10 +16,14 @@ var jwtKey = builder.Configuration["Jwt:SigningKey"]
 if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey должен содержать не менее 32 байт");
 
-if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing")
-    && builder.Configuration.GetSection("Board:Projects").GetChildren()
-        .Any(project => project.GetValue<bool>("ExternalSyncEnabled")))
-    throw new InvalidOperationException("Board externalSync is available only in Development or Testing.");
+foreach (var project in builder.Configuration.GetSection("Board:Projects").GetChildren())
+{
+    if (!project.GetValue<bool>("ExternalSyncEnabled")) continue;
+    if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+        throw new InvalidOperationException("Board externalSync is available only in Development or Testing.");
+    if (project["ExternalSyncSourceMode"] is not ("fetch-status-v1" or "legacy-marker-only"))
+        throw new InvalidOperationException("Board externalSync requires an explicit supported source mode.");
+}
 builder.Services.Configure<BoardOptions>(builder.Configuration.GetSection("Board"));
 builder.Services.AddDbContext<BoardDbContext>(options => options.UseNpgsql(connectionString,
     npgsql => npgsql.MigrationsAssembly("Board.Api").EnableRetryOnFailure()));

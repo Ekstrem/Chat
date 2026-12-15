@@ -108,16 +108,31 @@ public sealed class BoardExternalSyncTests
         await PublishAsync(factory);
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-ok"),
             $"{UtcSecond(DateTimeOffset.UtcNow.AddSeconds(-2))} ref=main sha={sha} fetch_rc=0\n");
-        var legacy = await client.GetFromJsonAsync<BoardListDto>("/api/boards/Chat/cards");
-        Assert.Equal("unknown", legacy!.Snapshot.ExternalSync!.State);
-        Assert.Equal("LEGACY_SUCCESS_ONLY", legacy.Snapshot.ExternalSync.ReasonCode);
-        Assert.Null(legacy.Snapshot.ExternalSync.LastAttempt);
+        var absentStatus = await client.GetFromJsonAsync<BoardListDto>("/api/boards/Chat/cards");
+        Assert.Equal("unknown", absentStatus!.Snapshot.ExternalSync!.State);
+        Assert.Equal("EVIDENCE_MISSING", absentStatus.Snapshot.ExternalSync.ReasonCode);
+        Assert.Null(absentStatus.Snapshot.ExternalSync.LastSuccess);
+        Assert.Null(absentStatus.Snapshot.ExternalSync.LastAttempt);
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-status.json"),
             "{\"schema\":\"fetch-status-v1\",\"lastSuccess\":null,\"lastAttempt\":null,\"url\":\"secret\"}");
         var invalid = await client.GetFromJsonAsync<BoardListDto>("/api/boards/Chat/cards");
         Assert.Equal("unknown", invalid!.Snapshot.ExternalSync!.State);
         Assert.Equal("EVIDENCE_INVALID", invalid.Snapshot.ExternalSync.ReasonCode);
         Assert.Null(invalid.Snapshot.ExternalSync.LastSuccess);
+        // Explicit legacy mode ignores the new file altogether, even when both exist.
+        await WriteStatusAsync(git.Root, sha, DateTimeOffset.UtcNow.AddSeconds(-1), "ok", null);
+        using (var legacyFactory = new BoardApiFactory(database.ConnectionString, git.Root,
+                   new[] { "cards/BE-001.md" }, externalSyncEnabled: true,
+                   externalSyncSourceMode: "legacy-marker-only"))
+        using (var legacyClient = legacyFactory.CreateClient())
+        {
+            legacyClient.DefaultRequestHeaders.Authorization = client.DefaultRequestHeaders.Authorization;
+            var legacy = await legacyClient.GetFromJsonAsync<BoardListDto>("/api/boards/Chat/cards");
+            Assert.Equal("unknown", legacy!.Snapshot.ExternalSync!.State);
+            Assert.Equal("LEGACY_SUCCESS_ONLY", legacy.Snapshot.ExternalSync.ReasonCode);
+            Assert.Equal(sha, legacy.Snapshot.ExternalSync.LastSuccess!.Sha);
+            Assert.Null(legacy.Snapshot.ExternalSync.LastAttempt);
+        }
         using var disabled = new BoardApiFactory(database.ConnectionString, git.Root,
             new[] { "cards/BE-001.md" });
         using var disabledClient = disabled.CreateClient();

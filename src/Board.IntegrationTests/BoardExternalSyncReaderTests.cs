@@ -20,7 +20,7 @@ public sealed class BoardExternalSyncReaderTests
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-ok"),
             $"{UtcSecond(DateTimeOffset.UtcNow.AddSeconds(-1))} ref=main sha={sha} fetch_rc=0\n");
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-status.json"), evidence);
-        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main" },
+        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "fetch-status-v1" },
             sha, CancellationToken.None);
         Assert.Equal("unknown", result.State);
         Assert.Equal("EVIDENCE_INVALID", result.ReasonCode);
@@ -44,7 +44,7 @@ public sealed class BoardExternalSyncReaderTests
                 lastAttempt = new { atUtc = UtcSecond(attemptAt), result = "ok", errorCode = (string?)null,
                     @ref = "main", sha }
             }));
-        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main" },
+        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "fetch-status-v1" },
             sha, CancellationToken.None);
         Assert.Equal("unknown", result.State);
         Assert.Equal("EVIDENCE_INVALID", result.ReasonCode);
@@ -57,9 +57,42 @@ public sealed class BoardExternalSyncReaderTests
         var sha = await git.CommitAsync();
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-status.json"),
             new string('x', 16 * 1024 + 1));
-        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main" },
+        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "fetch-status-v1" },
             sha, CancellationToken.None);
         Assert.Equal("EVIDENCE_INVALID", result.ReasonCode);
+    }
+
+    [Fact]
+    public async Task FetchStatusMode_MissingJsonWithValidLegacyMarker_LeavesLastSuccessNull()
+    {
+        await using var git = await BoardGitFixture.CreateAsync();
+        var sha = await git.CommitAsync();
+        await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-ok"),
+            $"{UtcSecond(DateTimeOffset.UtcNow.AddSeconds(-1))} ref=main sha={sha} fetch_rc=0\n");
+        var result = await Reader().ReadAsync(new BoardProjectOptions
+        { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "fetch-status-v1" },
+            sha, CancellationToken.None);
+        Assert.Equal("unknown", result.State);
+        Assert.Equal("EVIDENCE_MISSING", result.ReasonCode);
+        Assert.Null(result.LastSuccess);
+        Assert.Null(result.LastAttempt);
+    }
+
+    [Fact]
+    public async Task LegacyMarkerMode_WithBothFiles_IgnoresJsonAndHasNoLastAttempt()
+    {
+        await using var git = await BoardGitFixture.CreateAsync();
+        var sha = await git.CommitAsync();
+        await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-ok"),
+            $"{UtcSecond(DateTimeOffset.UtcNow.AddSeconds(-1))} ref=main sha={sha} fetch_rc=0\n");
+        await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-status.json"), "not-valid-json");
+        var result = await Reader().ReadAsync(new BoardProjectOptions
+        { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "legacy-marker-only" },
+            sha, CancellationToken.None);
+        Assert.Equal("unknown", result.State);
+        Assert.Equal("LEGACY_SUCCESS_ONLY", result.ReasonCode);
+        Assert.Equal(sha, result.LastSuccess!.Sha);
+        Assert.Null(result.LastAttempt);
     }
 
     [Fact]
@@ -70,7 +103,7 @@ public sealed class BoardExternalSyncReaderTests
         await File.WriteAllTextAsync(Path.Combine(git.Root, ".last-fetch-ok"),
             $"{UtcSecond(DateTimeOffset.UtcNow.AddSeconds(-1))} ref=main sha={sha} fetch_rc=0\n");
         Directory.CreateDirectory(Path.Combine(git.Root, ".last-fetch-status.json"));
-        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main" },
+        var result = await Reader().ReadAsync(new BoardProjectOptions { RepositoryPath = git.Root, Branch = "main", ExternalSyncSourceMode = "fetch-status-v1" },
             sha, CancellationToken.None);
         Assert.Equal("unknown", result.State);
         Assert.Equal("EVIDENCE_INVALID", result.ReasonCode);

@@ -31,14 +31,17 @@ public sealed class BoardExternalSyncReader
         var legacyPath = Path.Combine(project.RepositoryPath, ".last-fetch-ok");
         try
         {
-            var status = await ReadEvidenceAsync(path, cancellationToken);
-            if (status is null)
+            if (project.ExternalSyncSourceMode == "legacy-marker-only")
             {
                 var legacy = await ReadEvidenceAsync(legacyPath, cancellationToken);
                 if (legacy is null) return Result(null, null, "unknown", "EVIDENCE_MISSING");
                 var success = ParseLegacy(legacy, observed);
                 return Result(success, null, "unknown", "LEGACY_SUCCESS_ONLY");
             }
+            if (project.ExternalSyncSourceMode != "fetch-status-v1")
+                return Result(null, null, "unknown", "SOURCE_MODE_INVALID");
+            var status = await ReadEvidenceAsync(path, cancellationToken);
+            if (status is null) return Result(null, null, "unknown", "EVIDENCE_MISSING");
             var (lastSuccess, lastAttempt, attemptRef, attemptSha) = ParseStatus(status, observed);
             if (lastAttempt.Result == "error")
                 return Result(lastSuccess, lastAttempt.Public, "stale", "FETCH_FAILED");
