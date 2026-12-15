@@ -12,6 +12,7 @@ python -B test_check_local_images.py -v
 python -B test_check_sse_ready.py -v
 python -B test_check_access_ready.py -v
 python -B test_check_messages_endpoint.py -v
+python -B test_check_postgres_storage.py -v
 python -B test_compare_journal.py -v
 python -B render.py base
 python -B render.py dotnet
@@ -60,3 +61,9 @@ python -B render.py rust
 После ревью, на стабильном rollout и в заранее сверенном kube-context, снять три **read-only** JSON: Deployment `messages`; все pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=messages` (не фильтровать только Ready); EndpointSlices `kubernetes.io/service-name=messages`. Во всех трёх запросах указывать namespace `chat-sdd-pilot`. Не публиковать raw Pod spec или секреты — передаётся только вывод проверки и время наблюдения.
 
 `python -B check_messages_endpoint.py rust deploy.json pods.json slices.json` — перед остановкой Rust; та же команда с `dotnet` — после запуска .NET и до reconnect TE. Скрипт проверяет свежесть Deployment generation, ровно один живой pod/endpoint, `targetRef.uid` и адрес этого pod, закреплённый image ref и фактический `imageID` (manifest или config соответствующего образа). При подмене `.NET e211…` резервным digest, остаточном pod или endpoint и расхождении UID — STOP. Сверить один и тот же Deployment UID и разные pod UID в двух квитанциях. Сам скрипт не вызывает Kubernetes; эти три снимка не атомарны, поэтому при продолжающемся rollout их не использовать. Между версиями отдельно засвидетельствовать удаление прежнего pod и пустой endpoint; база/PVC и replay проверяются другими шагами.
+
+## Квитанция DO-P2/P4: тот же том PostgreSQL
+
+После ревью, в сверенном kube-context, снять `PVC postgres` в `chat-sdd-pilot`, только тот `PV`, который назван в `PVC.spec.volumeName`, и pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=postgres` в этом namespace. Не просматривать остальные PV. Перед остановкой Rust и после начала работы .NET сохранить отдельные результаты `python -B check_postgres_storage.py snapshot claim.json volume.json postgres-pods.json`: проверяются Bound PVC/PV по `claimRef.uid`, закреплённый образ PostgreSQL и монтирование его `PGDATA` на нужный PVC. Сохранять именно вывод проверки, не raw Pod spec.
+
+`python -B check_postgres_storage.py compare storage-before.json storage-after.json` — STOP при пересоздании PVC/PV даже с теми же именами, смене PostgreSQL pod или перезапуске контейнера. Для контрольного опыта это отделяет непрерывную БД пилота от переинициализации или восстановления. Любой такой сбой фиксировать отдельно, не считать новым запуском того же опыта. Это доказательство состояния Kubernetes на двух снимках; оно не заменяет `system_identifier` и точные записи A/B из БД и не проверяет работу SSE.

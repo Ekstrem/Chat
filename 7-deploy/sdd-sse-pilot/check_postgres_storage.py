@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Bind pilot PostgreSQL storage evidence across phases using local JSON only."""
+
+import argparse
+import json
+from pathlib import Path
+
+from render import IMAGES, NODE, NS, labels
+
+CLAIM = 'postgres'
+CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
+MOUNT = '/var/lib/postgresql/data'
+FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
+          'postgresPodUid', 'postgresContainerId', 'imageRef')
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def snapshot(claim, volume, pods):
+    cm, cs = claim['metadata'], claim['spec']
+    require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
+            and not cm.get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
+            and cs['storageClassName'] == 'local-path', 'wrong or unbound pilot PVC')
+    vm, vs = volume['metadata'], volume['spec']
+    bound = vs['claimRef']
+    require(volume['kind'] == 'PersistentVolume' and not vm.get('namespace') and not vm.get('deletionTimestamp')
+            and vm['name'] == cs['volumeName'] and volume['status']['phase'] == 'Bound'
+            and vs['storageClassName'] == 'local-path'
+            and (bound['namespace'], bound['name'], bound['uid']) == (NS, CLAIM, cm['uid']),
+            'PV is not bound to the exact pilot PVC UID')
+
+    require(len(pods['items']) == 1, 'old, missing or extra PostgreSQL pod')
+    pod = pods['items'][0]
+    pm, ps, state = pod['metadata'], pod['spec'], pod['status']
+    require(pm['namespace'] == NS and all(pm['labels'].get(k) == v for k, v in labels('postgres').items())
+            and not pm.get('deletionTimestamp') and ps['nodeName'] == NODE and state['phase'] == 'Running'
+            and any(c['type'] == 'Ready' and c['status'] == 'True' for c in state['conditions']),
+            'wrong, terminating or unready PostgreSQL pod')
+    container, = ps['containers']
+    live, = state['containerStatuses']
+    expected = IMAGES['postgres']
+    image_id = live['imageID'].removeprefix('containerd://').removeprefix('docker-pullable://')
+    require(container['name'] == live['name'] == 'postgres' and container['image'] == expected
+            and live['ready'] is True and 'running' in live['state']
+            and image_id in (expected, CONFIG, expected.rsplit('@', 1)[1]), 'wrong PostgreSQL container image')
+
+    mount, = [v for v in container['volumeMounts'] if v['mountPath'] == MOUNT]
+    data, = [v for v in ps['volumes'] if v['name'] == mount['name']]
+    pgdata, = [v for v in container['env'] if v['name'] == 'PGDATA']
+    require(not (mount.get('subPath') or mount.get('subPathExpr') or mount.get('readOnly'))
+            and data['persistentVolumeClaim']['claimName'] == CLAIM
+            and not data['persistentVolumeClaim'].get('readOnly') and pgdata['value'] == MOUNT + '/pgdata',
+            'database data does not use the reviewed claim mount')
+    result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
+                  volumeName=vm['name'], volumeUid=vm['uid'], postgresPodUid=pm['uid'],
+                  postgresContainerId=live['containerID'], imageRef=expected)
+    require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
+    return {'result': 'PASS', **result}
+
+
+def compare(before, after):
+    require(before['result'] == after['result'] == 'PASS', 'an input is not a PASS receipt')
+    require(before['namespace'] == NS and before['node'] == NODE and before['claimName'] == CLAIM
+            and before['imageRef'] == IMAGES['postgres'], 'receipt outside expected pilot scope')
+    for k in FIELDS:
+        require(isinstance(before[k], str) and before[k] and before[k] == after[k],
+                'storage binding or PostgreSQL container identity changed')
+    return {'result': 'PASS', **{k: before[k] for k in FIELDS}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest='operation', required=True)
+    for mode, names in (('snapshot', ('pvc', 'pv', 'pods')), ('compare', ('before', 'after'))):
+        sub = modes.add_parser(mode)
+        sub.add_argument('paths', nargs=len(names), type=Path, metavar='JSON')
+    args = parser.parse_args()
+    try:
+        docs = [json.loads(p.read_text(encoding='utf-8-sig')) for p in args.paths]
+        result = snapshot(*docs) if args.operation == 'snapshot' else compare(*docs)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        print('{"result":"STOP","reason":"incomplete or inconsistent pilot storage evidence"}')
+        return 1
+    print(json.dumps(result, separators=(',', ':')))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
