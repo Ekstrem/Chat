@@ -1,0 +1,350 @@
+{
+  "schema": "board-extsync-dev-smoke-v1",
+  "generatedAtUtc": "2026-12-15T07:25:35.974454+00:00",
+  "reader": {
+    "repo": "Ekstrem/Chat",
+    "branch": "dev-board-external-sync",
+    "commit": "dcc45f77f3eb71580cad317299d1d201dfb16b01",
+    "ciRun": "https://github.com/Ekstrem/Chat/actions/runs/49484582441",
+    "ciResult": "success"
+  },
+  "sidecar": {
+    "branch": "pilot/board-extsync-sidecar",
+    "commit": "6dcde9b5f4d8e5d507befb1e305fa18df7b07f17",
+    "scriptSource": "repo-sync.sh from branch (single fetch-status-v1 JSON; exit 1 on status publication failure)"
+  },
+  "isolated": {
+    "namespace": "board-extsync-dev",
+    "deployment": "extsync-board",
+    "image": "localhost/board.api:arm64-dcc45f7",
+    "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4",
+    "config": {
+      "externalSyncEnabled": true,
+      "sourceMode": "fetch-status-v1",
+      "rulesEpoch": 1,
+      "branch": "pilot/board-chat-shadow-candidate",
+      "cardPaths": 9
+    }
+  },
+  "activeShadowUnchanged": {
+    "before": {
+      "image": "localhost/board.api:arm64-376e6ae",
+      "rulesEpoch": "8",
+      "cardPathsCount": 9,
+      "branch": "pilot/board-chat-shadow-candidate",
+      "externalSyncEnabled": null,
+      "sourceMode": null
+    },
+    "after": {
+      "image": "localhost/board.api:arm64-376e6ae",
+      "rulesEpoch": "8",
+      "cardPathsCount": 9,
+      "branch": "pilot/board-chat-shadow-candidate",
+      "externalSyncEnabled": null,
+      "sourceMode": null
+    },
+    "namespace": "chat-board-pilot",
+    "deployment": "board-pilot"
+  },
+  "gateResults": {
+    "preFault": {
+      "rc": 0,
+      "summary": "gate: ns=board-extsync-dev deployment=extsync-board expected_image=localhost/board.api:arm64-dcc45f7 expected_imageID=sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4 | GATE PASS: {\"generation\": 7, \"observedGeneration\": 7, \"revision\": \"7\", \"updated\": 1, \"ready\": 1, \"available\": 1, \"desired\": 1, \"targetPods\": [\"extsync-board-64cf87cdc8-7pffc\"], \"endpointPods\": [\"extsync-board-64cf87cdc8-7pffc\"], \"targetRS\": [\"extsync-board-64cf87cdc8\"], \"reasons\": []}"
+    },
+    "duringFault": {
+      "rc": 1,
+      "summary": "gate: ns=board-extsync-dev deployment=extsync-board expected_image=localhost/board.api:arm64-dcc45f7 expected_imageID=sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4 | GATE FAIL: bounded checks not satisfied: {\"generation\": 8, \"observedGeneration\": 8, \"revision\": \"8\", \"updated\": 1, \"ready\": null, \"available\": null, \"desired\": 1, \"targetPods\": [\"extsync-board-69f7448866-69bc9\"], \"endpointPods\": [], \"targetRS\": [\"extsync-board-69f7448866\"], \"reasons\": [\"readyReplicas=None != 1\", \"availableReplicas=None != 1\", \"unavailableReplicas=1\", \"target RS readyReplicas=None != 1\", \"pod extsync-board-69f7448866-69bc9 container repo-sync not ready\", \"pod extsync-board-69f7448866-69bc9 container repo-sync restartCount=3\", \"endpoints pods=[] != target pods=['extsync-board-69f7448866-69bc9'] (desired 1)\"]}"
+    },
+    "afterRollback": {
+      "rc": 0,
+      "summary": "gate: ns=board-extsync-dev deployment=extsync-board expected_image=localhost/board.api:arm64-dcc45f7 expected_imageID=sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4 | GATE PASS: {\"generation\": 9, \"observedGeneration\": 9, \"revision\": \"9\", \"updated\": 1, \"ready\": 1, \"available\": 1, \"desired\": 1, \"targetPods\": [\"extsync-board-64cf87cdc8-9tpm4\"], \"endpointPods\": [\"extsync-board-64cf87cdc8-9tpm4\"], \"targetRS\": [\"extsync-board-64cf87cdc8\"], \"reasons\": []}"
+    }
+  },
+  "snapshots": {
+    "preFault": {
+      "timestampUtc": "2026-12-15T07:23:49.702402+00:00",
+      "label": "pre_fault",
+      "deployment": {
+        "generation": 7,
+        "observedGeneration": 7,
+        "replicas": 1,
+        "updatedReplicas": 1,
+        "readyReplicas": 1,
+        "availableReplicas": 1,
+        "unavailableReplicas": null,
+        "revision": "7",
+        "image": "localhost/board.api:arm64-dcc45f7",
+        "imageID_expected": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4",
+        "config": {
+          "branch": "pilot/board-chat-shadow-candidate",
+          "rulesEpoch": "1",
+          "sourceMode": "fetch-status-v1",
+          "externalSyncEnabled": "true",
+          "cardPathsCount": 9
+        }
+      },
+      "target": {
+        "revision": "7",
+        "replicaSet": "extsync-board-64cf87cdc8",
+        "podTemplateHash": "64cf87cdc8",
+        "readyReplicas": 1
+      },
+      "pods": [
+        {
+          "name": "extsync-board-64cf87cdc8-7pffc",
+          "phase": "Running",
+          "podTemplateHash": "64cf87cdc8",
+          "containers": [
+            {
+              "name": "board",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            },
+            {
+              "name": "repo-sync",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            }
+          ]
+        }
+      ],
+      "endpoints": [
+        {
+          "pod": "extsync-board-64cf87cdc8-7pffc",
+          "ip": "10.42.0.21"
+        }
+      ],
+      "proxyHcHttp": "200",
+      "externalSyncRead": {
+        "generation": 1,
+        "commitSha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+        "externalSync": {
+          "configuredRef": "pilot/board-chat-shadow-candidate",
+          "lastSuccess": {
+            "ref": "pilot/board-chat-shadow-candidate",
+            "sha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+            "atUtc": "2026-12-15T07:22:04+00:00"
+          },
+          "lastAttempt": {
+            "atUtc": "2026-12-15T07:22:04+00:00",
+            "result": "ok",
+            "errorCode": null
+          },
+          "observedAtUtc": "2026-12-15T07:23:49.6961367+00:00",
+          "state": "matched",
+          "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+          "ageSeconds": 105.6961367
+        }
+      }
+    },
+    "duringFault": {
+      "timestampUtc": "2026-12-15T07:24:15.686499+00:00",
+      "label": "during_fault",
+      "deployment": {
+        "generation": 8,
+        "observedGeneration": 8,
+        "replicas": 1,
+        "updatedReplicas": 1,
+        "readyReplicas": null,
+        "availableReplicas": null,
+        "unavailableReplicas": 1,
+        "revision": "8",
+        "image": "localhost/board.api:arm64-dcc45f7",
+        "imageID_expected": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4",
+        "config": {
+          "branch": "pilot/board-chat-shadow-candidate",
+          "rulesEpoch": "1",
+          "sourceMode": "fetch-status-v1",
+          "externalSyncEnabled": "true",
+          "cardPathsCount": 9
+        }
+      },
+      "target": {
+        "revision": "8",
+        "replicaSet": "extsync-board-69f7448866",
+        "podTemplateHash": "69f7448866",
+        "readyReplicas": null
+      },
+      "pods": [
+        {
+          "name": "extsync-board-64cf87cdc8-7pffc",
+          "phase": "Running",
+          "podTemplateHash": "64cf87cdc8",
+          "containers": [
+            {
+              "name": "board",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            },
+            {
+              "name": "repo-sync",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            }
+          ]
+        },
+        {
+          "name": "extsync-board-69f7448866-69bc9",
+          "phase": "Running",
+          "podTemplateHash": "69f7448866",
+          "containers": [
+            {
+              "name": "board",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            },
+            {
+              "name": "repo-sync",
+              "ready": false,
+              "restartCount": 2,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            }
+          ]
+        }
+      ],
+      "endpoints": [],
+      "proxyHcHttp": null,
+      "externalSyncRead": {
+        "error": "ConnectionResetError"
+      }
+    },
+    "afterRollback": {
+      "timestampUtc": "2026-12-15T07:25:31.278116+00:00",
+      "label": "after_rollback",
+      "deployment": {
+        "generation": 9,
+        "observedGeneration": 9,
+        "replicas": 1,
+        "updatedReplicas": 1,
+        "readyReplicas": 1,
+        "availableReplicas": 1,
+        "unavailableReplicas": null,
+        "revision": "9",
+        "image": "localhost/board.api:arm64-dcc45f7",
+        "imageID_expected": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4",
+        "config": {
+          "branch": "pilot/board-chat-shadow-candidate",
+          "rulesEpoch": "1",
+          "sourceMode": "fetch-status-v1",
+          "externalSyncEnabled": "true",
+          "cardPathsCount": 9
+        }
+      },
+      "target": {
+        "revision": "9",
+        "replicaSet": "extsync-board-64cf87cdc8",
+        "podTemplateHash": "64cf87cdc8",
+        "readyReplicas": 1
+      },
+      "pods": [
+        {
+          "name": "extsync-board-64cf87cdc8-9tpm4",
+          "phase": "Running",
+          "podTemplateHash": "64cf87cdc8",
+          "containers": [
+            {
+              "name": "board",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            },
+            {
+              "name": "repo-sync",
+              "ready": true,
+              "restartCount": 0,
+              "image": "localhost/board.api:arm64-dcc45f7",
+              "imageID": "sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4"
+            }
+          ]
+        }
+      ],
+      "endpoints": [
+        {
+          "pod": "extsync-board-64cf87cdc8-9tpm4",
+          "ip": "10.42.0.23"
+        }
+      ],
+      "proxyHcHttp": "200",
+      "externalSyncRead": {
+        "generation": 1,
+        "commitSha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+        "externalSync": {
+          "configuredRef": "pilot/board-chat-shadow-candidate",
+          "lastSuccess": {
+            "ref": "pilot/board-chat-shadow-candidate",
+            "sha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+            "atUtc": "2026-12-15T07:25:14+00:00"
+          },
+          "lastAttempt": {
+            "atUtc": "2026-12-15T07:25:14+00:00",
+            "result": "ok",
+            "errorCode": null
+          },
+          "observedAtUtc": "2026-12-15T07:25:31.1788134+00:00",
+          "state": "matched",
+          "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+          "ageSeconds": 17.1788134
+        }
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "baseline",
+      "expected": "matched/REF_AND_SNAPSHOT_MATCH, 9 cards",
+      "actual": "matched/REF_AND_SNAPSHOT_MATCH, 9 cards"
+    },
+    {
+      "id": "status_missing_with_old_marker",
+      "expected": "unknown/EVIDENCE_MISSING, lastSuccess null, lastAttempt null; cards visible",
+      "actual": "200/9 cards; unknown/EVIDENCE_MISSING; lastSuccess=null; lastAttempt=null"
+    },
+    {
+      "id": "status_invalid",
+      "expected": "unknown/EVIDENCE_INVALID, lastSuccess null",
+      "actual": "unknown/EVIDENCE_INVALID; lastSuccess=null"
+    },
+    {
+      "id": "fetch_failed_after_success",
+      "expected": "stale/FETCH_FAILED, lastSuccess retained, lastAttempt error fetch_failed",
+      "actual": "stale/FETCH_FAILED; lastSuccess retained; lastAttempt result=error/errorCode=fetch_failed"
+    },
+    {
+      "id": "fetch_recovery",
+      "expected": "matched after recovery",
+      "actual": "matched/REF_AND_SNAPSHOT_MATCH"
+    },
+    {
+      "id": "snapshot_mismatch",
+      "expected": "stale/SNAPSHOT_MISMATCH",
+      "actual": "stale/SNAPSHOT_MISMATCH; restore -> matched"
+    },
+    {
+      "id": "legacy_mode_both_files",
+      "expected": "unknown/LEGACY_SUCCESS_ONLY, lastAttempt null",
+      "actual": "unknown/LEGACY_SUCCESS_ONLY; lastSuccess historical; lastAttempt=null; back to fetch-status-v1 -> matched"
+    },
+    {
+      "id": "role_isolation",
+      "expected": "DO own 200, service 403, no token 401",
+      "actual": "DO cards/my-actions 200; my-actions [DO-162]; service JWT cards/my-actions 403/403; no token cards 401"
+    },
+    {
+      "id": "sidecar_not_ready_rollout",
+      "expected": "operator rollout gate FAIL; old pod /hc must not be accepted as successful rollout",
+      "actual": "gate rc=1; new pod NotReady/restarts; old pod still serving /hc=200; after rollout undo gate PASS"
+    }
+  ]
+}
