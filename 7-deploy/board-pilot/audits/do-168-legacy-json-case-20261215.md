@@ -16,6 +16,18 @@ Pascal_product_match=True Pascal_event_id_match=True
 
 **Риск на ревью:** при том же mapping сохранённая Rust-строка B может быть видна read-only запросом, но не пройти фильтр .NET по `Payload.Product` — известный `Last-Event-ID` сам по себе этого не предотвращает. Offline probe не моделировал запрос к живой БД, стартовый sync или реальный поток, поэтому не утверждает фактическую потерю B в пилоте. Готовность авторизованного SSE по заголовкам и успех AR-002 по истории/inbox не исключают этот риск.
 
+## Контроль materialization через PostgreSQL, отдельно от пилота
+
+На одноразовой локальной PostgreSQL **17.12** (SCRAM, loopback) повторили наблюдение через реальный `jsonb`, а не прямой вызов `JsonSerializer`. В probe проверены SHA-256 исходных и выходных DLL; `NpgsqlDataSourceBuilder.EnableDynamicJson()` без дополнительных опций, A/B в `camelCase` и отдельная контрольная строка в `PascalCase`, все в одной временной таблице. После позиции A запрос вернул две строки; `GetFieldValue<AddressedIntegrationEvent>()` материализовал DTO из прежнего образа, затем отдельно применили условие `Payload.Product == product`.
+
+```text
+Npgsql=8.0.9.0 transport=loopback-postgresql-fixture rows_after_A=2
+B_durable_id_intact=True B_payload_event_id_empty=True B_product_matches=False
+Pascal_control_event_id_matches=True retained_control_only=True
+```
+
+Различие подтверждено на связке JSONB → точная версия Npgsql → точный DTO → фильтр: физический ID B сохранён, но B не проходит фильтр. Фикстура остановлена. Это **не** опыт на PG16 из пилота, не вызов EF/`ReplayAfterAsync`, startup sync или SSE handler. Поведение полного приложения и причина возможного отрицательного результата пилота отдельно не установлены; pin и гейт ревью не меняются.
+
 ## Почему штатный backfill не доказательство восстановления B
 
 Для одной синтетической пары сравнили `DeterministicId.For` из DLL прежнего `e211…` с вычислением по [правилу Rust, MD5 + UUID little-endian](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-internal-contracts/src/lib.rs#L9-L13). На вход поданы тип `chat.message-addressed.v1`, `messageId=00000000-0000-0000-0000-000000000002` в формате `N`, продукт `SddReplayPilot` и роль `@SDDRecipient`. Обе стороны дали `0133d9b7-fb60-8395-a3ad-876875223673`. На .NET вызван метод из точной DLL; для Rust проверено правило исходника, Rust сервис не запускался. Состав входа совпадает в [формировании pointer Rust](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-storage/src/integration_log.rs#L275-L287) и [фабрике .NET](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/AddressedIntegrationEventFactory.cs#L59-L67) при одинаково материализованном адресате.
