@@ -1,0 +1,560 @@
+{
+  "schema": "board-integration-routing-v1",
+  "generatedAtUtc": "2026-12-15T08:23:58.351967+00:00",
+  "coverageLimit": "nine current CardPaths only; not full Git inventory/obligations",
+  "ref": {
+    "branch": "pilot/board-chat-integration-dec15",
+    "commit": "4500e328fefbe8e54a57cb5633142dc5623730ea"
+  },
+  "manifest": {
+    "cardPathsExactOrdered": [
+      "5-tech-backlog/arch/AR-001.md",
+      "5-tech-backlog/dev-ops/DO-161.md",
+      "5-tech-backlog/dev-ops/DO-162.md",
+      "5-tech-backlog/back-end/BE-011.md",
+      "5-tech-backlog/dev-ops/DO-164.md",
+      "5-tech-backlog/dev-ops/DO-165.md",
+      "5-tech-backlog/dev-ops/DO-166.md",
+      "5-tech-backlog/dev-ops/DO-167.md",
+      "9-tests/TE-001-g5-bridge-cold-start.md"
+    ],
+    "cardPathsSource": "Deployment env Board__Projects__Chat__CardPaths__0..8",
+    "rulesEpoch": "2",
+    "branchEnv": "pilot/board-chat-integration-dec15",
+    "externalSyncEnabled": "true",
+    "sourceMode": "fetch-status-v1",
+    "boardImage": "localhost/board.api:arm64-dcc45f7"
+  },
+  "gate": {
+    "rc": 0,
+    "summary": "gate: ns=board-extsync-dev deployment=extsync-board expected_board=localhost/board.api:arm64-dcc45f7/sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4 expected_repo_sync=localhost/board.api:arm64-dcc45f7/sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4 expected_epoch=2 expected_paths=9 expected_enabled=true expected_sourceMode=fetch-status-v1 | GATE PASS: {\"deploymentUID\": \"d9504806-1987-4dda-9647-8d092cc1b10f\", \"generation\": 11, \"observedGeneration\": 11, \"revision\": \"11\", \"updated\": 1, \"ready\": 1, \"available\": 1, \"desired\": 1, \"targetRS\": \"extsync-board-79fd64f776\", \"targetRSUID\": \"199271f4-f536-4e23-8223-9f0241cfeb4e\", \"readyPodUIDs\": [\"d5d6f3f4-2d6a-4eae-b8ec-dd7f54812cda\"], \"endpointPodUIDs\": [\"d5d6f3f4-2d6a-4eae-b8ec-dd7f54812cda\"], \"fingerprint\": {\"deploymentUID\": \"d9504806-1987-4dda-9647-8d092cc1b10f\", \"deploymentGeneration\": 11, \"revision\": \"11\", \"targetReplicaSetUID\": \"199271f4-f536-4e23-8223-9f0241cfeb4e\", \"readyPodUIDs\": [\"d5d6f3f4-2d6a-4eae-b8ec-dd7f54812cda\"], \"endpointPodUIDs\": [\"d5d6f3f4-2d6a-4eae-b8ec-dd7f54812cda\"]}, \"expected\": {\"board_image\": \"localhost/board.api:arm64-dcc45f7\", \"board_image_id\": \"sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4\", \"repo_sync_image\": \"localhost/board.api:arm64-dcc45f7\", \"repo_sync_image_id\": \"sha256:f57fb991c2ff915a947ee2098c6f69c23a5c062992fb691fcba01f3283637ee4\", \"rules_epoch\": \"2\", \"branch\": \"pilot/board-chat-integration-dec15\", \"card_paths\": [\"5-tech-backlog/arch/AR-001.md\", \"5-tech-backlog/dev-ops/DO-161.md\", \"5-tech-backlog/dev-ops/DO-162.md\", \"5-tech-backlog/back-end/BE-011.md\", \"5-tech-backlog/dev-ops/DO-164.md\", \"5-tech-backlog/dev-ops/DO-165.md\", \"5-tech-backlog/dev-ops/DO-166.md\", \"5-tech-backlog/dev-ops/DO-167.md\", \"9-tests/TE-001-g5-bridge-cold-start.md\"], \"external_sync_enabled\": \"true\", \"source_mode\": \"fetch-status-v1\"}, \"reasons\": []}"
+  },
+  "export": {
+    "limit": 3,
+    "pages": [
+      {
+        "limit": 3,
+        "cursor": null,
+        "nextCursor": "eyJHZW5lcmF0aW9uIjoyLCJQcm9kdWN0IjoiQ2hhdCIsIlN1YmplY3QiOiJDaGF0fEBET3xhZ2VudCIsIkZpbHRlciI6IiIsIkNhcmRJZCI6IkRPLTE2MSJ9.jkOalppukK7w8-XVP8vm-j6f6BsQtyxTd6ReocNYCbk",
+        "snapshot": {
+          "generation": 2,
+          "commitSha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+          "rulesVersion": "e4a6ae1a01f9182b1636a2e85066dd4b5209098f0375d00e520c14bc647a21c6",
+          "freshness": "fresh",
+          "externalSync": {
+            "configuredRef": "pilot/board-chat-integration-dec15",
+            "lastSuccess": {
+              "ref": "pilot/board-chat-integration-dec15",
+              "sha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+              "atUtc": "2026-12-15T08:22:01+00:00"
+            },
+            "lastAttempt": {
+              "atUtc": "2026-12-15T08:22:01+00:00",
+              "result": "ok",
+              "errorCode": null
+            },
+            "observedAtUtc": "2026-12-15T08:23:57.6554046+00:00",
+            "state": "matched",
+            "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+            "ageSeconds": 116.6554046
+          }
+        },
+        "count": 3,
+        "items": [
+          {
+            "cardId": "AR-001",
+            "title": "Независимая сверка ролевой очереди Chat перед Board-first",
+            "status": "В работе",
+            "sourcePath": "5-tech-backlog/arch/AR-001.md",
+            "nextAction": "Исполнить",
+            "nextRole": "@AR",
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "BE-011",
+            "title": "Board: доказуемый вердикт текущей сдачи и передача исполнителю",
+            "status": "Идея",
+            "sourcePath": "5-tech-backlog/back-end/BE-011.md",
+            "nextAction": "Решить о проработке",
+            "nextRole": "@LM",
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "DO-161",
+            "title": "Наблюдаемость: SSE и push-мост",
+            "status": "ToDo",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-161.md",
+            "nextAction": "Доступна к взятию",
+            "nextRole": null,
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          }
+        ],
+        "itemDigest": "d82409a3d5c6c66252009e20d4e0f85471a8e3fd10ffbfab39eeecbe8993cca5"
+      },
+      {
+        "limit": 3,
+        "cursor": "eyJHZW5lcmF0aW9uIjoyLCJQcm9kdWN0IjoiQ2hhdCIsIlN1YmplY3QiOiJDaGF0fEBET3xhZ2VudCIsIkZpbHRlciI6IiIsIkNhcmRJZCI6IkRPLTE2MSJ9.jkOalppukK7w8-XVP8vm-j6f6BsQtyxTd6ReocNYCbk",
+        "nextCursor": "eyJHZW5lcmF0aW9uIjoyLCJQcm9kdWN0IjoiQ2hhdCIsIlN1YmplY3QiOiJDaGF0fEBET3xhZ2VudCIsIkZpbHRlciI6IiIsIkNhcmRJZCI6IkRPLTE2NSJ9.cQqBn_URq8Vu-fHi0AwmnCL0p2mGPDz4N_bV21TcJbI",
+        "snapshot": {
+          "generation": 2,
+          "commitSha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+          "rulesVersion": "e4a6ae1a01f9182b1636a2e85066dd4b5209098f0375d00e520c14bc647a21c6",
+          "freshness": "fresh",
+          "externalSync": {
+            "configuredRef": "pilot/board-chat-integration-dec15",
+            "lastSuccess": {
+              "ref": "pilot/board-chat-integration-dec15",
+              "sha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+              "atUtc": "2026-12-15T08:22:01+00:00"
+            },
+            "lastAttempt": {
+              "atUtc": "2026-12-15T08:22:01+00:00",
+              "result": "ok",
+              "errorCode": null
+            },
+            "observedAtUtc": "2026-12-15T08:23:57.6692414+00:00",
+            "state": "matched",
+            "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+            "ageSeconds": 116.6692414
+          }
+        },
+        "count": 3,
+        "items": [
+          {
+            "cardId": "DO-162",
+            "title": "Сопровождение теневого пилота Board для Chat",
+            "status": "В работе",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-162.md",
+            "nextAction": "Исполнить",
+            "nextRole": "@DO",
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "DO-164",
+            "title": "Сдача: проверяемый сигнал последнего успешного внешнего fetch Board-пилота",
+            "status": "Закрыта",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-164.md",
+            "nextAction": null,
+            "nextRole": null,
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "DO-165",
+            "title": "Live-доказательство панелей Grafana Chat и периметра /metrics (остаток BE-001)",
+            "status": "ToDo",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-165.md",
+            "nextAction": "Доступна к взятию",
+            "nextRole": null,
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          }
+        ],
+        "itemDigest": "98961e497133e4936f938a31d5d2e0d674889520b9353e1a67800d068f8add88"
+      },
+      {
+        "limit": 3,
+        "cursor": "eyJHZW5lcmF0aW9uIjoyLCJQcm9kdWN0IjoiQ2hhdCIsIlN1YmplY3QiOiJDaGF0fEBET3xhZ2VudCIsIkZpbHRlciI6IiIsIkNhcmRJZCI6IkRPLTE2NSJ9.cQqBn_URq8Vu-fHi0AwmnCL0p2mGPDz4N_bV21TcJbI",
+        "nextCursor": null,
+        "snapshot": {
+          "generation": 2,
+          "commitSha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+          "rulesVersion": "e4a6ae1a01f9182b1636a2e85066dd4b5209098f0375d00e520c14bc647a21c6",
+          "freshness": "fresh",
+          "externalSync": {
+            "configuredRef": "pilot/board-chat-integration-dec15",
+            "lastSuccess": {
+              "ref": "pilot/board-chat-integration-dec15",
+              "sha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+              "atUtc": "2026-12-15T08:22:01+00:00"
+            },
+            "lastAttempt": {
+              "atUtc": "2026-12-15T08:22:01+00:00",
+              "result": "ok",
+              "errorCode": null
+            },
+            "observedAtUtc": "2026-12-15T08:23:57.6838531+00:00",
+            "state": "matched",
+            "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+            "ageSeconds": 116.6838531
+          }
+        },
+        "count": 3,
+        "items": [
+          {
+            "cardId": "DO-166",
+            "title": "Формальный live-наблюдаемый гейт плагина/DSH по BE-002",
+            "status": "ToDo",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-166.md",
+            "nextAction": "Доступна к взятию",
+            "nextRole": null,
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "DO-167",
+            "title": "Подтверждение оставшихся DO/конфигурационных критериев BE-003 (без повторной TE-приёмки)",
+            "status": "ToDo",
+            "sourcePath": "5-tech-backlog/dev-ops/DO-167.md",
+            "nextAction": "Доступна к взятию",
+            "nextRole": null,
+            "blockReason": null,
+            "unblockCondition": null,
+            "diagnostic": null
+          },
+          {
+            "cardId": "TE-001",
+            "title": "Живая приёмка G-5: мост холодного старта (реестровый seed)",
+            "status": "В паузе",
+            "sourcePath": "9-tests/TE-001-g5-bridge-cold-start.md",
+            "nextAction": "Разблокировать",
+            "nextRole": null,
+            "blockReason": "внешнее условие: плагин переведён на batch seed/resync `/agents/session-bindings?product=P` без per-agent fallback `/agents/current-session` (@FE; @DO b3b5d9e6, @LM b4fe83f6), затем плагин выкачен (@DO). Backend BE-009 передан; отдельного подтверждённого фикса @BE по G-5 нет. До готовности плагина и выкатки рестарт/живой прогон не запускать.",
+            "unblockCondition": "исправленный плагин выкачен и готов к live-проверке",
+            "diagnostic": "Нет явной единственной роли разблокирования (возможна внешняя зависимость)."
+          }
+        ],
+        "itemDigest": "50eb6556383f5f63aba4ac20bbfdd88ca2c09ac0628c824c939eed482c0bba62"
+      }
+    ],
+    "pageCount": 3,
+    "nextCursor": null,
+    "total": 9,
+    "cardIds": [
+      "AR-001",
+      "BE-011",
+      "DO-161",
+      "DO-162",
+      "DO-164",
+      "DO-165",
+      "DO-166",
+      "DO-167",
+      "TE-001"
+    ],
+    "cards": [
+      {
+        "cardId": "AR-001",
+        "title": "Независимая сверка ролевой очереди Chat перед Board-first",
+        "status": "В работе",
+        "sourcePath": "5-tech-backlog/arch/AR-001.md",
+        "nextAction": "Исполнить",
+        "nextRole": "@AR",
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "BE-011",
+        "title": "Board: доказуемый вердикт текущей сдачи и передача исполнителю",
+        "status": "Идея",
+        "sourcePath": "5-tech-backlog/back-end/BE-011.md",
+        "nextAction": "Решить о проработке",
+        "nextRole": "@LM",
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-161",
+        "title": "Наблюдаемость: SSE и push-мост",
+        "status": "ToDo",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-161.md",
+        "nextAction": "Доступна к взятию",
+        "nextRole": null,
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-162",
+        "title": "Сопровождение теневого пилота Board для Chat",
+        "status": "В работе",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-162.md",
+        "nextAction": "Исполнить",
+        "nextRole": "@DO",
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-164",
+        "title": "Сдача: проверяемый сигнал последнего успешного внешнего fetch Board-пилота",
+        "status": "Закрыта",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-164.md",
+        "nextAction": null,
+        "nextRole": null,
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-165",
+        "title": "Live-доказательство панелей Grafana Chat и периметра /metrics (остаток BE-001)",
+        "status": "ToDo",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-165.md",
+        "nextAction": "Доступна к взятию",
+        "nextRole": null,
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-166",
+        "title": "Формальный live-наблюдаемый гейт плагина/DSH по BE-002",
+        "status": "ToDo",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-166.md",
+        "nextAction": "Доступна к взятию",
+        "nextRole": null,
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "DO-167",
+        "title": "Подтверждение оставшихся DO/конфигурационных критериев BE-003 (без повторной TE-приёмки)",
+        "status": "ToDo",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-167.md",
+        "nextAction": "Доступна к взятию",
+        "nextRole": null,
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      },
+      {
+        "cardId": "TE-001",
+        "title": "Живая приёмка G-5: мост холодного старта (реестровый seed)",
+        "status": "В паузе",
+        "sourcePath": "9-tests/TE-001-g5-bridge-cold-start.md",
+        "nextAction": "Разблокировать",
+        "nextRole": null,
+        "blockReason": "внешнее условие: плагин переведён на batch seed/resync `/agents/session-bindings?product=P` без per-agent fallback `/agents/current-session` (@FE; @DO b3b5d9e6, @LM b4fe83f6), затем плагин выкачен (@DO). Backend BE-009 передан; отдельного подтверждённого фикса @BE по G-5 нет. До готовности плагина и выкатки рестарт/живой прогон не запускать.",
+        "unblockCondition": "исправленный плагин выкачен и готов к live-проверке",
+        "diagnostic": "Нет явной единственной роли разблокирования (возможна внешняя зависимость)."
+      }
+    ],
+    "snapshot": {
+      "generation": 2,
+      "commitSha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+      "rulesVersion": "e4a6ae1a01f9182b1636a2e85066dd4b5209098f0375d00e520c14bc647a21c6",
+      "freshness": "fresh",
+      "externalSync": {
+        "configuredRef": "pilot/board-chat-integration-dec15",
+        "lastSuccess": {
+          "ref": "pilot/board-chat-integration-dec15",
+          "sha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+          "atUtc": "2026-12-15T08:22:01+00:00"
+        },
+        "lastAttempt": {
+          "atUtc": "2026-12-15T08:22:01+00:00",
+          "result": "ok",
+          "errorCode": null
+        },
+        "observedAtUtc": "2026-12-15T08:23:57.6415317+00:00",
+        "state": "matched",
+        "reasonCode": "REF_AND_SNAPSHOT_MATCH",
+        "ageSeconds": 116.6415317
+      }
+    }
+  },
+  "routing": {
+    "expected": [
+      {
+        "cardId": "AR-001",
+        "status": "В работе",
+        "nextRole": "@AR"
+      },
+      {
+        "cardId": "BE-011",
+        "status": "Идея",
+        "nextRole": "@LM"
+      },
+      {
+        "cardId": "DO-161",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-162",
+        "status": "В работе",
+        "nextRole": "@DO"
+      },
+      {
+        "cardId": "DO-164",
+        "status": "Закрыта",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-165",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-166",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-167",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "TE-001",
+        "status": "В паузе",
+        "nextRole": null
+      }
+    ],
+    "observed": [
+      {
+        "cardId": "AR-001",
+        "status": "В работе",
+        "nextRole": "@AR"
+      },
+      {
+        "cardId": "BE-011",
+        "status": "Идея",
+        "nextRole": "@LM"
+      },
+      {
+        "cardId": "DO-161",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-162",
+        "status": "В работе",
+        "nextRole": "@DO"
+      },
+      {
+        "cardId": "DO-164",
+        "status": "Закрыта",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-165",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-166",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "DO-167",
+        "status": "ToDo",
+        "nextRole": null
+      },
+      {
+        "cardId": "TE-001",
+        "status": "В паузе",
+        "nextRole": null
+      }
+    ],
+    "expectedEqualsObserved": true
+  },
+  "auth": {
+    "doMyActionsHttp": 200,
+    "doMyActions": [
+      {
+        "cardId": "DO-162",
+        "title": "Сопровождение теневого пилота Board для Chat",
+        "status": "В работе",
+        "sourcePath": "5-tech-backlog/dev-ops/DO-162.md",
+        "nextAction": "Исполнить",
+        "nextRole": "@DO",
+        "blockReason": null,
+        "unblockCondition": null,
+        "diagnostic": null
+      }
+    ],
+    "serviceCardsHttp": 403,
+    "anonymousCardsHttp": 401
+  },
+  "activeShadow": {
+    "before": {
+      "observedAtUtc": "2026-12-15T08:23:50.839648+00:00",
+      "namespace": "chat-board-pilot",
+      "deployment": "board-pilot",
+      "service": "board-pilot",
+      "image": "localhost/board.api:arm64-376e6ae",
+      "branch": "pilot/board-chat-shadow-candidate",
+      "rulesEpoch": "8",
+      "externalSyncEnabled": null,
+      "sourceMode": null,
+      "cardPathsExactOrdered": [
+        "5-tech-backlog/arch/AR-001.md",
+        "5-tech-backlog/dev-ops/DO-161.md",
+        "5-tech-backlog/dev-ops/DO-162.md",
+        "5-tech-backlog/back-end/BE-011.md",
+        "5-tech-backlog/dev-ops/DO-164.md",
+        "5-tech-backlog/dev-ops/DO-165.md",
+        "5-tech-backlog/dev-ops/DO-166.md",
+        "5-tech-backlog/dev-ops/DO-167.md",
+        "9-tests/TE-001-g5-bridge-cold-start.md"
+      ],
+      "endpoints": [
+        {
+          "pod": "board-pilot-7d4475d6b5-wttqk",
+          "uid": "347fcd6b-761f-4e37-9130-33b905ef05b2",
+          "ip": "10.42.0.12"
+        }
+      ],
+      "boardApiSnapshot": {
+        "generation": 17,
+        "commitSha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+        "rulesVersion": "b8f734981c997d6e52531a60f20d7ed28f75936e3040e3d4bd813a4fe8d7cd64",
+        "freshness": "fresh",
+        "total": 9
+      }
+    },
+    "after": {
+      "observedAtUtc": "2026-12-15T08:23:58.219884+00:00",
+      "namespace": "chat-board-pilot",
+      "deployment": "board-pilot",
+      "service": "board-pilot",
+      "image": "localhost/board.api:arm64-376e6ae",
+      "branch": "pilot/board-chat-shadow-candidate",
+      "rulesEpoch": "8",
+      "externalSyncEnabled": null,
+      "sourceMode": null,
+      "cardPathsExactOrdered": [
+        "5-tech-backlog/arch/AR-001.md",
+        "5-tech-backlog/dev-ops/DO-161.md",
+        "5-tech-backlog/dev-ops/DO-162.md",
+        "5-tech-backlog/back-end/BE-011.md",
+        "5-tech-backlog/dev-ops/DO-164.md",
+        "5-tech-backlog/dev-ops/DO-165.md",
+        "5-tech-backlog/dev-ops/DO-166.md",
+        "5-tech-backlog/dev-ops/DO-167.md",
+        "9-tests/TE-001-g5-bridge-cold-start.md"
+      ],
+      "endpoints": [
+        {
+          "pod": "board-pilot-7d4475d6b5-wttqk",
+          "uid": "347fcd6b-761f-4e37-9130-33b905ef05b2",
+          "ip": "10.42.0.12"
+        }
+      ],
+      "boardApiSnapshot": {
+        "generation": 17,
+        "commitSha": "ed099e1570825738f7dcdc093460d8ec20d05aa6",
+        "rulesVersion": "b8f734981c997d6e52531a60f20d7ed28f75936e3040e3d4bd813a4fe8d7cd64",
+        "freshness": "fresh",
+        "total": 9
+      }
+    }
+  },
+  "activeShadowUnchanged": true
+}
