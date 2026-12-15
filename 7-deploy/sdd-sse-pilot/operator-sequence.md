@@ -5,17 +5,41 @@
 ## 0. Привязка окружения
 
 - Сверить четыре файла с [OCI-lock](https://github.com/Ekstrem/Chat/blob/b75935499fc4d43ca744c97ba0f88fda898ba729/7-deploy/board-pilot/audits/do-168-image-review-lock.json) и [порядком staging](image-staging.md). Разрешить четыре точные ссылки в CRI целевого `k3s-server`, до запуска получить 4×PASS `check_local_images.py`. Существующие теги/образы не менять. Убедиться, что целевой kube-context ведёт к согласованному dev, а `chat-sdd-pilot` не существует. Если namespace уже есть или контекст неоднозначен — STOP, не «усыновлять» его и не чистить.
-- Следующие примеры — отдельные контрольные блоки, не общий исполняемый скрипт. `PILOT_CONTEXT` заполняет оператор после независимой сверки API-сервера и узла. Не переключать глобальный kube-context и не подставлять текущий контекст по умолчанию. Все namespaced вызовы проходят через фиксированный `K`:
+- Следующие примеры — отдельные контрольные блоки, не общий исполняемый скрипт. `PILOT_CONTEXT` заполняет оператор после независимой сверки API-сервера и узла. Не переключать глобальный kube-context и не подставлять текущий контекст по умолчанию. Все namespaced вызовы проходят через `K` с проверкой UID созданного namespace:
 
 ```bash
-K() { kubectl --context "${PILOT_CONTEXT:?reviewed dev context is required}" --namespace chat-sdd-pilot "$@"; }
+K_api() { kubectl --context "${PILOT_CONTEXT:?reviewed dev context is required}" "$@"; }
+K() {
+    local actual_uid
+    if [ -z "${PILOT_NAMESPACE_UID:-}" ] ||
+        ! actual_uid=$(K_api get namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') ||
+        [ "$actual_uid" != "$PILOT_NAMESPACE_UID" ]; then
+        printf '%s\n' 'STOP: chat-sdd-pilot namespace UID not verified' >&2
+        return 1
+    fi
+    K_api --namespace chat-sdd-pilot "$@"
+}
 ```
 
-Выполнить рендер `base`, `dotnet`, `rust` в три локальных JSON без секретов. Проверить, что namespace ровно один (`chat-sdd-pilot`), все прочие объекты используют его и все Deployment содержат `replicas: 0`. Не применять документ, в котором изменился хотя бы один pin или scope.
+Выполнить рендер `bootstrap`, `dotnet`, `rust` в три локальных JSON без секретов. Проверить, что все объекты относятся к `chat-sdd-pilot` и все Deployment содержат `replicas: 0`. Не применять документ, в котором изменился хотя бы один pin или scope. `base` содержит Namespace и годится для просмотра и сверки схемы, **не для пакетного `create`**.
 
 ## 1. Отдельная PostgreSQL и AccessControl
 
-1. Создать **только** проверенный base из пустого окружения (`K create -f base.json`, не повторный apply поверх чужого namespace). Сохранить UID созданного namespace для уборки. Если create завершился частично, остановиться и перечислить созданные точные ресурсы; не повторять весь блок вслепую. Должны существовать default-deny policies и ClusterIP Services без внешней публикации.
+1. Создать namespace **отдельным запросом** и использовать UID из его ответа. При `AlreadyExists`, таймауте или пустом UID не применять `bootstrap.json` и не подхватывать найденный namespace по имени. Создание Namespace внутри списка подвержено частичному выполнению: ошибка одного объекта не защищает последующие.
+
+```bash
+unset PILOT_NAMESPACE_UID
+if PILOT_NAMESPACE_UID=$(K_api create namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') &&
+    [ -n "$PILOT_NAMESPACE_UID" ]; then
+    K create -f bootstrap.json
+else
+    unset PILOT_NAMESPACE_UID
+    printf '%s\n' 'STOP: namespace creation did not return a confirmed UID' >&2
+fi
+```
+
+Сохранить UID созданного namespace для следующей фазы и уборки. Если `bootstrap` завершился частично, остановиться и перечислить созданные точные ресурсы; не повторять весь блок вслепую. Убедиться, что есть default-deny и ClusterIP Services без внешней публикации. Проверка UID перед вызовом не атомарна с запросом: не выполнять параллельное создание, удаление или перестройку namespace во время опыта.
+
 2. По [подготовке credentials](README.md#локальная-подготовка-пилотных-учётных-данных) получить два новых строго пилотных Secret. Применить в зафиксированный namespace без вывода тел. Срок машинного JWT должен пережить опыт; никакого `AuthMode=bypass` при истечении.
 3. Поднять по одному компоненту, не раньше готовности предыдущего:
 

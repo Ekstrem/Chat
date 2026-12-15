@@ -20,11 +20,12 @@ python -B test_check_postgres_storage.py -v
 python -B test_compare_journal.py -v
 python -B test_check_rollback_handoff.py -v
 python -B render.py base
+python -B render.py bootstrap
 python -B render.py dotnet
 python -B render.py rust
 ```
 
-`base` — только новый `chat-sdd-pilot`, PVC PostgreSQL, AccessControl, локальные Service и NetworkPolicy. `dotnet`/`rust` выбирают один и тот же Deployment `messages`. Все Deployment по умолчанию в 0 реплик (`Recreate`). Из команды рендера нельзя передать произвольный namespace или образ. Секреты в вывод не попадают. Проверки офлайн не валидируют допуск Kubernetes, подстановку credentials, миграции, CNI, работу образа или replay.
+`base` — полный набор **для ревью**, включая Namespace `chat-sdd-pilot`. `bootstrap` — те же namespaced ресурсы без Namespace: применять только после отдельного успешного создания namespace с фиксацией его UID, см. [ранбук](operator-sequence.md). `dotnet`/`rust` выбирают один и тот же Deployment `messages`. Все Deployment по умолчанию в 0 реплик (`Recreate`). Из команды рендера нельзя передать произвольный namespace или образ. Секреты в вывод не попадают. Проверки офлайн не валидируют допуск Kubernetes, подстановку credentials, миграции, CNI, работу образа или replay.
 
 ## Предусловия после ревью (не команды на запуск)
 

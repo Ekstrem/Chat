@@ -138,13 +138,21 @@ class TestDraft(unittest.TestCase):
 
     def test_cli_writes_only_json_and_rejects_unknown_phase(self):
         script = Path(render.__file__).resolve()
-        for phase in ("base", "dotnet", "rust"):
+        for phase in ("base", "bootstrap", "dotnet", "rust"):
             p = subprocess.run([sys.executable, str(script), phase], capture_output=True, check=True)
             self.assertEqual(json.loads(p.stdout)["kind"], "List")
             self.assertFalse(p.stderr)
         p = subprocess.run([sys.executable, str(script), "prod"], capture_output=True)
         self.assertNotEqual(p.returncode, 0)
         self.assertFalse(p.stdout)
+
+    def test_bootstrap_has_only_the_same_namespaced_base_objects(self):
+        proc = subprocess.run([sys.executable, str(Path(render.__file__).resolve()), "bootstrap"],
+                              capture_output=True, check=True)
+        docs = json.loads(proc.stdout)["items"]
+        self.assertEqual(docs, [doc for doc in render.base() if doc["kind"] != "Namespace"])
+        self.assertEqual(len(docs), 11)
+        self.assertTrue(all(doc["metadata"]["namespace"] == "chat-sdd-pilot" for doc in docs))
 
 
 def envmap(spec):

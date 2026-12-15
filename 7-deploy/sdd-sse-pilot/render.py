@@ -184,9 +184,14 @@ def messages(implementation):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["base", "dotnet", "rust"])
+    parser.add_argument("phase", choices=["base", "bootstrap", "dotnet", "rust"])
     args = parser.parse_args()
-    objects = base() if args.phase == "base" else [messages(args.phase)]
+    if args.phase == "bootstrap":
+        # Create the namespace separately; a multi-object create may continue
+        # after AlreadyExists and write resources into a foreign namespace.
+        objects = [obj for obj in base() if obj["kind"] != "Namespace"]
+    else:
+        objects = base() if args.phase == "base" else [messages(args.phase)]
     print(json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}, indent=2))
 
 
