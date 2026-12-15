@@ -308,3 +308,42 @@ CPU приложения. Важно: BudgetCQRS пишет durable SSE-журн
 - Сырые данные: [loadtest-visibility/cqrs-split-vis-r{1,2,3}.json](loadtest-visibility/).
 
 **Вывод:** split-конфигурация при 0.5 CPU на каждую БД и на каждый хост работает: 0 ошибок на всех профилях; предел упирается в `pg-read-primary` (0.38–0.43/0.5 под смешанной нагрузкой) и частично в CPU Command при записи; сообщение доезжает до адресата (inbox на Command) и до асинхронной реплики (Query recent) за ~100 мс (p50), потерь нет.
+## 10. Сравнительная таблица конфигураций Rust: Single / Budget CQRS / CQRS split (2026-12-15)
+
+### 10.1 Что это за конфигурация
+
+| | Single | Budget CQRS | CQRS split |
+|---|---|---|---|
+| Ревизия Chat.Rust | `aa56282` | `f355d96` | `24b8362` |
+| Процессов (подов) | 1: `chat-rust` | 1: `chat-rust-bcqrs` | 2: `messages-command` + `messages-query` |
+| PostgreSQL | 1 (`chat_rust`): `Commands.*` + `ReadModel.*` | 1 (`chat_rust_bcqrs`): `Commands.*` + `ReadModel.*` | 3: `pg-command` (`chat_command`: `Commands.*`, jsonb) → `pg-read-primary` (`chat_read`: `ReadModel.*`) → `pg-read-standby` (асинхронный физический hot-standby `chat_read`) |
+| Проекция | in-process, в ту же БД | отдельные Command/Read pools (та же БД), async MV, durable SSE-журнал | проектор Command → read-primary; Query читает только read-standby (async, read-only) |
+| Чтение | тот же процесс | тот же процесс | Query: recent/search/read-cursor/last-timestamp/notifications; inbox — только Command (двигает read-курсор) |
+| SSE / журнал уведомлений | нет (`integration_events` = 0) | есть (durable SSE journal) | есть (`integration_events` в read store; `/notifications/stream` на Query) |
+| Лимиты CPU (стенд) | 0.5 сервис / 1.0 БД | 0.5 сервис / 1.0 БД | 0.5 command + 0.5 query; по 0.5 каждая из 3 БД |
+
+### 10.2 Пропускная способность (тот же тест: 1→32 конкуренции, 15 с на уровень; 0 ошибок)
+
+| Метрика | Single | Budget CQRS | CQRS split |
+|---|---|---|---|
+| write (send), пик msg/s | 321.6 (c=8) | 349.0 (c=4) | **250.4** (c=16) |
+| read (recent), пик rps | **1471.7** (c=4) | 1382.3 (c=4) | 1247.6 (c=4) |
+| mixed 50/50, пик rps | **669.0** (c=4) | 516.7 (c=32) | 486.8 (c=32) |
+| Узкое место | БД 0.976/1 CPU | БД 0.963/1 CPU | pg-read-primary 0.38–0.43/0.5; Command 0.33–0.38/0.5 |
+
+### 10.3 Видимость (20 msg/s × 30 с, 3 повтора, полное окно, 600/600/600, late/unseen = 0)
+
+| Метрика | Single | Budget CQRS | CQRS split |
+|---|---|---|---|
+| HTTP ack p50, мс | 8.8 | 7.8 | 7.6–9.2 |
+| send→видимость p50 / p95 / p99 (inbox @TE), мс | 149.9 / 256.7 / 282.8 | 106.4 / 178.2 / 205.5 | первичная (inbox Command): 104.4 / 185.8 / 209.4 |
+| Видимость на реплике (recent Query) p50/p95/p99, мс | — (реплики нет) | — | 72.8 / 126.0 / 138.8 |
+| send lag max, мс | ≤ 31.7 | ≤ 4.3 | ≤ 39.8 |
+
+### 10.4 Как читать сравнение (оговорки)
+
+- **Лимиты БД разные:** Single/BCQRS — одна БД 1 CPU; CQRS split — три БД по 0.5 CPU и два хоста по 0.5. Поэтому пропускная способность не «при одинаковых лимитах»: у split суммарно 1.5 CPU БД, но каждая ограничена 0.5; в write/mixed он упирается в `pg-read-primary` (0.38–0.43 из 0.5) и `messages-command` (0.33–0.38 из 0.5), а Single/BCQRS — в единственную БД (0.96–0.98 из 1.0).
+- **Single** — один процесс без SSE-журнала (в билде `aa56282` раздела уведомлений/журнала нет, `integration_events` = 0); **BCQRS и CQRS split** пишут durable SSE-журнал (`integration_events`), т.е. делают на запись больше — их сравнение с .NET «честнее».
+- **CQRS split:** inbox — только Command (двигает read-курсор и пишет `last_read`), поэтому первичная видимость измерена через inbox, а реплика — через `recent` (только чтение); методы разные, оба ~100 мс. Для Single/BCQRS видимость — inbox @TE того же процесса.
+- **Для справки .NET `chat-messages`** (0.5 CPU сервис / 1 CPU БД): write 46.1, read 239.9, mixed 68.5; HTTP p50 18.1; видимость p50/p95/p99 189.8 / 299.4 / 359.1.
+- Числа — на этом стенде (k3s-server, Orange Pi) с наблюдаемым разбросом между повторами (см. §8–§9).
