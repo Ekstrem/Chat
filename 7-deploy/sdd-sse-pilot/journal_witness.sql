@@ -16,18 +16,27 @@ WITH requested AS MATERIALIZED (
       AND session_user = 'sdd_admin'
       AND c.system_identifier = q.expected_system
       AND q.message_a <> q.message_b
-), matches AS (
-    SELECT trace.slot, jsonb_build_object(
-        'slot', trace.slot, 'messageId', trace.msg,
-        'eventId', e."Id", 'sequence', e."Sequence") AS witness
+), matches AS MATERIALIZED (
+    -- Find the scope by either spelling before rejecting contradictions. A
+    -- COALESCE filter here could conceal a second, conflicting scoped row.
+    SELECT trace.slot,
+           jsonb_build_object('slot', trace.slot, 'messageId', trace.msg,
+                              'eventId', e."Id", 'sequence', e."Sequence") AS witness,
+           coalesce(e."Payload"->>'eventId', e."Payload"->>'EventId') IS DISTINCT FROM e."Id"::text
+           OR EXISTS (
+               SELECT 1 FROM (VALUES
+                   ('messageId', 'MessageId'), ('eventId', 'EventId'), ('product', 'Product'),
+                   ('to', 'To'), ('eventType', 'EventType')) AS keys(lower_key, upper_key)
+               WHERE e."Payload" ? keys.lower_key AND e."Payload" ? keys.upper_key
+                 AND (e."Payload"->keys.lower_key) IS DISTINCT FROM (e."Payload"->keys.upper_key)
+           ) AS ambiguous
     FROM allowed q
     CROSS JOIN LATERAL (VALUES ('A', q.message_a), ('B', q.message_b)) AS trace(slot, msg)
     JOIN "ReadModel"."integration_events" e
-      ON coalesce(e."Payload"->>'messageId', e."Payload"->>'MessageId') = trace.msg::text
-     AND coalesce(e."Payload"->>'eventId', e."Payload"->>'EventId') = e."Id"::text
-     AND coalesce(e."Payload"->>'product', e."Payload"->>'Product') = q.product
-     AND coalesce(e."Payload"->>'to', e."Payload"->>'To') = q.recipient
-     AND coalesce(e."Payload"->>'eventType', e."Payload"->>'EventType') = 'chat.message-addressed.v1'
+      ON trace.msg::text IN (e."Payload"->>'messageId', e."Payload"->>'MessageId')
+     AND q.product IN (e."Payload"->>'product', e."Payload"->>'Product')
+     AND q.recipient IN (e."Payload"->>'to', e."Payload"->>'To')
+     AND 'chat.message-addressed.v1' IN (e."Payload"->>'eventType', e."Payload"->>'EventType')
 )
 SELECT jsonb_build_object(
     'runId', q.run_id, 'systemId', q.system_id, 'database', current_database(),
@@ -35,6 +44,7 @@ SELECT jsonb_build_object(
     'messageA', q.message_a, 'messageB', q.message_b,
     'utc', statement_timestamp(),
     'events', coalesce((SELECT jsonb_agg(witness ORDER BY slot) FROM matches), '[]'::jsonb))
-FROM allowed q;
+ FROM allowed q
+ WHERE NOT EXISTS (SELECT 1 FROM matches WHERE ambiguous);
 
 COMMIT;
