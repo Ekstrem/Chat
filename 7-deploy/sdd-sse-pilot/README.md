@@ -6,6 +6,7 @@
 
 ```text
 python -B test_render.py -v
+python -B test_check_local_images.py -v
 python -B render.py base
 python -B render.py dotnet
 python -B render.py rust
@@ -15,7 +16,7 @@ python -B render.py rust
 
 ## Предусловия после ревью (не команды на запуск)
 
-1. Проверить, что `chat-sdd-pilot` не занят, `local-path` доступен на выбранном ARM64-узле, а CNI применяет селекторы политик. `imagePullPolicy: Never`: точные **ссылки по digest**, а не только теги, должны резолвиться в containerd этого узла. Rust — OCI `9507…`, PostgreSQL — ARM64 manifest, не index. Для .NET `e211…` исходный Git SHA пока не доказан; требуется квитанция происхождения либо согласованный заменяющий образ. До этого `e211…` — кандидат, не выбранная версия для исполнения.
+1. Проверить, что `chat-sdd-pilot` не занят, `local-path` доступен на выбранном ARM64-узле, а CNI применяет селекторы политик. `imagePullPolicy: Never`: точные **ссылки по digest**, а не только теги, должны резолвиться в CRI этого узла. Rust — OCI `9507…`, PostgreSQL — ARM64 manifest, не index. На выбранном узле `python3 -B check_local_images.py` выполняет только локальное чтение метаданных: для каждой ссылки сверяет ARM64 manifest, config и CRI image ID; не тянет и не импортирует образы. Любой `FAIL` — STOP до запуска. Подготовить точные ссылки в runtime отдельным шагом после ревью и повторить проверку; не менять общие теги и не использовать их как fallback. Для .NET `e211…` [проверенные 102 исходника соответствуют `ddc4fd9`](https://github.com/Ekstrem/Chat/blob/84bed62c518ec475a8377af32360791d70fdda9d/7-deploy/board-pilot/audits/do-168-dotnet-return-source.md); это не аттестация всей сборки. Образ остаётся кандидатом до решения по ревью.
 2. Оператор создаёт уникальные для этого пилота `sdd-db` (`admin`, `messages`, `access`) и `sdd-auth` (`signing-key`, `access-service`) вне Git, без вывода значений. Ожидаемые пароли БД — случайные URL-safe строки, без разделителей Npgsql и спецсимволов URI. Использовать короткоживущие JWT тестовых отправителя и подписчика из одного синтетического продукта, отрицательный контроль с другим продуктом; машинный JWT только для HTTP AccessControl. Проверку вести в синтетическом контуре, не использовать токены Chat или Board.
 3. Применить ресурсы только в пилоте. Поднять PostgreSQL и AccessControl по очереди отдельными действиями после проверки окружения, дождаться готовности каждого. Проверить NetworkPolicy фактическими разрешёнными/запрещёнными потоками после применения. Сеть приложения — только Messages → AccessControl/PostgreSQL, AccessControl → его БД на той же PostgreSQL, DNS; без Ingress/NodePort/публичного адреса. Операторский доступ — локальный Kubernetes port-forward. В БД разные роли и базы `messages_sdd`/`access_sdd`; нет доступа к рабочим PostgreSQL. Проверить и зафиксировать ID кластера PostgreSQL и PVC без выгрузки секретов.
 4. Инициализировать схему .NET на чистой тестовой `messages_sdd` без отправки A/B, затем остановить .NET, дождаться удаления pod и проверить пустой Service endpoint. Переключиться на Rust, поднять только один экземпляр и подтвердить `/hc`, SSE 401/403/200, `text/event-stream` и фактический digest образа. `/hc=200` сам по себе не доказывает готовность SSE. Если `AccessControl`/PostgreSQL не готовы, авторизация не в `required` или окружение расходится с ожидаемым — STOP до A/B.
