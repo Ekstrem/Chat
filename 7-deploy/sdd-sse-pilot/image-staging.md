@@ -13,6 +13,8 @@
 
 Проверены `containerd v2.3.7-k3s1` и доступность флагов `ctr images import` (`--platform`, `--base-name`, `--digests`) по локальному `--help`. Целевой namespace отсутствовал. Это не результат импорта и не подтверждение готовности.
 
+Проверка площадки без создания ресурсов: `k3s-server` — `Ready`, `linux/arm64`, hostname совпадает с `nodeSelector`, нет блокирующих taints и признаков `MemoryPressure`, `DiskPressure`, `PIDPressure`. StorageClass `local-path` — `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`; на файловой системе provisioner было 142 GiB свободно при заявке пилота 2 GiB. Это не доказательство выделения тома или дисковой квоты. Селектор `kube-system` / `k8s-app=kube-dns` совпадает с Ready DNS endpoint; на узле есть цепочки NetworkPolicy controller. Допустимые и запрещённые потоки самого пилота проверяются отдельно после развёртывания.
+
 Квитанция PostgreSQL: размер `164751360` байт, SHA-256 tar `52dafa6bd2030cf8e9cda2db6e1c08a3ad4c71b302c354aa7b142a103b6085fe`. В `index.json` единственный дескриптор прямо на `sha256:d0205a117858d3e6cb6b6a47fa4803c92cf14c393efd26dffb5d4f989ddd968c`, config `sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935`, `linux/arm64`. Manifest, config и все **13 слоёв** повторно сверены по размерам и SHA-256 из готового файла. Архив сохранён на целевом узле в scratch и скопирован в локальный кэш DO-168; SHA-256 копии совпал. Применён только `ctr content get`, без записи в containerd.
 
 ## Последовательность после ревью

@@ -28,6 +28,15 @@ REVOKE CONNECT ON DATABASE messages_sdd, access_sdd FROM PUBLIC;
 SQL
 )
 """
+DB_READY = """set -eu
+export PGCONNECT_TIMEOUT=2
+check_db() {
+    PGPASSWORD="$3" psql -X -qwAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 \
+        -U "$1" -d "$2" -c 'SELECT 1' >/dev/null
+}
+check_db messages_sdd messages_sdd "$MESSAGES_PASSWORD"
+check_db access_sdd access_sdd "$ACCESS_PASSWORD"
+"""
 
 
 def item(kind, name, api="v1", namespaced=True, **fields):
@@ -103,7 +112,8 @@ def policy(component, ingress=(), egress=()):
 
 def base():
     postgres = container("postgres", "postgres", 5432, [
-        *env(POSTGRES_USER="sdd_admin", POSTGRES_DB="postgres", PGDATA="/var/lib/postgresql/data/pgdata"),
+        *env(POSTGRES_USER="sdd_admin", POSTGRES_DB="postgres", PGDATA="/var/lib/postgresql/data/pgdata",
+             POSTGRES_HOST_AUTH_METHOD="scram-sha-256"),
         ref("POSTGRES_PASSWORD", "sdd-db", "admin"),
         ref("MESSAGES_PASSWORD", "sdd-db", "messages"),
         ref("ACCESS_PASSWORD", "sdd-db", "access"),
@@ -112,9 +122,9 @@ def base():
         {"name": "data", "mountPath": "/var/lib/postgresql/data"},
         {"name": "init", "mountPath": "/docker-entrypoint-initdb.d", "readOnly": True},
     ]
-    # TCP avoids a false Ready while the init-only Unix socket is up.
-    postgres["readinessProbe"] = {"exec": {"command": ["pg_isready", "-h", "127.0.0.1", "-U", "sdd_admin"]},
-                                  "periodSeconds": 3, "timeoutSeconds": 2}
+    # Real TCP logins also reject a partly initialized PVC after a restart.
+    postgres["readinessProbe"] = {"exec": {"command": ["sh", "-ec", DB_READY]},
+                                  "periodSeconds": 5, "timeoutSeconds": 4}
     access_dsn = "Host=postgres;Database=access_sdd;Username=access_sdd;Password=$(PG_PASSWORD)"
     access = container("access", "access", 8092, [ref("PG_PASSWORD", "sdd-db", "access"),
         ref("Jwt__SigningKey", "sdd-auth", "signing-key"), *env(AuthMode="required",

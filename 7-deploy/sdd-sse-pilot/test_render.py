@@ -77,6 +77,19 @@ class TestDraft(unittest.TestCase):
                                 "kubernetes.io/metadata.name": "kube-system"})
                             self.assertTrue(all(p["port"] == 53 for p in rule["ports"]))
 
+    def test_db_readiness_references_the_two_isolated_logins(self):
+        obj = next(o for o in render.base() if o["kind"] == "Deployment" and o["metadata"]["name"] == "postgres")
+        e = envmap(obj["spec"])
+        self.assertEqual(e["POSTGRES_HOST_AUTH_METHOD"]["value"], "scram-sha-256")
+        for name, key in (("MESSAGES_PASSWORD", "messages"), ("ACCESS_PASSWORD", "access")):
+            self.assertEqual(e[name]["valueFrom"]["secretKeyRef"], {"name": "sdd-db", "key": key})
+        app, = obj["spec"]["template"]["spec"]["containers"]
+        runner, mode, check = app["readinessProbe"]["exec"]["command"]
+        self.assertEqual((runner, mode), ("sh", "-ec"))
+        self.assertIn("-h 127.0.0.1", check)
+        self.assertIn('check_db messages_sdd messages_sdd "$MESSAGES_PASSWORD"', check)
+        self.assertIn('check_db access_sdd access_sdd "$ACCESS_PASSWORD"', check)
+
     def test_cli_writes_only_json_and_rejects_unknown_phase(self):
         script = Path(render.__file__).resolve()
         for phase in ("base", "dotnet", "rust"):
