@@ -16,6 +16,12 @@ def captures():
     timeline = dict(runId=storage_rust['runId'], messagesDeploymentUid=storage_rust['messagesDeploymentUid'],
                     rustPodUid=storage_rust['messagesPodUid'], dotnetPodUid=storage_dotnet['messagesPodUid'],
                     rustAbsentAt='2026-01-01T00:00:03Z', dotnetReadyAt='2026-01-01T00:00:04Z')
+    timeline['journalWindows'] = {
+        'rust': dict(dbReceiptUtc=journal_rust['utc'], startedAt='2026-01-01T00:00:01Z',
+                     finishedAt='2026-01-01T00:00:02Z'),
+        'dotnet': dict(dbReceiptUtc=journal_dotnet['utc'], startedAt='2026-01-01T00:00:05Z',
+                       finishedAt='2026-01-01T00:00:06Z'),
+    }
     deploy, pods, slices, previous = stopped_captures()
     deploy['metadata']['uid'] = previous['deploymentUid'] = timeline['messagesDeploymentUid']
     previous['podUid'] = timeline['rustPodUid']
@@ -42,9 +48,34 @@ class TestHandoff(unittest.TestCase):
 
     def test_late_before_capture_does_not_pass_combined_check(self):
         data = captures()
-        data[0]['utc'] = '2026-01-01T00:00:03Z'
+        data[-2]['journalWindows']['rust']['finishedAt'] = '2026-01-01T00:00:03Z'
         self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
         with self.assertRaisesRegex(ValueError, 'do not bracket'):
+            handoff(*data)
+
+    def test_postgres_clock_offset_does_not_change_phase_order(self):
+        for before, after in (('2026-01-01T00:00:05Z', '2026-01-01T00:00:09Z'),
+                              ('2025-12-31T23:59:57Z', '2026-01-01T00:00:01Z')):
+            data = captures()
+            windows = data[-2]['journalWindows']
+            data[0]['utc'] = windows['rust']['dbReceiptUtc'] = before
+            data[1]['utc'] = windows['dotnet']['dbReceiptUtc'] = after
+            self.assertEqual(handoff(*data)['result'], 'PASS')
+
+    def test_after_query_must_start_after_ready_on_operator_clock(self):
+        data = captures()
+        data[-2]['journalWindows']['dotnet']['startedAt'] = '2026-01-01T00:00:03Z'
+        with self.assertRaisesRegex(ValueError, 'do not bracket'):
+            handoff(*data)
+
+    def test_rejects_reversed_window_or_other_journal_receipt(self):
+        data = captures()
+        data[-2]['journalWindows']['rust']['startedAt'] = '2026-01-01T00:00:03Z'
+        with self.assertRaisesRegex(ValueError, 'window is reversed'):
+            handoff(*data)
+        data = captures()
+        data[-2]['journalWindows']['rust']['dbReceiptUtc'] = '2026-01-01T00:00:00Z'
+        with self.assertRaisesRegex(ValueError, 'another journal receipt'):
             handoff(*data)
 
     def test_out_of_order_or_unrelated_timeline(self):

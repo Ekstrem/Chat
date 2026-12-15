@@ -12,6 +12,14 @@ from pilot_time import observed_utc
 from render import IMAGES, NS
 
 
+def journal_window(order, phase, receipt):
+    window = order['journalWindows'][phase]
+    require(window['dbReceiptUtc'] == receipt['utc'], 'read window is for another journal receipt')
+    start, end = observed_utc(window['startedAt']), observed_utc(window['finishedAt'])
+    require(start <= end, 'journal read window is reversed')
+    return start, end
+
+
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped):
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
@@ -31,8 +39,10 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             and prior_generation < stopped_generation < storage_dotnet['messagesGeneration'],
             'stop generation is unrelated to the two ready generations')
 
-    a_before = observed_utc(journal_rust['utc'])
-    a_after = observed_utc(journal_dotnet['utc'])
+    # Database timestamps only order the two SQL witnesses within PostgreSQL.
+    # Cross-system ordering uses witnessed query intervals on the operator clock.
+    _, a_before = journal_window(order, 'rust', journal_rust)
+    a_after, _ = journal_window(order, 'dotnet', journal_dotnet)
     s_before = observed_utc(storage['beforeAt'])
     s_after = observed_utc(storage['afterAt'])
     old_absent = observed_utc(order['rustAbsentAt'])
@@ -46,6 +56,8 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'],
             'rustPodUid': order['rustPodUid'], 'dotnetPodUid': order['dotnetPodUid'],
             'messagesStoppedGeneration': stopped_generation,
+            'journalRustQueryFinishedAt': order['journalWindows']['rust']['finishedAt'],
+            'journalDotnetQueryStartedAt': order['journalWindows']['dotnet']['startedAt'],
             'rustAbsentAt': order['rustAbsentAt'], 'dotnetReadyAt': order['dotnetReadyAt']}
 
 
