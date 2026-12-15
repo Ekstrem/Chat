@@ -1,0 +1,718 @@
+{
+  "scope": "tracked application sources only; not unique whole-build Git attestation",
+  "manifest": "sha256:e211e8a2a7ca2b36c348b2a646db70f9bec65cdbdfad566c71753795ac27e6fb",
+  "config": "sha256:d8a76b2b09932124c94ebe6971f328b93116315dce35ac06ce5afbad5f17edfb",
+  "platform": "linux/arm64",
+  "gitComparison": [
+    {
+      "revision": "ddc4fd96cf363fabf574dfa49287597e6698b17a",
+      "exact": 102,
+      "different": 0,
+      "missing": 0,
+      "unmatched": []
+    },
+    {
+      "revision": "d8a25a2954959046459bbe77423b7e4ddf64b601",
+      "exact": 101,
+      "different": 1,
+      "missing": 0,
+      "unmatched": [
+        "src/Chat.Shared/Observability/ServiceMetrics.cs"
+      ]
+    },
+    {
+      "revision": "376e6ae39164c278ed630b9f4a48da9e62df6b39",
+      "exact": 96,
+      "different": 6,
+      "missing": 0,
+      "unmatched": [
+        "src/Messages.Api/Controllers/MessagesController.cs",
+        "src/Messages.Api/Program.cs",
+        "src/Messages.Application/Commands/SendMessageCommand.cs",
+        "src/Messages.Application/Commands/SendMessageHandler.cs",
+        "src/Messages.Storage/MessageEventStoreHandler.cs",
+        "src/Chat.Shared/Security/ChatAuthentication.cs"
+      ]
+    },
+    {
+      "revision": "c43f6d497863ad680d9517c68d3aafa8af39bca1",
+      "exact": 101,
+      "different": 1,
+      "missing": 0,
+      "unmatched": [
+        "src/Chat.Shared/Security/ChatAuthentication.cs"
+      ]
+    }
+  ],
+  "matchedPairs": [
+    {
+      "project": "Messages.Api",
+      "dllSha256": "158130d48aafefbb3d0055037d50ac755904efa767a80db648456dd1b5db6a68",
+      "pdbSha256": "6af316e2050ef7d28d51115ea783b138e3688f5e36212488c84fa376d1a356d2",
+      "documents": [
+        {
+          "path": "src/Messages.Api/Access/HttpAccessVerdictClient.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3e5c2da3474e1872fe5c8893d1b54014c776be11cc505910ee41811ce1b477e4"
+        },
+        {
+          "path": "src/Messages.Api/Controllers/MessagesController.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "c274705a42ae20c426076c4b064fa59c51a47be4ebf064a2c6fc60b20a5316b1"
+        },
+        {
+          "path": "src/Messages.Api/Notifications/NotificationStreamEndpoint.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "aa25da2761dfd1267a0f12c34a34f0ad1b5b6b77e309c1d2872e3ac333c9e07b"
+        },
+        {
+          "path": "src/Messages.Api/Program.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "382eeae14b6beec2d8ed0739d1aa97ba722ab644e9d9be7ecace828ac72c3ff1"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "ccd39f62d91a1f67c3525178c0131dfff718b35c5e58beb14f6a80827f21ead1"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "a5b3e7e1ad4862a69b8b6c8228fd44f37d2bfbf7fa23086d710559075bbc7932"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "15771894516689404c96ea37cad1a0b34cd6c0a8df2c251e2b469b30fca83c2c"
+        }
+      ]
+    },
+    {
+      "project": "Messages.Application",
+      "dllSha256": "5ce5d280d377c52425899cea1e626750987707cf375ffd8eb5fab57f33077a00",
+      "pdbSha256": "df50b84f5ee185adcf405e089470904c0d1c282f4e048621051facd704f94df6",
+      "documents": [
+        {
+          "path": "src/Messages.Application/AccessTargetGuard.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "b1260b193a3de7e384391510f017e7fbb12d4eaeb090073190f5676450061e32"
+        },
+        {
+          "path": "src/Messages.Application/AccessVerdict.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "5eaab68577d5598b1e1c0b78cb35e331bf6d14dcb944e31e119f5f8404c9bb58"
+        },
+        {
+          "path": "src/Messages.Application/ChatOperationResult.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "e643720c23528cf9aefc09e72f2e44b90f10a7fbfe33f09f83401c2577c4347f"
+        },
+        {
+          "path": "src/Messages.Application/Commands/AddAttachmentCommand.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "863898bfcf88259436ebb29a2c4e208d61c80f9a65c3f9983fca23392036a702"
+        },
+        {
+          "path": "src/Messages.Application/Commands/AddAttachmentHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "533e651479131d7a7be0c54e1845057598bf230309677744ef4afc27f39dfb84"
+        },
+        {
+          "path": "src/Messages.Application/Commands/CommandVersion.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "17adb227e8055b4c3265d077edb388250d7774a6a6d99b8fbd0db403182a377a"
+        },
+        {
+          "path": "src/Messages.Application/Commands/ReadMessageCommand.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d9b51388f5194cc5ca18fd413a999fb8bd3e31d8d3a8560160b16d07285dad4a"
+        },
+        {
+          "path": "src/Messages.Application/Commands/ReadMessageHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "8422c2a9649cc66edf24d2bd65f594428f54878b44df2b32f29bcde94d078446"
+        },
+        {
+          "path": "src/Messages.Application/Commands/SendMessageCommand.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "8e9a0b1618c4d4e2faa1e2ec767684741d56a9a8567e6fbb0dd92135095d1c80"
+        },
+        {
+          "path": "src/Messages.Application/Commands/SendMessageHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "6174747c6c7e0558e9da9e7ff5a4a5432b3f2f47e13ec5e19edaf38310b55308"
+        },
+        {
+          "path": "src/Messages.Application/IAccessVerdictClient.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1dae74f5decc2cff55287e79ddf7f365aad5a5f96f8cc99b31fe14725d55cc58"
+        },
+        {
+          "path": "src/Messages.Application/Queries/LastTimestampHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "716976b959a8a2534ae742cbc499ed5634a3128342835026963abcdd67472fa2"
+        },
+        {
+          "path": "src/Messages.Application/Queries/LastTimestampQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9c6cbd441362ef4594aebef0c5c33580a8aa4a9839f4fa1fa3b0fa38ccc3b642"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ReadCursorHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "59ecf493cc645c5812f19a4e8aa451f6ecca0402faaf807a234223591981d40e"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ReadCursorQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "e27f40ad6c65f99f7ac27ea1f4ef1881a5fc5813f641327983dcdf7ac23fb91a"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ReadInboxHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "4551616a2504ea3d824af17d3dcf50c158c19f291fbb8962aab38f410e1c0140"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ReadInboxQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d9cddbcd2dfac3c5c8ed7ee1eaa2fac4743640e2205cda34c6ddc5b9fcf2071a"
+        },
+        {
+          "path": "src/Messages.Application/Queries/RecentHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "84dcda7de23b6e2a445761fb86937b6cc683ab52bbcb687dc1a9cc6804a40b28"
+        },
+        {
+          "path": "src/Messages.Application/Queries/RecentQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "8149c299dec009be2c6986e358a8c3c33403e7ec04d141c7987ea58ec9c04dcb"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ScanRange.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "8fbe1ed94f348e6ecfa93509911d610e03bb948132cec35444d2a3946686c1d0"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ScanSecretsHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "efea45ee79eb69f667eaf6961c2b4e494fefa1762d2a1dc6e8301a03e50c4951"
+        },
+        {
+          "path": "src/Messages.Application/Queries/ScanSecretsQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1b8705769c5c9d94c7b4d3d14257f41948a4e09034bf9ff05fc56e5aad03f7e5"
+        },
+        {
+          "path": "src/Messages.Application/Queries/SearchHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "f6f78cd02df07bb076a59b4c7fcd17259c1bc7ae0d6792e480827d0edd82166c"
+        },
+        {
+          "path": "src/Messages.Application/Queries/SearchQuery.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "00964fc8d0420e9bfd0b254c5482646d5d209b1a3b44a9bb8f27679bf30656f4"
+        },
+        {
+          "path": "src/Messages.Application/Queries/SecretFinding.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "85539335f3c90d569a0b1ef0073217d8943a26373fba864ca1a3d146f661758c"
+        },
+        {
+          "path": "src/Messages.Application/Queries/SecretScanReport.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "ff7b4ce4eff1877b050fbfa08bbf41626821e35b899cf1d3620910c5a2fe8914"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1ce11f2a1bbf840f0eb1b8e13453674a905ff0460a1ab1cafe01a6fcdcd6c0d2"
+        }
+      ]
+    },
+    {
+      "project": "Messages.Storage",
+      "dllSha256": "4203b8cc23b564eb9eb4aa6588604bdca6bd8f6a0ef8c37c94604c5827731af2",
+      "pdbSha256": "810705f719f844cf9e6f552cac79e5046d4252ca3eda90d5d99c1d269b4ded60",
+      "documents": [
+        {
+          "path": "src/Messages.Storage/AddressedIntegrationEventFactory.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "bdcb285068b261139455fcd0b802d76b9e220bb63530ae58aea16638f149e8d1"
+        },
+        {
+          "path": "src/Messages.Storage/DomainEventEntryFactory.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "2697376c8f3eb384e39742b39bab4dff217f1f6a39d0a258c979e73db2aae007"
+        },
+        {
+          "path": "src/Messages.Storage/IntegrationEventEntry.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9b060d5333e89a26a2df84e0d692c5dcacc33938061ba4678da1a8f62730d309"
+        },
+        {
+          "path": "src/Messages.Storage/IntegrationEventHub.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d91a9035f4c759a461635c7039c759976b54aedfe777a994ed7c041dcfe01d64"
+        },
+        {
+          "path": "src/Messages.Storage/IntegrationEventLog.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d3c704a17808eabae668b44ca3c7e1539a023f6e88ae7399b2cf0136bd3e7530"
+        },
+        {
+          "path": "src/Messages.Storage/IntegrationEventSyncService.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "742ba4e31d60def1d3b2e7133abb13e569dfdd5a92de90758648c0e935a12be2"
+        },
+        {
+          "path": "src/Messages.Storage/MessageEventHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9cb462eb3b75c622e3efdd7b60b6240bf6503bea6225ae80e693a9d5db3b0b7c"
+        },
+        {
+          "path": "src/Messages.Storage/MessageEventProjector.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9198d3e8844989db48cac5f74991b4831be916c88ec653773ff06673b8aa2095"
+        },
+        {
+          "path": "src/Messages.Storage/MessageEventSerializer.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "c55153939e061a80c6cc71593d02fa91e13bf6cd4a0c61376297afcd68c9d8cd"
+        },
+        {
+          "path": "src/Messages.Storage/MessageEventStoreHandler.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "0258116a3b0634b28028be144a9fbf3c6a21e4499f057643d5c89e8253d4bc30"
+        },
+        {
+          "path": "src/Messages.Storage/MessageEventStreamRehydrator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9106109ac83f6f61116e3754f4ffd5d8e6faa48a0b70bae5f1171e2616745f8a"
+        },
+        {
+          "path": "src/Messages.Storage/MessageProjectionWriter.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "003b152980ff44a991833d58e1c4d34ddeeade9e2fcf5dc366482190e36bd8d1"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/20261119120000_InitialEventStore.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9b9619ba97278b011608756d4e084434827e9a4d86d7d5fb1ceb4c7671cfa2ee"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/20261119121000_InitialReadStore.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "997357d561fff102463b77dd172080a4f9e65b2f8c72b3095ae89e81d5937ade"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/20261201000000_InboxProduct.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "389b4e8bf90e947c56bb6acd557c485caf8c005423aefecd07b2c362eec68d5e"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/20261201000001_JsonColumnsToJsonb.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "eda1166342be22483c32d9e9043347c6144d35d131bc7e21584c9d4c0e8c4f85"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/20261201120000_DomainEventsCorrelationTokenUnique.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "b0d2cc7b39bc88651651c1b4cf1004a87bf059f4118d57198a20b6f28814bdbf"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/AddresseeProductRouting.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "b6eb7cfc712a933d0bf14dc262f0d45c1e30bb650b6c5d72b236c5f3960934de"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/BackfillInboxProduct.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "de70be7fe3401753b217215f2480266d6d4a668ef844205d8b13f8f2a5b451c8"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/IntegrationEventLog.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "c36a25b22012e66aebab596a5b3c45303dbaa443d779fda52b8ee570de8e38c8"
+        },
+        {
+          "path": "src/Messages.Storage/Migrations/LastReadProduct.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "f2c5ff7cd9e45c7898592b13a998766922342a2e702ff731caccf34a90ec1d6d"
+        },
+        {
+          "path": "src/Messages.Storage/ReadDbContext.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "f65d31ad580f2dc4be82e0bd93d9c5cb1431366b9c06804424de8a9e81bac2bc"
+        },
+        {
+          "path": "src/Messages.Storage/UnknownIntegrationCursorException.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1e847260a93df7f742f71f4b37e516b6a3ee562e324edea621e9aad0f79d511b"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "c4d27e1016851ac71bd09c35cbd4421b356a5b9e5d7ec87d4f5ed9e52c599aa9"
+        }
+      ]
+    },
+    {
+      "project": "Chat.Shared",
+      "dllSha256": "f7d753f8f891821894b553c0792752665bd0c18608c0a408cd90e0132252f7e8",
+      "pdbSha256": "300c758380e3d1b64ef08cc4c6b69c5113faa70ebfcdfe88d37ab46dd93a729e",
+      "documents": [
+        {
+          "path": "src/Chat.Shared/Observability/ServiceMetrics.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "5cba1ae81f6ec2882d5ec17d33f50929ffe9220086ee1fe07cb2df7dafba6182"
+        },
+        {
+          "path": "src/Chat.Shared/Security/ChatAuthentication.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "c3c351767d05bc60b53dc52a0330728619c93c0dc469ae55f6cc9f4d9dce610d"
+        },
+        {
+          "path": "src/Chat.Shared/Security/ChatIdentity.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "baf86a9fca8ddfea024881deca333c40d772f7027ffcecb9cf470c8e972bdcc1"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "35870485a0aebe68a6dbc424f21b75483eb600b6403a9396d25c1120838d5f1d"
+        }
+      ]
+    },
+    {
+      "project": "Messages.Domain",
+      "dllSha256": "20d36dcf1135232c7a05f8a6ee48d76598a71e7de9ec5f12ed1ed5f1dd6942f1",
+      "pdbSha256": "eb0f9dd7a3251b4efbb9593e7e16932fa91b4dd66d30e099b124f5e934a53f19",
+      "documents": [
+        {
+          "path": "src/Messages.Domain/Abstraction/IAddressee.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9cab7de3c47578f7882a919569bbb9aac2c1eabdbb19cea3fee71110d3d71e34"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IAddresseeItem.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "58113cbdd87c39e7e124b48cf3918b4fdde31df6703a6fa2d01654a2450cf098"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IAttachmentList.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "394d11e9c193fd34b8f6344533d56af3dfaa372e19429bca43cac390218a6f77"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IExtendedFields.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "5b86ef7211406954d6c91b9a5f924e5ab87215debf8347e2c5b98f912518c5bb"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IMessageRoot.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "7f50a75381acd7e89b1731ea06af0320f6b324befdbe6a84202486e587944936"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IMessagesAggregate.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "49ca3e1869dc0bd8c36f179f9bd874e46f259e917df97718ca20222ddb2bfc31"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IMessagesAnemicModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "4062edaf1f49b960b9cb0501e554d4847e69fda5e8880db5622310332a6510ee"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IMessageText.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "a74121d6f0d4c0b239edaef7d588233695dea2f8b8720eb67043a532d19aeea9"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IReadReceipt.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "52fb11d3282d667ccf66a499e6047f53c8b9d6833098b8fa5b016ea8fed26fe4"
+        },
+        {
+          "path": "src/Messages.Domain/Abstraction/IReadReceipts.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "493173ddb20707553633c4fa64af0bc2c5a688fb8499f98656209cefe023976b"
+        },
+        {
+          "path": "src/Messages.Domain/ChatBoundedContextDescription.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "76eca075fe2821ad516388959d75cd7033447baea3069def1d66f2533818cb90"
+        },
+        {
+          "path": "src/Messages.Domain/IMessages.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "ab04e3e1229a7982c9eda7c7c2346202ce3778a07d64f473d41db77576b8be0e"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/Aggregate.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "ccb55e38609eca78a5aaa0a2618749c122345276e551bfdbc98eb7a3a40c37b8"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/AnemicModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "cffb25a95be65daacc7b6c221730538fb61fd73de5b89e57aea8435cbc67cdea"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/DefaultAnemicModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "fef2b7faff471b94f12814ab6e3fa7209a1bc95fd74e81625c58fef413e9e4b8"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageAddressee.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "69ad77b64856a1f0340cfa693ce8332c4af4324b0fbf8763ca54802410c987ec"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageAddresseeItem.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "74e0bc74a861cabe83cb5ba9dfad016c9e8f67e99970bdc5c5192241af844db3"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageAttachments.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "cec31db82504c0244497a14d4000619f7e6d10887a6b772f8d9959cb92482e27"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageExtendedFields.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "e2c5093121d120a7aae4e25da72ecfcc05c93a19d5654980620904f4e0cccfd2"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageReadReceipt.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "066726e9ebb254cd02cda9fdba42b94d0dfcc32e4bb21f31e3b59b2a9da45e46"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageReceipts.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "a4d9121d261f2ecc6bd75b375f5a157a559654c906bd6a61c575066cbaa6fd33"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageReply.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "b8bbfa8ef742e79f010971f1177dc84c25bd99441a42b21acc6a4cd5a9b0b4d0"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageRoot.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "43a2df3b0c01b11f92090a32c52aa10e8d15bbfd06dd45a33f24dd503c055b9a"
+        },
+        {
+          "path": "src/Messages.Domain/Implementation/MessageText.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d4ede50e0c3e92cb5f219def03b1fd122345c08ee2ce7dce8a908c65b0b61132"
+        },
+        {
+          "path": "src/Messages.Domain/Properties/AssemblyInfo.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "386291244ab0a0b9ee459a8482d865dd86d92326f8d21efe02e23d472aa5c1c2"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/AddresseeValidator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "0734f467fed52ade9ea50872fdb4f505930e31ed9411f37163cff17468f48d30"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/ExistingMessageValidator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "abfe5728760d3a24648c13b1857589bcd2f283ec1dbc9e16b466dd0dce77b4d0"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/MessageRootValidator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "2bd4861f70bda81b2e9cac2d7f3c8284382faa65f8025ab20d7722c3acec31dc"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/MessageTextValidator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "0905afd296eaa47206bb4cff4631ada1c3f93adf4845939264d64e7395833e93"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/NewMessageValidator.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "7e38ed0bc62310db1e9dda618c1e55187546e50b8ae4b1907155d03ddc89641b"
+        },
+        {
+          "path": "src/Messages.Domain/Specifications/SecretFreeSpecification.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "8919ba0d8dcea41a1afc82147b749c0abb40c63fbdd48b0d6637362fb11ecaa7"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "bd167dcc0dd68f76465d4bc01269829b9147ca46f355e50f87a4b196435797d8"
+        }
+      ]
+    },
+    {
+      "project": "Messages.DomainServices",
+      "dllSha256": "62a8acfca204e6f07a20cfb82dca314c039f48c9ce0d23e43362bd43a8b80891",
+      "pdbSha256": "3c61a60adefd560924da863019c232956801d2846839aedea6ff57e60ee7c0c0",
+      "documents": [
+        {
+          "path": "src/Messages.DomainServices/AggregateProvider.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3a36f77db9736124834b9e5959512a8215202afaa1576ef8d5bbf9f80c59a9a7"
+        },
+        {
+          "path": "src/Messages.DomainServices/BusAdapter.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "a88801b7a0222484f2dd19d12d6db1bf878df44180ddbe05adc74343c2bd5493"
+        },
+        {
+          "path": "src/Messages.DomainServices/ChatValueObjectRegistry.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "9f6a0d0766aca447d32bd82095a02a333ad7c50611f14b2d6e26ba9c3c9d2b71"
+        },
+        {
+          "path": "src/Messages.DomainServices/Notifier.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "000336dcb1a2d59e5ccc72a305abc9fa7a250f05c329523c8504d905c25cd153"
+        },
+        {
+          "path": "src/Messages.DomainServices/NotifierExtension.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1d1f18435b42e1ac5f897b0e057376b3d71e746a8907a044dea143660054eb59"
+        },
+        {
+          "path": "src/Messages.DomainServices/Properties/AssemblyInfo.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "27a678d0672fa8887b3e8d08e6dbd9d2c2f20ff839f8f720239f87a6d7ffa4b5"
+        },
+        {
+          "path": "src/Messages.DomainServices/RegisterDependencies.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "d3bd4df82b8d820b49cb19683afce08f69fb346ea376140832d48016f5971ae5"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "78c3efc5646515baee93b08c662d2e7be69cd4fb70f8241aab5e022bff2d0321"
+        }
+      ]
+    },
+    {
+      "project": "Messages.InternalContracts",
+      "dllSha256": "6a4855c8b6ec7c38ed28a5c931bd8277729efaba008c72593cd07b4a24c4c92e",
+      "pdbSha256": "159e4fe56dc4618ae29c323d46e825ceb0d4348468637ca1c3acb0a5f79a1c03",
+      "documents": [
+        {
+          "path": "src/Messages.InternalContracts/AddressedIntegrationEvent.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "95c1daa8b4c948126af9472aa303b19b8bb2a079a264497cb8e0eeb44ad3a94d"
+        },
+        {
+          "path": "src/Messages.InternalContracts/DeterministicId.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "1f9a2413c6121cd03442aab1024bccaaeaa73df78a7562db9df1c062c7af28e7"
+        },
+        {
+          "path": "src/Messages.InternalContracts/InboxRowReadModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "848160d96cf26220946b73883d48706d0dd401e14e41543ba4d2dd2b5857fe0f"
+        },
+        {
+          "path": "src/Messages.InternalContracts/LastReadReadModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "bd5196d9c7eab7b160a86b79672381082cd42c58860126c088a706f92c48aacd"
+        },
+        {
+          "path": "src/Messages.InternalContracts/MessageReadModel.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "0df206d1dbd42c0ceb284836b325174b107589d1f5281687d4c16a78721233a0"
+        },
+        {
+          "path": "src/Messages.InternalContracts/Observability/DependencyMetrics.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "a09d747462c2c055baf18f9645e445c2fc66a7ceee3c7ae7453ba2f42bb39e27"
+        },
+        {
+          "path": "src/Messages.InternalContracts/Views/MessageViews.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "5dd8299c441e3d1b8b05e2bbab5aec8234239514ff4d20ffeb182b2798e7c525"
+        },
+        {
+          "path": "src/Messages.InternalContracts/Views/ReadCursorView.cs",
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "557f1f6fec8efa600d52bc890fa99aad14cbc95a305fe1787f0a5e7b700470e9"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "addb143f8c43b95f1bb73a0cba7c793281935c4ab8ccabbdf6b04d3e0f809e0e"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "3509c0134d01417e72dac88c9162978a33a28868b5b416aa946cabdf0d822198"
+        },
+        {
+          "path": null,
+          "algorithm": "8829d00f-11b8-4213-878b-770e8597ac16",
+          "digest": "209c735ab640619d9d6d2c08bcb408b42ec873fafa278b61ac4cc2d72d8e9550"
+        }
+      ]
+    }
+  ]
+}
