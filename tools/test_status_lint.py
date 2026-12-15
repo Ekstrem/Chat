@@ -22,6 +22,13 @@ class StatusSyntaxTests(unittest.TestCase):
         self.assertIsNone(status_lint.STATUS_RE.search(text))
         self.assertIsNone(status_lint.LEGACY_STATUS_RE.search(text))
 
+    def test_legacy_required_fields_are_not_missing(self):
+        text = "Приоритет: P2\nЗависимости: нет\n"
+        self.assertEqual(status_lint.legacy_field_value(text, "Приоритет"), "P2")
+        self.assertEqual(status_lint.legacy_field_value(text, "Зависимости"), "нет")
+        self.assertEqual(status_lint.field_value(text, "Приоритет"), "")
+        self.assertEqual(status_lint.field_value("**Приоритет:**\n**Зависимости:** нет\n", "Приоритет"), "")
+
     def test_prose_cannot_fake_field(self):
         text = "Поле Статус: ToDo упомянуто в документации.\n## Результат\n"
         self.assertIsNone(status_lint.STATUS_RE.search(text))

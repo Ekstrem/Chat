@@ -89,14 +89,20 @@ def load_config(root, path=None):
 
 
 def field_value(text, name):
-    """Значение поля `**Имя:** …` (или `## Имя` + первая строка) либо ''."""
-    m = re.search(r"\*\*" + re.escape(name) + r":\*\*\s*(.+)", text)
+    """Значение канонического поля `**Имя:** …` (или раздела `## Имя`)."""
+    m = re.search(r"^[ \t]*(?:-[ \t]*)?\*\*" + re.escape(name) + r":\*\*[ \t]*([^\r\n]*)", text, re.M)
     if m:
         return m.group(1).strip()
-    m = re.search(r"^##\s+" + re.escape(name) + r"\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    m = re.search(r"^##[ \t]+" + re.escape(name) + r"[ \t]*$(.*?)(?=^##[ \t]|\Z)", text, re.M | re.S)
     if m:
         return m.group(1).strip()
     return ""
+
+
+def legacy_field_value(text, name):
+    """Отличить реально отсутствующее поле от старого `Имя: значение`."""
+    m = re.search(r"^[ \t]*(?:-[ \t]*)?" + re.escape(name) + r":[ \t]*([^\r\n]*)", text, re.M)
+    return m.group(1).strip() if m else ""
 
 
 AUTHOR_BY_FOLDER = {
@@ -269,8 +275,10 @@ def main():
             got = field_value(text, field)
             if not got.strip():
                 level = "error" if ("%s:%s" % (value, field)) in ERROR_FIELDS else "warn"
-                problems.append({"file": rel, "status": value, "level": level,
-                                 "problem": "нет/пусто поле «%s»" % field})
+                legacy_got = legacy_field_value(text, field)
+                reason = ("устаревшая разметка поля «%s» (`%s:` без `**%s:**`)" % (field, field, field)
+                          if legacy_got else "нет/пусто поле «%s»" % field)
+                problems.append({"file": rel, "status": value, "level": level, "problem": reason})
         bad = self_review(rel, text)
         if bad:
             author, got = bad
