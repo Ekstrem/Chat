@@ -266,3 +266,45 @@ CPU приложения. Важно: BudgetCQRS пишет durable SSE-журн
 
 **Сырые данные:** полное окно — [loadtest-visibility/](loadtest-visibility/) `vis-{dotnet,single,bcqrs}-r{1,2,3}.json`; пилот — `pilot-*.json`.
 **Команды:** `python3 /tmp/loadtest_visibility.py --profile dotnet --host 10.43.96.172 --port 8090 --rate 20 --seconds 30 --deadline-sec 30 --drain-sec 15 --poll-interval 0.1 --raw /tmp/vis2-dotnet-r1.json` (аналогично `single` 10.43.181.148:8080 и `bcqrs` 10.43.175.104:8080).
+## 9. CQRS split (Rust, Chat.Rust 24b8362) — Command + Query, 3 БД по 0.5 CPU (2026-12-15)
+
+**Топология (подтверждена запросами к БД и пода́м, namespace `chat-cqrs`):**
+- **pg-command** (БД `chat_command`): только `Commands.*` — `DomainEvents`, `AggregateStates`, `Snapshots`; `ChangedValueObjectsJson` = **jsonb**; `ReadModel` в этой БД **нет**. 36 773 события.
+- **pg-read-primary** (БД `chat_read`): только `ReadModel.*` — `messages`, `inbox`, `last_read`, `integration_events` (+ `_sqlx_migrations`); `Commands` **нет**. 36 773 сообщений.
+- **pg-read-standby**: физическая реплика `chat_read` — `pg_is_in_recovery()=t`; на primary `pg_stat_replication`: `walreceiver / streaming / async`, replay lag 0 байт; счётчики совпадают с primary (36 773).
+- **Два деплоймента**: `messages-command` (`DEPLOYMENT_PROFILE=Cqrs`, `CHAT_CQRS_ROLE=command`; `CHAT_POSTGRES_URL`→pg-command, `CHAT_READ_POSTGRES_URL`→pg-read-primary) и `messages-query` (`Cqrs`/`query`; только `CHAT_QUERY_POSTGRES_URL`→pg-read-standby). Изоляция маршрутов: `POST /messages/send` на Query → 404; inbox @TE — только Command; recent — Query.
+- **Лимиты** (по требованию владельца): каждый из 5 подов — 0.5 CPU: `messages-command` 0.5, `messages-query` 0.5, `pg-command` 0.5, `pg-read-primary` 0.5, `pg-read-standby` 0.5. Образ `localhost/chat-rust-cqrs:arm-k3s` (Chat.Rust `24b8362` + libs `53c806b`). Манифесты: [k8s/chat-cqrs-db.yaml](k8s/chat-cqrs-db.yaml), [k8s/chat-cqrs-app.yaml](k8s/chat-cqrs-app.yaml).
+
+### 9.1 Пропускная способность (тот же скрипт, 1..32 конкуренции, 15 с на уровень; 0 ошибок)
+| Профиль | c=1 | c=2 | c=4 | c=8 | c=16 | c=32 | пик |
+|---|---|---|---|---|---|---|---|
+| write (send → Command), msg/s | 136.1 | 153.5 | 240.8 | 239.4 | **250.4** | 229.7 | 250.4 |
+| read (recent → Query), rps | 584.3 | 1243.8 | **1247.6** | 1245.8 | 1026.2 | 1009.2 | 1247.6 |
+| mixed 50/50 (send→Command + recent→Query), rps | 231.5 | 382.9 | 320.4 | 289.9 | 423.9 | **486.8** | 486.8 |
+
+**CPU за режим (cgroup, среднее за 106 с; лимит 0.5 на каждый под):**
+| Под | write | read | mixed |
+|---|---|---|---|
+| messages-command | 0.33 | 0.00 | 0.38 |
+| messages-query | 0.00 | 0.34 | 0.10 |
+| pg-command | 0.30 | 0.02 | 0.24 |
+| pg-read-primary | **0.38** | 0.02 | **0.43** |
+| pg-read-standby | 0.10 | **0.38** | 0.18 |
+
+Самое горячее место — **pg-read-primary** (0.38–0.43 из 0.5, троттлинг 602–714 периодов); pg-command 0.24–0.30; pg-read-standby 0.10–0.38.
+Для справки: BudgetCQRS при 0.5 CPU сервис / 1 CPU одна БД давал пики write 349.0 / read 1382.3 / mixed 516.7 — лимиты БД там другие (1 CPU на одну БД против 0.5 на каждую из трёх), поэтому прямое сравнение некорректно; split при 0.5 на БД даёт 250 / 1248 / 487.
+
+### 9.2 Видимость адресату и реплики (20 msg/s × 30 с, 3 повтора; полное окно max(t0)+30+15; опрос 100 мс; 0 ошибок, 600/600/600, late/unseen = 0)
+| Повтор | HTTP p50/p95/p99, мс | первичная проекция (inbox @TE на Command) p50/p95/p99, мс | видимость на реплике (recent на Query) p50/p95/p99, мс | send lag max, мс |
+|---|---|---|---|---|
+| 1 | 7.6 / 10.6 / 20.0 | 100.3 / 163.7 / 190.9 | 72.8 / 126.0 / 137.4 | 19.9 |
+| 2 | 7.7 / 11.7 / 27.1 | 104.4 / 185.8 / 209.4 | 72.0 / 125.6 / 138.8 | 27.5 |
+| 3 | 9.2 / 39.1 / 87.3 | 148.8 / 301.7 / 354.8 | 87.8 / 150.0 / 163.1 | 39.8 |
+
+- **HTTP ack** (send→200+messageId) — p50 7.6–9.2 мс; фактический поток 20.0 msg/s все повторы (lag ≤ 39.8 мс); 600/600 accepted/seen по обоим путям, late/unseen 0, остаток 0.
+- **Первичная проекция** (inbox @TE на Command; inbox двигает read-курсор и пишет last_read) — p50 100–149 мс.
+- **Реплика** (recent на Query, физический hot-standby) — p50 72–88 мс. Методы разные (inbox с записью курсора vs recent только чтение), поэтому числа не строго «одно и то же»; оба пути — порядка 100 мс.
+- CPU подов в прогоне видимости: command 0.03–0.15, query 0.04–0.05, pg-command 0.02–0.05, pg-read-primary 0.22–0.35, pg-read-standby 0.04–0.05 (из 0.5).
+- Сырые данные: [loadtest-visibility/cqrs-split-vis-r{1,2,3}.json](loadtest-visibility/).
+
+**Вывод:** split-конфигурация при 0.5 CPU на каждую БД и на каждый хост работает: 0 ошибок на всех профилях; предел упирается в `pg-read-primary` (0.38–0.43/0.5 под смешанной нагрузкой) и частично в CPU Command при записи; сообщение доезжает до адресата (inbox на Command) и до асинхронной реплики (Query recent) за ~100 мс (p50), потерь нет.

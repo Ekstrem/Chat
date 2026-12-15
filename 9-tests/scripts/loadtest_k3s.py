@@ -53,12 +53,14 @@ def percentile(sorted_vals, p):
 
 class Stage:
     def __init__(self, mode, concurrency, secs, base_host, base_port, product, role, to,
-                 write_ratio, text_size):
+                 write_ratio, text_size, read_host=None, read_port=None):
         self.mode = mode
         self.concurrency = concurrency
         self.secs = secs
         self.host = base_host
         self.port = base_port
+        self.read_host = read_host or base_host
+        self.read_port = read_port or base_port
         self.product = product
         self.role = role
         self.to = to
@@ -92,12 +94,15 @@ class Stage:
 
     def worker(self, tid):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=20)
+        rconn = http.client.HTTPConnection(self.read_host, self.read_port, timeout=20)
         rnd = (tid * 7919) % 1000 / 1000.0
         while not self.stop.is_set():
             rnd = (rnd + 0.61803398875) % 1.0
+            do_write = self.mode == "write" or (self.mode == "mixed" and rnd < self.write_ratio)
+            use = conn if do_write else rconn
             t0 = time.perf_counter()
             try:
-                status, _ = self._request(conn, rnd)
+                status, _ = self._request(use, rnd)
                 dt = (time.perf_counter() - t0) * 1000.0
                 with self.lock:
                     if status == 200:
@@ -113,10 +118,13 @@ class Stage:
                     key = "exc:" + type(e).__name__
                     self.err_codes[key] = self.err_codes.get(key, 0) + 1
                 try:
-                    conn.close()
+                    use.close()
                 except Exception:  # noqa: BLE001
                     pass
-                conn = http.client.HTTPConnection(self.host, self.port, timeout=20)
+                if do_write:
+                    conn = http.client.HTTPConnection(self.host, self.port, timeout=20)
+                else:
+                    rconn = http.client.HTTPConnection(self.read_host, self.read_port, timeout=20)
 
     def run(self):
         before_msg = cgroup_stat("chat-messages")
@@ -160,6 +168,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="10.43.96.172")
     ap.add_argument("--port", type=int, default=8090)
+    ap.add_argument("--read-host", default="")
+    ap.add_argument("--read-port", type=int, default=0)
     ap.add_argument("--mode", default="write", choices=["write", "read", "mixed"])
     ap.add_argument("--levels", default="1,2,4,8,16,32")
     ap.add_argument("--secs", type=float, default=15)
@@ -174,10 +184,13 @@ def main():
     levels = [int(x) for x in args.levels.split(",") if x.strip()]
     print(json.dumps({"event": "plan", "mode": args.mode, "levels": levels, "secs": args.secs,
                       "write_ratio": args.write_ratio, "text_size": args.text_size,
-                      "host": args.host, "port": args.port}), flush=True)
+                      "host": args.host, "port": args.port,
+                      "read_host": args.read_host or args.host,
+                      "read_port": args.read_port or args.port}), flush=True)
     for i, lvl in enumerate(levels):
         s = Stage(args.mode, lvl, args.secs, args.host, args.port, args.product, args.role, args.to,
-                  args.write_ratio, args.text_size)
+                  args.write_ratio, args.text_size,
+                  args.read_host or None, args.read_port or None)
         res = s.run()
         print(json.dumps(res), flush=True)
         if i < len(levels) - 1:

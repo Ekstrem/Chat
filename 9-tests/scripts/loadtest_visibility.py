@@ -93,11 +93,18 @@ def run_one(args, repeat_index):
     run_id = uuid.uuid4().hex[:8]
     sent = {}          # messageId -> {"t0":..., "t_http":..., "http_ms":..., "seq":...}
     attempts = []      # каждый send: dict
-    seen = {}          # messageId -> t_seen (monotonic)
+    seen = {}          # messageId -> t_seen (monotonic), inbox @TE на Command (primary)
+    seen_rep = {}      # messageId -> t_seen, Query recent (replica)
     lock = threading.Lock()
     stop = threading.Event()
     sender_done = threading.Event()
-    err = {"poll": 0, "send": 0}
+    err = {"poll": 0, "send": 0, "poll_rep": 0}
+    replica_host = getattr(args, "replica_host", "") or ""
+    replica_port = getattr(args, "replica_port", 0) or 0
+    replica_path = None
+    if replica_host:
+        since0 = int(time.time() * 1000) - 2000
+        replica_path = f"/messages/recent?since={since0}&limit=1000&product={prod_q}"
 
     def poller():
         c = Client(host, port)
@@ -119,8 +126,31 @@ def run_one(args, repeat_index):
                 c.reconnect()
             time.sleep(args.poll_interval)
 
+    def poller_rep():
+        c = Client(replica_host, replica_port)
+        while not stop.is_set():
+            try:
+                st, data = c.get(replica_path)
+                t = time.perf_counter()
+                if st == 200:
+                    ids = parse_inbox_ids(data)
+                    with lock:
+                        for mid in ids:
+                            if mid not in seen_rep:
+                                seen_rep[mid] = t
+                else:
+                    err["poll_rep"] += 1
+            except Exception:
+                err["poll_rep"] += 1
+                c.reconnect()
+            time.sleep(args.poll_interval)
+
     th = threading.Thread(target=poller, daemon=True)
     th.start()
+    th_rep = None
+    if replica_path:
+        th_rep = threading.Thread(target=poller_rep, daemon=True)
+        th_rep.start()
     time.sleep(0.2)
 
     t_start = time.perf_counter()
@@ -173,11 +203,15 @@ def run_one(args, repeat_index):
         time.sleep(0.05)
     stop.set()
     th.join(timeout=5)
+    if th_rep is not None:
+        th_rep.join(timeout=5)
 
     accepted = [a for a in attempts if a["success"]]
     # классификация по дедлайну (t_seen - t0 <= deadline_sec)
     seen_cat = {"by_deadline": [], "late": [], "unseen_by_end": []}
     lat = []
+    rep_cat = {"by_deadline": [], "late": [], "unseen_by_end": []}
+    rep_lat = []
     with lock:
         for a in accepted:
             mid = a["messageId"]
@@ -191,7 +225,17 @@ def run_one(args, repeat_index):
                     seen_cat["late"].append(mid)
             else:
                 seen_cat["unseen_by_end"].append(mid)
+            if mid in seen_rep:
+                rd = (seen_rep[mid] - t0) * 1000.0
+                rep_lat.append(rd)
+                if rd <= args.deadline_sec * 1000.0:
+                    rep_cat["by_deadline"].append(mid)
+                else:
+                    rep_cat["late"].append(mid)
+            else:
+                rep_cat["unseen_by_end"].append(mid)
     lat.sort()
+    rep_lat.sort()
     http_ms = sorted([a["http_ms"] for a in accepted if a["http_ms"] is not None])
     lags = sorted([a["lag_ms"] for a in attempts if a.get("lag_ms") is not None])
     lag_over_1 = sum(1 for x in lags if x > 1.0)
@@ -226,6 +270,15 @@ def run_one(args, repeat_index):
         "vis_min_ms": round(lat[0], 1) if lat else None,
         "vis_max_ms": round(lat[-1], 1) if lat else None,
         "vis_denominator": f"seen {len(lat)} of accepted {n_accepted} (timeouts: late {len(seen_cat['late'])}, unseen {len(seen_cat['unseen_by_end'])})",
+        "replica_mode": bool(replica_path),
+        "replica_seen_by_deadline": len(rep_cat["by_deadline"]) if replica_path else None,
+        "replica_late": len(rep_cat["late"]) if replica_path else None,
+        "replica_unseen_by_end": len(rep_cat["unseen_by_end"]) if replica_path else None,
+        "replica_vis_p50_ms": pct(rep_lat, 50) if replica_path else None,
+        "replica_vis_p95_ms": pct(rep_lat, 95) if replica_path else None,
+        "replica_vis_p99_ms": pct(rep_lat, 99) if replica_path else None,
+        "replica_vis_denominator": (f"seen {len(rep_lat)} of accepted {n_accepted} (timeouts: late {len(rep_cat['late'])}, unseen {len(rep_cat['unseen_by_end'])})" if replica_path else None),
+        "poll_rep_errors": err["poll_rep"],
         "poll_errors": err["poll"], "send_errors": err["send"],
     }
     if args.raw:
@@ -240,11 +293,17 @@ def run_one(args, repeat_index):
                      "seen_rel_ms": round((seen[a["messageId"]] - t_start) * 1000.0, 1)
                      if a["messageId"] in seen else None,
                      "vis_ms": round((seen[a["messageId"]] - a["t0"]) * 1000.0, 1)
-                     if a["messageId"] in seen else None}
+                     if a["messageId"] in seen else None,
+                     "replica_seen_rel_ms": round((seen_rep[a["messageId"]] - t_start) * 1000.0, 1)
+                     if a["messageId"] in seen_rep else None,
+                     "replica_vis_ms": round((seen_rep[a["messageId"]] - a["t0"]) * 1000.0, 1)
+                     if a["messageId"] in seen_rep else None}
                     for a in attempts
                 ],
                 "unseen_ids": seen_cat["unseen_by_end"],
                 "late_ids": seen_cat["late"],
+                "replica_unseen_ids": rep_cat["unseen_by_end"],
+                "replica_late_ids": rep_cat["late"],
             }, f, ensure_ascii=False)
     return res
 
@@ -264,6 +323,8 @@ def main():
     ap.add_argument("--poll-interval", type=float, default=0.1)
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--raw", default="")
+    ap.add_argument("--replica-host", default="")
+    ap.add_argument("--replica-port", type=int, default=0)
     args = ap.parse_args()
     print(json.dumps({"event": "plan", "profile": args.profile, "host": args.host, "port": args.port,
                       "rate": args.rate, "seconds": args.seconds, "repeats": args.repeats,
