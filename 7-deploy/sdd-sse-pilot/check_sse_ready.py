@@ -17,7 +17,7 @@ ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
 
 
-def pilot_token(token, product, now):
+def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
     # This is a local misuse guard, not signature verification. The server
     # validates the signature. Do not send unknown or operational identities.
     if not token or len(token) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}", token):
@@ -31,8 +31,8 @@ def pilot_token(token, product, now):
         return False
     exp = payload.get("exp")
     return (payload.get("iss") == payload.get("aud") == "chat"
-            and payload.get("product") == product and payload.get("role") == ROLE
-            and payload.get("kind") == "agent" and type(exp) is int and now < exp <= now + 900)
+            and payload.get("product") == product and payload.get("role") == role
+            and payload.get("kind") == kind and type(exp) is int and now < exp <= now + ttl)
 
 
 def headers_only(path, token, timeout, *, port=PORT):

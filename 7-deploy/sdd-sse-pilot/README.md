@@ -8,6 +8,7 @@
 python -B test_render.py -v
 python -B test_check_local_images.py -v
 python -B test_check_sse_ready.py -v
+python -B test_check_access_ready.py -v
 python -B test_compare_journal.py -v
 python -B render.py base
 python -B render.py dotnet
@@ -32,6 +33,12 @@ python -B render.py rust
 Для `python -B check_sse_ready.py` нужны два отдельно выпущенных JWT изолированного контура в переменных процесса `SDD_PROBE_JWT` и `SDD_OTHER_PRODUCT_JWT`. Их не указывать в команде, не писать в файлы/логи и удалить по окончании. Пробные JWT: `iss=aud=chat`, `role=@SDDProbe`, `kind=agent`, продукты соответственно `SddReplayPilot` и `SddReplayControl`, остаток TTL не больше 15 минут. Локальная сверка claims отсекает рабочие и сервисные identities, но не проверяет подпись — это делает проверяемый сервер. Эти продукты нужны для проверки допуска SSE и не определяют идентификаторы опыта TE.
 
 Проверка делает только `GET /hc` (200) и три `GET /notifications/stream` (без JWT → 401, другой продукт → 403, свой продукт → 200 + `text/event-stream`). На положительный ответ даётся socket timeout 25 секунд, чтобы дождаться заголовков, даже если они приходят с heartbeat. Код не посылает `Last-Event-ID`, не читает SSE-кадры, не следует редиректам и не делает `send` или `inbox`. Выход показывает коды/результат без токенов. Это одна проверка готовности транспорта и обязательной авторизации, **не** проверка AccessControl для записи и **не** доказательство replay или wake.
+
+## Проверка готовности DO-P2: машинный JWT и CanWrite
+
+После ревью оператор отдельно проверяет port-forward `127.0.0.1:18182` к `service/access:8092` именно в `chat-sdd-pilot` и запускает `python -B check_access_ready.py`. В переменной процесса `SDD_ACCESS_SERVICE_JWT` — тот же тестовый JWT, что в `sdd-auth/access-service` у обеих версий Messages (`iss=aud=chat`, `product=SddReplayPilot`, `role=@service`, `kind=service`, остаток TTL не больше двух часов). `SDD_OTHER_PRODUCT_JWT` — ранее описанный короткоживущий агентский control JWT. Не выводить оба токена и не передавать через аргументы CLI. Это выделенная пара проверки; она не навязывает TE роли и идентификаторы A/B. Срок машинного JWT должен покрывать согласованный опыт; истечение — STOP, не причина переключаться на bypass.
+
+Только read-only `GET /access/can-write`: без JWT → 401, с агентом контрольного продукта для субъекта пилота → 403, с машинным JWT для записи внутри продукта → 200/`allowed:true`, а в другой синтетический продукт без grant → 200/`allowed:false`. Ответ HTTP 200 без ожидаемого логического `allowed` не проходит. Код не создаёт grants, не посылает сообщений и не раскрывает ответы с токенами или другими данными. Успех проверяет endpoint и валидность тестовой identity, но не сетевой путь **из пода Messages** и не фактическую отправку A/B; их подтверждают отдельные шаги рассматриваемых планов.
 
 ## Квитанция DO-P3/P4: факт записи A/B в общей БД
 
