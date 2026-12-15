@@ -10,6 +10,7 @@ python -B test_archive_cached_image.py -v
 python -B test_check_local_images.py -v
 python -B test_check_sse_ready.py -v
 python -B test_check_access_ready.py -v
+python -B test_check_messages_endpoint.py -v
 python -B test_compare_journal.py -v
 python -B render.py base
 python -B render.py dotnet
@@ -46,3 +47,9 @@ python -B render.py rust
 Только после ревью выполнить [read-only запрос](journal_witness.sql) дважды с **одним набором входов**: пока Rust ещё работает после записи B и после того, как .NET стал единственным endpoint, но до reconnect TE. Подключение только к `messages_sdd` точного тестового экземпляра под его отдельной идентичностью `sdd_admin`; не брать параметры подключения из рабочих профилей. Для `psql -X -qAt -v ON_ERROR_STOP=1` оператор передаёт `-v` с **несекретными** `run_id`, `system_id` (из квитанции подготовки этой PostgreSQL), `product`, `recipient` (точный адрес в pointer), `message_a`, `message_b`, `event_a` (SSE ID A, не ID сообщения). UUID опыта и пары A/B согласуются с планом TE. SQL не возвращает текст сообщений или полный payload; он выводит один JSON с выбранными идентификаторами и позициями либо ничего при несовпавшей БД/идентичности.
 
 Сохранить stdout каждого запроса в отдельную квитанцию. До остановки Rust получить `PASS` от `python -B compare_journal.py before.json`; отсутствие, неоднозначность или неверный порядок A/B — **STOP до переключения**. После возврата `python -B compare_journal.py before.json after.json` проверяет ту же БД/систему/подписку, исходные `eventId(A/B)` и позиции, затем отдаёт TE исходный `eventId(B)` для сверки с потоком. Оператор отдельно фиксирует время и pod/endpoint каждой версии и факт, что запись B сделана после disconnect. Сам JSON не доказывает момент остановки Rust, версию endpoint, SSE replay или эффект клиента. Inbox и его курсор запрос не читает и не меняет.
+
+## Квитанция DO-P2/P4: версия единственного endpoint Messages
+
+После ревью, на стабильном rollout и в заранее сверенном kube-context, снять три **read-only** JSON: Deployment `messages`; все pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=messages` (не фильтровать только Ready); EndpointSlices `kubernetes.io/service-name=messages`. Во всех трёх запросах указывать namespace `chat-sdd-pilot`. Не публиковать raw Pod spec или секреты — передаётся только вывод проверки и время наблюдения.
+
+`python -B check_messages_endpoint.py rust deploy.json pods.json slices.json` — перед остановкой Rust; та же команда с `dotnet` — после запуска .NET и до reconnect TE. Скрипт проверяет свежесть Deployment generation, ровно один живой pod/endpoint, `targetRef.uid` и адрес этого pod, закреплённый image ref и фактический `imageID` (manifest или config соответствующего образа). При подмене `.NET e211…` резервным digest, остаточном pod или endpoint и расхождении UID — STOP. Сверить один и тот же Deployment UID и разные pod UID в двух квитанциях. Сам скрипт не вызывает Kubernetes; эти три снимка не атомарны, поэтому при продолжающемся rollout их не использовать. Между версиями отдельно засвидетельствовать удаление прежнего pod и пустой endpoint; база/PVC и replay проверяются другими шагами.
