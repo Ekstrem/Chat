@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Board.QueryProbe;
 
-/// <summary>Read-only role-scoped Board snapshot probe. Exit 0 means both complete, fresh lists.</summary>
+/// <summary>Read-only role-scoped Board probe. Exit 0 means complete local lists and, when reported, matched external evidence.</summary>
 public static class BoardQueryProbeRunner
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -33,6 +33,11 @@ public static class BoardQueryProbeRunner
             // Buffer output until both queues have succeeded, so failures cannot masquerade as empty work.
             await PrintAsync(output, "my-actions", actions, cancellationToken);
             await PrintAsync(output, "cards", cards, cancellationToken);
+            if (cards.Snapshot.ExternalSync is { State: not "matched" } externalSync)
+            {
+                await errors.WriteLineAsync($"External fetch not proven ({externalSync.State}/{externalSync.ReasonCode}); verify Git and use Chat fallback.");
+                return 2;
+            }
             return 0;
         }
         catch (ProbeException exception)
@@ -90,7 +95,7 @@ public static class BoardQueryProbeRunner
             if (!string.Equals(current.Freshness, "fresh", StringComparison.Ordinal))
                 throw new ProbeException($"STALE Board snapshot in {queue}; work state unknown (retry after sync).");
             if (snapshot is not null && !SameGeneration(snapshot, current))
-                throw new ProbeException("Board generation changed between pages/queues; retry the whole probe.");
+                throw new ProbeException("Board generation changed or external fetch evidence changed between pages/queues; retry the whole probe.");
             snapshot = current;
             if (total is not null && total.Value != page.Total)
                 throw new ProbeException("Board result count changed; retry the whole probe.");
@@ -121,13 +126,32 @@ public static class BoardQueryProbeRunner
         first.Generation == second.Generation
         && string.Equals(first.CommitSha, second.CommitSha, StringComparison.Ordinal)
         && string.Equals(first.RulesVersion, second.RulesVersion, StringComparison.Ordinal)
-        && first.PublishedAt == second.PublishedAt;
+        && first.PublishedAt == second.PublishedAt
+        // observedAtUtc/ageSeconds naturally advance; the evidence and its verdict must not.
+        && first.ExternalSync?.ConfiguredRef == second.ExternalSync?.ConfiguredRef
+        && first.ExternalSync?.State == second.ExternalSync?.State
+        && first.ExternalSync?.ReasonCode == second.ExternalSync?.ReasonCode
+        && first.ExternalSync?.LastSuccess == second.ExternalSync?.LastSuccess
+        && first.ExternalSync?.LastAttempt == second.ExternalSync?.LastAttempt;
 
     private static async Task PrintAsync(TextWriter output, string queue, BoardResult result,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         await output.WriteLineAsync($"{queue}: freshness={result.Snapshot.Freshness} generation={result.Snapshot.Generation} commitSha={result.Snapshot.CommitSha} count={result.Items.Count}");
+        if (result.Snapshot.ExternalSync is { } sync)
+        {
+            await output.WriteLineAsync($"  externalSync state={sync.State} reasonCode={sync.ReasonCode} configuredRef={sync.ConfiguredRef} "
+                + $"lastSuccessSha={sync.LastSuccess?.Sha ?? "-"} lastSuccessAt={sync.LastSuccess?.AtUtc.ToString("O") ?? "-"} "
+                + $"lastAttempt={sync.LastAttempt?.Result ?? "-"} errorCode={sync.LastAttempt?.ErrorCode ?? "-"} "
+                + $"observedAtUtc={sync.ObservedAtUtc:O} ageSeconds={sync.AgeSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}");
+            if (sync.State == "matched")
+                await output.WriteLineAsync("  External SHA matched at lastSuccess; current origin freshness is not independently proven.");
+            else
+                await output.WriteLineAsync("  WARNING: external origin freshness is not proven; cards remain visible for Git/Chat verification.");
+        }
+        else
+            await output.WriteLineAsync("  externalSync=not-provided (legacy Board; external origin freshness unverified)");
         if (queue == "cards")
         {
             var free = result.Items.Where(card => card.Status == "ToDo" && card.NextRole is null).ToArray();
@@ -205,7 +229,13 @@ public static class BoardQueryProbeRunner
     private sealed record BoardResult(Snapshot Snapshot, IReadOnlyList<Card> Items);
     private sealed record Page(Snapshot? Snapshot, List<Card?>? Items, int Total, string? NextCursor);
     private sealed record Snapshot(long Generation, string CommitSha, string RulesVersion,
-        DateTimeOffset PublishedAt, DateTimeOffset? LastCheckedAt, string Freshness);
+        DateTimeOffset PublishedAt, DateTimeOffset? LastCheckedAt, string Freshness,
+        ExternalSync? ExternalSync = null);
+    private sealed record ExternalSync(string ConfiguredRef, SyncSuccess? LastSuccess,
+        SyncAttempt? LastAttempt, DateTimeOffset ObservedAtUtc, string State,
+        string ReasonCode, double? AgeSeconds);
+    private sealed record SyncSuccess(string Ref, string Sha, DateTimeOffset AtUtc);
+    private sealed record SyncAttempt(DateTimeOffset AtUtc, string Result, string? ErrorCode);
     private sealed record Card(string CardId, string Status, string SourcePath,
         string? NextRole, string? NextAction, string? Diagnostic, string? UnblockCondition);
 }

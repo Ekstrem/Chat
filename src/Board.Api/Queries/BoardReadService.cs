@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Board.Api.Queries;
 
-/// <summary>DTF query handler: читает исключительно опубликованную PostgreSQL MV.</summary>
+/// <summary>DTF query handler: карточки из опубликованной MV, внешняя fetch-телеметрия отдельно из sidecar.</summary>
 public sealed class BoardReadService : IQueryHandler
 {
     private static readonly HashSet<string> Statuses = new(StringComparer.Ordinal)
@@ -17,14 +17,16 @@ public sealed class BoardReadService : IQueryHandler
     private readonly BoardCursorCodec _cursor;
     private readonly BoardOptions _options;
     private readonly TimeProvider _clock;
+    private readonly BoardExternalSyncReader _externalSync;
 
     public BoardReadService(BoardDbContext db, BoardCursorCodec cursor,
-        IOptions<BoardOptions> options, TimeProvider clock)
+        IOptions<BoardOptions> options, TimeProvider clock, BoardExternalSyncReader externalSync)
     {
         _db = db;
         _cursor = cursor;
         _options = options.Value;
         _clock = clock;
+        _externalSync = externalSync;
     }
 
     public async Task<BoardListDto> ListAsync(string product, string subject, string role,
@@ -33,7 +35,7 @@ public sealed class BoardReadService : IQueryHandler
         if (limit is < 1 or > 100) throw new ArgumentException("limit: допустимо 1..100");
         if (status is not null && !Statuses.Contains(status))
             throw new ArgumentException("Неподдерживаемый status");
-        return await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var list = await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
         await using var tx = await _db.Database.BeginTransactionAsync(
             IsolationLevel.RepeatableRead, cancellationToken);
@@ -61,11 +63,12 @@ public sealed class BoardReadService : IQueryHandler
         await tx.CommitAsync(cancellationToken);
         return new BoardListDto(snapshot, page.Select(BoardCardDto.FromRow).ToArray(), total, next);
         });
+        return list with { Snapshot = await ObserveAsync(product, list.Snapshot, cancellationToken) };
     }
 
     public async Task<BoardItemDto?> CardAsync(string product, string cardId, CancellationToken cancellationToken)
     {
-        return await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var item = await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
         await using var tx = await _db.Database.BeginTransactionAsync(
             IsolationLevel.RepeatableRead, cancellationToken);
@@ -76,6 +79,16 @@ public sealed class BoardReadService : IQueryHandler
         await tx.CommitAsync(cancellationToken);
         return row is null ? null : new BoardItemDto(snapshot, BoardCardDto.FromRow(row));
         });
+        return item is null ? null : item with
+        { Snapshot = await ObserveAsync(product, item.Snapshot, cancellationToken) };
+    }
+
+    private async Task<BoardSnapshotDto> ObserveAsync(string product, BoardSnapshotDto snapshot,
+        CancellationToken cancellationToken)
+    {
+        return _options.Projects.TryGetValue(product, out var project) && project.ExternalSyncEnabled
+            ? snapshot with { ExternalSync = await _externalSync.ReadAsync(project, snapshot.CommitSha, cancellationToken) }
+            : snapshot;
     }
 
     private async Task<BoardSnapshotDto> SnapshotAsync(string product, CancellationToken cancellationToken)

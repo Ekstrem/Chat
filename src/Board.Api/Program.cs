@@ -16,6 +16,10 @@ var jwtKey = builder.Configuration["Jwt:SigningKey"]
 if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey должен содержать не менее 32 байт");
 
+if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing")
+    && builder.Configuration.GetSection("Board:Projects").GetChildren()
+        .Any(project => project.GetValue<bool>("ExternalSyncEnabled")))
+    throw new InvalidOperationException("Board externalSync is available only in Development or Testing.");
 builder.Services.Configure<BoardOptions>(builder.Configuration.GetSection("Board"));
 builder.Services.AddDbContext<BoardDbContext>(options => options.UseNpgsql(connectionString,
     npgsql => npgsql.MigrationsAssembly("Board.Api").EnableRetryOnFailure()));
@@ -31,6 +35,7 @@ builder.Services.AddHttpClient<BoardVerdictVerifier>()
     .AddResilienceHandler("verdict-result-only", pipeline => pipeline.AddTimeout(TimeSpan.FromSeconds(5)));
 builder.Services.AddScoped<BoardPublisher>();
 builder.Services.AddScoped<BoardReadService>();
+builder.Services.AddSingleton<BoardExternalSyncReader>();
 builder.Services.AddSingleton<BoardCursorCodec>();
 if (builder.Configuration.GetValue("Board:EnablePoller", true))
     builder.Services.AddHostedService<BoardPoller>();

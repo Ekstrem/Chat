@@ -5,6 +5,8 @@ public sealed class BoardProjectOptions
 {
     public string RepositoryPath { get; set; } = string.Empty;
     public string Branch { get; set; } = string.Empty;
+    /// <summary>Opt-in read-only observation of the local fetch sidecar; disabled by default.</summary>
+    public bool ExternalSyncEnabled { get; set; }
     public List<string> CardPaths { get; set; } = new();
     /// <summary>Монотонный номер активации правил; откат только с большим номером.</summary>
     public long RulesEpoch { get; set; }

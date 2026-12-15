@@ -23,12 +23,13 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
     private readonly HttpMessageHandler? _verifierHandler;
     private readonly string? _verdictCardId;
     private readonly string? _verdictEndpoint;
+    private readonly bool _externalSyncEnabled;
     private readonly Dictionary<string, string?> _priorEnvironment = new(StringComparer.Ordinal);
 
     public BoardApiFactory(string connection, string repo, string[] chatPaths,
         string[]? diaryPaths = null, long epoch = 1, string[]? reviewerRoles = null,
         string? verdictCardId = null, HttpMessageHandler? verifierHandler = null,
-        string? verdictEndpoint = null)
+        string? verdictEndpoint = null, bool externalSyncEnabled = false)
     {
         _connection = connection;
         _repo = repo;
@@ -39,6 +40,7 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
         _verdictCardId = verdictCardId;
         _verifierHandler = verifierHandler;
         _verdictEndpoint = verdictEndpoint ?? "https://verifier.example.test/messages/board-verdict/verify";
+        _externalSyncEnabled = externalSyncEnabled;
         var early = new Dictionary<string, string?>
         {
             ["ConnectionStrings__BoardDb"] = connection,
@@ -46,6 +48,7 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
             ["Board__EnablePoller"] = "false",
             ["Board__Projects__Chat__RepositoryPath"] = repo,
             ["Board__Projects__Chat__Branch"] = "main",
+            ["Board__Projects__Chat__ExternalSyncEnabled"] = externalSyncEnabled.ToString(),
             ["Board__Projects__Chat__RulesEpoch"] = epoch.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Board__Projects__Chat__KnownRoles__0"] = "@BE",
             ["Board__Projects__Chat__KnownRoles__1"] = "@AR",
@@ -107,6 +110,7 @@ internal sealed class BoardApiFactory : WebApplicationFactory<Program>
                 ["Board:PollSeconds"] = "3600",
                 ["Board:Projects:Chat:RepositoryPath"] = _repo,
                 ["Board:Projects:Chat:Branch"] = "main",
+                ["Board:Projects:Chat:ExternalSyncEnabled"] = _externalSyncEnabled.ToString(),
                 ["Board:Projects:Chat:RulesEpoch"] = _epoch.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["Board:Projects:Chat:KnownRoles:0"] = "@BE",
                 ["Board:Projects:Chat:KnownRoles:1"] = "@AR",

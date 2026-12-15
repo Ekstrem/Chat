@@ -12,12 +12,13 @@ public sealed class BoardQueryProbeTests
     public async Task RunAsync_WhenListsHaveMultiplePages_ShouldPrintBothCompleteQueues()
     {
         var calls = new List<string>();
+        var token = Token();
         using var client = Client(request =>
         {
             var path = request.RequestUri!.PathAndQuery;
             calls.Add(path);
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
-            Assert.Equal(Token(), request.Headers.Authorization?.Parameter);
+            Assert.Equal(token, request.Headers.Authorization?.Parameter);
             Assert.Contains("limit=100", path, StringComparison.Ordinal);
             if (path.Contains("cursor=actions-next", StringComparison.Ordinal))
                 return Page(cards: Cards(1, 100), total: 101);
@@ -29,7 +30,7 @@ public sealed class BoardQueryProbeTests
         });
         using var output = new StringWriter();
         using var errors = new StringWriter();
-        var result = await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", Token(),
+        var result = await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", token,
             output, errors, CancellationToken.None);
         Assert.Equal(0, result);
         Assert.Equal(4, calls.Count);
@@ -191,16 +192,80 @@ public sealed class BoardQueryProbeTests
         Assert.DoesNotContain(token.Length > 0 ? token : "impossible-token", errors.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("unknown", "NO_EVIDENCE")]
+    [InlineData("stale", "FETCH_FAILED")]
+    public async Task RunAsync_ExternalSyncNotProven_ShouldShowCardsAndWarnWithoutSuccess(
+        string state, string reasonCode)
+    {
+        var sync = ExternalSync(state, reasonCode);
+        var overview = new object[]
+        {
+            new { cardId = "BE-001", status = "В работе", sourcePath = "cards/BE-001.md",
+                nextRole = "@BE", nextAction = "Исполнить" }
+        };
+        using var client = Client(request => request.RequestUri!.AbsolutePath.EndsWith("/cards", StringComparison.Ordinal)
+            ? Page(overview, 1, externalSync: sync) : Page([], 0, externalSync: sync));
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        var result = await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", Token(),
+            output, errors, CancellationToken.None);
+        Assert.NotEqual(0, result);
+        Assert.Contains("cardId=BE-001", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"externalSync state={state} reasonCode={reasonCode}", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("WARNING: external origin freshness is not proven", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("use Chat fallback", errors.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExternalSyncMatched_ShouldReportLastSuccessNotCurrentOrigin()
+    {
+        using var client = Client(_ => Page([], 0, externalSync: ExternalSync("matched", "MATCHED_LAST_SUCCESS")));
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        Assert.Equal(0, await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", Token(),
+            output, errors, CancellationToken.None));
+        Assert.Contains("lastSuccessSha=abc123", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ageSeconds=20", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("current origin freshness is not independently proven", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("origin is fresh", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, errors.ToString());
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenExternalEvidenceChangesBetweenQueues_ShouldNotPrintMixedSnapshots()
+    {
+        using var client = Client(request => request.RequestUri!.AbsolutePath.EndsWith("/cards", StringComparison.Ordinal)
+            ? Page([], 0, externalSync: ExternalSync("stale", "FETCH_FAILED"))
+            : Page([], 0, externalSync: ExternalSync("matched", "MATCHED_LAST_SUCCESS")));
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        var result = await BoardQueryProbeRunner.RunAsync(client, "Chat", "@BE", Token(),
+            output, errors, CancellationToken.None);
+        Assert.NotEqual(0, result);
+        Assert.Equal(string.Empty, output.ToString());
+        Assert.Contains("external fetch evidence changed", errors.ToString(), StringComparison.Ordinal);
+    }
+
+    private static object ExternalSync(string state, string reasonCode) => new
+    {
+        configuredRef = "main",
+        lastSuccess = new { @ref = "main", sha = "abc123", atUtc = "2026-12-01T10:00:00Z" },
+        lastAttempt = new { atUtc = "2026-12-01T10:00:00Z", result = "ok", errorCode = (string?)null },
+        observedAtUtc = "2026-12-01T10:00:20Z", state, reasonCode, ageSeconds = 20.0
+    };
+
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
         new(new FakeHandler(respond)) { BaseAddress = new Uri("https://board.example/") };
 
     private static HttpResponseMessage Page(object[] cards, int total, string? cursor = null,
-        string freshness = "fresh", long generation = 1)
+        string freshness = "fresh", long generation = 1, object? externalSync = null)
     {
         var payload = new
         {
             snapshot = new { generation, commitSha = "abc123", rulesVersion = "v1",
-                publishedAt = "2026-12-01T10:00:00Z", lastCheckedAt = "2026-12-01T10:00:00Z", freshness },
+                publishedAt = "2026-12-01T10:00:00Z", lastCheckedAt = "2026-12-01T10:00:00Z", freshness,
+                externalSync },
             items = cards, total, nextCursor = cursor
         };
         return new HttpResponseMessage(HttpStatusCode.OK)
