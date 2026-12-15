@@ -24,6 +24,8 @@ class TestPilotCredentials(unittest.TestCase):
         ):
             signed = cred.token(self.key, purpose=purpose, now=1000)
             self.assertTrue(pilot_token(signed, product, 1000, role=role, kind=kind, ttl=ttl))
+            self.assertTrue(pilot_token(signed, product, 996, role=role, kind=kind, ttl=ttl))
+            self.assertFalse(pilot_token(signed, product, 994, role=role, kind=kind, ttl=ttl))
             self.assertFalse(pilot_token(signed, 'Chat', 1000, role=role, kind=kind, ttl=ttl))
             raw, signature = signed.rsplit('.', 1)
             raw_sig = base64.urlsafe_b64decode(signature + '=' * (-len(signature) % 4))

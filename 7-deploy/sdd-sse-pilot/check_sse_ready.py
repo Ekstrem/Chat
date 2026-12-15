@@ -15,6 +15,7 @@ PRODUCT = "SddReplayPilot"
 CONTROL_PRODUCT = "SddReplayControl"
 ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
+MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
 
 
 def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
@@ -29,10 +30,12 @@ def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
         return False
     if not isinstance(payload, dict):
         return False
-    exp = payload.get("exp")
+    issued, exp = payload.get("iat"), payload.get("exp")
     return (payload.get("iss") == payload.get("aud") == "chat"
             and payload.get("product") == product and payload.get("role") == role
-            and payload.get("kind") == kind and type(exp) is int and now < exp <= now + ttl)
+            and payload.get("kind") == kind and type(issued) is int and type(exp) is int
+            and 0 < issued <= now + MAX_ISSUER_CLOCK_AHEAD_SECONDS
+            and 0 < exp - issued <= ttl and now < exp)
 
 
 def headers_only(path, token, timeout, *, port=PORT):

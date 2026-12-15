@@ -10,7 +10,7 @@ import check_sse_ready as sse
 def fixture(product, **override):
     # Unsigned fixture token for tests of the local misuse guard and HTTP headers.
     payload = {"iss": "chat", "aud": "chat", "product": product,
-               "role": sse.ROLE, "kind": "agent", "exp": 1050, **override}
+               "role": sse.ROLE, "kind": "agent", "iat": 1000, "exp": 1050, **override}
     part = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     return f"header.{part}.fixture"
 
@@ -22,11 +22,19 @@ class TestReadiness(unittest.TestCase):
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),
                fixture(sse.PRODUCT, kind="service"), fixture(sse.PRODUCT, exp=999),
-               fixture(sse.PRODUCT, exp=1901)]
+               fixture(sse.PRODUCT, exp=1901), fixture(sse.PRODUCT, iat=None),
+               fixture(sse.PRODUCT, iat=1006, exp=1906), fixture(sse.PRODUCT, iat=1004, exp=1905),
+               fixture(sse.PRODUCT, iat=500, exp=1800)]
         for token in bad:
             with self.subTest(token_is_present=bool(token)):
                 result = sse.preflight(token, self.other, read=lambda *_: self.fail("network called"), now=1000)
                 self.assertEqual(result["result"], "STOP")
+
+    def test_small_issuer_offset_does_not_extend_declared_lifetime(self):
+        token = fixture(sse.PRODUCT, iat=1004, exp=1904)
+        replies = iter([(200, ""), (401, ""), (403, ""), (200, "text/event-stream")])
+        self.assertEqual(sse.preflight(token, self.other, read=lambda *_: next(replies), now=1000)["result"], "PASS")
+        self.assertFalse(sse.pilot_token(token, sse.PRODUCT, 1904))
 
     def test_unexpected_no_token_acceptance_aborts_early(self):
         calls = []
