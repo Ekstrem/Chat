@@ -1,12 +1,15 @@
 import base64
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import hmac
+from io import StringIO
 import json
 from pathlib import Path
 import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import prepare_pilot_credentials as cred
 from check_sse_ready import CONTROL_PRODUCT, PRODUCT, pilot_token
@@ -62,6 +65,58 @@ class TestPilotCredentials(unittest.TestCase):
             f.chmod(0o644)
             with self.assertRaises(ValueError):
                 cred.read_signing_key(root)
+
+    def run_cli(self, *args):
+        out, err = StringIO(), StringIO()
+        with patch.object(sys, 'argv', ['prepare_pilot_credentials.py', *args]), patch.object(cred.time, 'time', return_value=1000):
+            with redirect_stdout(out), redirect_stderr(err):
+                result = cred.main()
+        return result, out.getvalue(), err.getvalue()
+
+    def fixture_secrets(self):
+        values = iter(('fixture-db-admin', 'fixture-db-messages', 'fixture-db-access', self.key))
+        return cred.credentials(1000, random_value=lambda _: next(values))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'POSIX credentials CLI test')
+    def test_cli_writes_paths_only_without_overwriting_existing_tokens(self):
+        with tempfile.TemporaryDirectory(prefix=cred.PREFIX, dir='/tmp') as tmp:
+            root = Path(tmp)
+            with patch.object(cred.tempfile, 'mkdtemp', return_value=tmp), patch.object(
+                    cred, 'credentials', return_value=self.fixture_secrets()):
+                self.assertEqual(self.run_cli('init'), (0, f'{root}\n', ''))
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+            self.assertEqual({f.name for f in root.iterdir()}, {'sdd-db.json', 'sdd-auth.json'})
+            self.assertTrue(all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in root.iterdir()))
+            target = root / 'probe-1000.env'
+            self.assertEqual(self.run_cli('probe', tmp), (0, f'{target}\n', ''))
+            before = target.read_bytes()
+            lines = dict(line.split('=', 1) for line in before.decode('ascii').splitlines())
+            self.assertTrue(pilot_token(lines['SDD_PROBE_JWT'], PRODUCT, 1000))
+            self.assertTrue(pilot_token(lines['SDD_OTHER_PRODUCT_JWT'], CONTROL_PRODUCT, 1000))
+            status, out, err = self.run_cli('probe', tmp)
+            self.assertEqual((status, out, target.read_bytes()), (1, '', before))
+            self.assertNotIn(lines['SDD_PROBE_JWT'], err)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'POSIX credentials CLI test')
+    def test_cli_partial_bundle_cannot_be_reported_as_success(self):
+        with tempfile.TemporaryDirectory(prefix=cred.PREFIX, dir='/tmp') as tmp:
+            root = Path(tmp)
+            write = cred.write_private
+
+            def partial(path, data):
+                if path.name == 'sdd-auth.json':
+                    raise OSError('fixture write interrupted')
+                write(path, data)
+
+            with patch.object(cred.tempfile, 'mkdtemp', return_value=tmp), patch.object(
+                    cred, 'credentials', return_value=self.fixture_secrets()), patch.object(cred, 'write_private', partial):
+                status, out, err = self.run_cli('init')
+            self.assertEqual((status, out), (1, ''))
+            self.assertIn(f'Partial private bundle, do not apply: {root}', err)
+            self.assertNotIn('fixture-db-admin', err)
+            self.assertNotIn(self.key, err)
+            self.assertEqual(stat.S_IMODE((root / 'sdd-db.json').stat().st_mode), 0o600)
+            self.assertFalse((root / 'sdd-auth.json').exists())
 
 
 if __name__ == '__main__':
