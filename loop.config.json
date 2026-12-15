@@ -74,7 +74,9 @@
   "health": {
     "file": "HEALTH.md",
     "history": "health/history.jsonl",
-    "jobs": ["build"],
+    "jobs": ["build-and-test"],
+    "ci_branch": "main",
+    "ci_min_samples": 20,
     "workflow": "ci.yml",
     "repo": "Ekstrem/Chat",
     "keep": 30

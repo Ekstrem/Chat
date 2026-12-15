@@ -1,0 +1,42 @@
+name: Chat loop health collector tests
+
+on:
+  push:
+    branches: [ main, dev*, 'pilot/lm-health*' ]
+    paths:
+      - tools/health.py
+      - tools/test_health.py
+      - tools/status_lint.py
+      - tools/test_status_lint.py
+      - tools/sweep.py
+      - loop.config.json
+      - .github/workflows/health-check.yml
+  pull_request:
+    branches: [ main ]
+    paths:
+      - tools/health.py
+      - tools/test_health.py
+      - tools/status_lint.py
+      - tools/test_status_lint.py
+      - tools/sweep.py
+      - loop.config.json
+      - .github/workflows/health-check.yml
+  workflow_dispatch:
+
+concurrency:
+  group: health-chat-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  offline-health-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify measured counts and legacy syntax
+        run: |
+          python3 tools/test_health.py
+          python3 tools/test_status_lint.py
+      - name: Render a non-gating diagnostic sample
+        run: python3 tools/health.py --root . --no-ci --json
