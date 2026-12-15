@@ -79,4 +79,20 @@ K get endpointslices -l kubernetes.io/service-name=messages -o json
 
 ## 4. Завершение
 
-После передачи несекретной квитанции остановить forwards и workload, проверить **тот же** записанный UID `chat-sdd-pilot` перед удалением. Снять только этот тестовый namespace/его Secrets и проверить очистку **только известного** PV с `Delete`; ни prune, ни удаление общих image refs. Если UID не совпал или остался том с другим `claimRef`, ничего не удалять автоматически. Закрыть тестовые credentials и убрать свои точные частные временные каталоги. Активный Board, существующий `chat-k3s`, рабочий DSH и prod вне ранбука.
+После передачи несекретной квитанции остановить forwards и workload. Удалять только по записанному UID `chat-sdd-pilot`: проверка через GET нужна оператору, а `DeleteOptions.preconditions.uid` проверяется API-сервером **в самом запросе**, даже если namespace пересоздали между GET и DELETE. Не заменять на удаление по имени.
+
+```bash
+K_delete_pilot() {
+    local uid=${PILOT_NAMESPACE_UID:-} current
+    if ! [[ "$uid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+        ! current=$(K_api get namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') ||
+        [ "$current" != "$uid" ]; then
+        printf '%s\n' 'STOP: cleanup UID not verified' >&2
+        return 1
+    fi
+    printf '{"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"uid":"%s"}}\n' "$uid" |
+        K_api delete --raw /api/v1/namespaces/chat-sdd-pilot -f -
+}
+```
+
+Вызвать `K_delete_pilot` только после проверки остатков и сохранения квитанций. Любой конфликт UID или неопределённый ответ — STOP, не повторять без предусловия. Удаление асинхронно: проверить исчезновение именно ожидаемого UID и очистку **только известного** PV с `Delete`; не удалять PV с другим `claimRef`, не снимать finalizers вручную. Не делать prune и не удалять общие image refs. Закрыть тестовые credentials и убрать свои точные частные временные каталоги. Активный Board, существующий `chat-k3s`, рабочий DSH и prod вне ранбука.
