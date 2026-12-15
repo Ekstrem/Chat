@@ -6,6 +6,7 @@
 
 ```text
 python -B test_render.py -v
+python -B test_archive_cached_image.py -v
 python -B test_check_local_images.py -v
 python -B test_check_sse_ready.py -v
 python -B test_check_access_ready.py -v
