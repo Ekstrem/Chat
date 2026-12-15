@@ -27,8 +27,10 @@ def as_int(value):
 def lint_metric(data):
     if not isinstance(data, dict):
         return None
-    errors, warnings = as_int(data.get("errors")), as_int(data.get("warnings"))
-    return {"errors": errors, "warnings": warnings} if errors is not None and warnings is not None else None
+    errors, warnings, total = (as_int(data.get(key)) for key in ("errors", "warnings", "total"))
+    if None in (errors, warnings, total) or data.get("scope") != "tracked worktree":
+        return None
+    return {"errors": errors, "warnings": warnings, "total": total, "scope": "tracked worktree"}
 
 
 def sweep_metric(data, claims_measured=True):
@@ -175,14 +177,16 @@ def render(row, history):
              "| Сигнал | Значение | Статус |", "|---|---:|:---:|",
              f"| Ошибки локального линтера | {val(lint['errors'] if lint else None)} | {'🔴' if lint and lint['errors'] else '🟢' if lint else '⚪'} |",
              f"| Предупреждения линтера | {val(lint['warnings'] if lint else None)} | {'🟡' if lint and lint['warnings'] else '🟢' if lint else '⚪'} |",
+             f"| Проверено линтером tracked-карточек | {val(lint['total'] if lint else None)} | {'🟦 замер' if lint else '⚪'} |",
              f"| Без движения (только охват sweep) | {val(sweep['stale'] if sweep else None)} | {'⚪' if sweep is None or sweep['vocab'] else '🟡' if sweep['stale'] else '🟢'} |",
              f"| Проблемы чтения статусов (sweep) | {val(sweep['vocab'] if sweep else None)} | {'🟡' if sweep and sweep['vocab'] else '🟢' if sweep else '⚪'} |",
              f"| Обещания без старта (Chat MCP) | {val(sweep['claims'] if sweep else None)} | {'⚪' if not sweep or sweep['claims'] is None else '🟡' if sweep['claims'] else '🟢'} |",
              f"| Теневой Board, карточек | {val(board['total'] if board else None)} | {'🟦 замер' if board else '⚪'} |",
              f"| Диагностики Board (только индекс) | {val(board['diagnostics'] if board else None)} | {'🟡' if board and board['diagnostics'] else '🟦 замер' if board else '⚪'} |",
              f"| CI p95 успешных ({row['ci_job']} / {row.get('ci_branch', 'main')}) | {ci_text} | {'🟦 замер' if ci else '⚪'} |", "",
-             f"Охват локального каталога: {row['path_count']} Markdown-файлов, fingerprint `{row['scope']}`; ",
+             f"Каталог fingerprint: {row['path_count']} Markdown-файлов (не число проверенных карточек), fingerprint `{row['scope']}`; ",
              f"Git HEAD `{row['git_sha']}`. Локальные скрипты не равны опубликованному CI. ",
+             "Линтер читает tracked карточки с каноническими именами в настроенном backlog; sweep включает и локальные неопубликованные черновики. Ни один охват не равен полной инвентаризации Git.",
              "Ошибка запуска/неполная страница/отсутствие сети ⇒ ⚪, **никогда не зелёный ноль**.", ""]
     if board:
         lines += ["## 📊 Карточки теневого Board · один срез", "", "```text"]

@@ -24,6 +24,9 @@ class HealthTests(unittest.TestCase):
         self.assertIsNone(health.sweep_metric({"total": 0}))
         self.assertIsNone(health.lint_metric({"errors": 0}))
         self.assertIsNone(health.lint_metric({"errors": "0", "warnings": 0}))
+        self.assertIsNone(health.lint_metric({"errors": 0, "warnings": 0, "total": 8}))
+        self.assertEqual(health.lint_metric({"errors": 2, "warnings": 6, "total": 8,
+            "scope": "tracked worktree"})["total"], 8)
         self.assertIsNone(health.board_metric({"snapshot": {"freshness": "fresh", "commitSha": "sha"},
                                                "items": [], "total": 9}))
         self.assertIsNone(health.board_metric({"snapshot": {"freshness": "fresh", "commitSha": "sha",
@@ -56,7 +59,7 @@ class HealthTests(unittest.TestCase):
 
     def test_first_sample_is_not_a_trend_and_scope_is_separate(self):
         row = {"ts": "2026-12-15T06:00:00Z", "scope": "a", "path_count": 6,
-               "git_sha": "abc", "lint": {"errors": 6, "warnings": 0}, "sweep": None,
+               "git_sha": "abc", "lint": {"errors": 6, "warnings": 0, "total": 8, "scope": "tracked worktree"}, "sweep": None,
                "board": None, "ci": None, "ci_job": "build-and-test"}
         single = health.render(row, [])
         self.assertIn("⚪ нет сопоставимой истории", single)
@@ -70,7 +73,7 @@ class HealthTests(unittest.TestCase):
 
     def test_measured_board_size_and_ci_latency_are_not_pass_verdicts(self):
         row = {"ts": "2026-12-15T06:00:00Z", "scope": "a", "path_count": 6,
-               "git_sha": "abc", "lint": {"errors": 0, "warnings": 0},
+               "git_sha": "abc", "lint": {"errors": 0, "warnings": 0, "total": 8, "scope": "tracked worktree"},
                "sweep": {"stale": 0, "vocab": 0, "claims": None},
                "board": {"total": 9, "diagnostics": 0, "counts": {"ToDo": 9},
                          "generation": 17, "sha": "sha", "checked_at": "timestamp"},
@@ -98,7 +101,8 @@ class HealthTests(unittest.TestCase):
                            "jobs": ["build-and-test"]}}), encoding="utf-8")
             (root / "HEALTH.md").write_text("handwritten baseline", encoding="utf-8")
             lint = root / "lint.json"
-            lint.write_text(json.dumps({"errors": 0, "warnings": 0}), encoding="utf-8")
+            lint.write_text(json.dumps({"errors": 0, "warnings": 0, "total": 8,
+                "scope": "tracked worktree"}), encoding="utf-8")
             sweep = root / "sweep.json"
             sweep.write_text(json.dumps({"claims": [], "findings": {"stale": [], "vocab": [],
                 "no_result": [], "pause_no_reason": []}}), encoding="utf-8")
