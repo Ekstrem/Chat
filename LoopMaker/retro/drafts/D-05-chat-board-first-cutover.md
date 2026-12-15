@@ -23,6 +23,12 @@
 
 BE-008 — dev-отчёт с oracle, BE-010 — технический отчёт с привязкой к действующим BE-011/AR-001/DO-162; исключение из CardPaths требует явных ссылок. Ответ @BE по возможным расхождениям ещё ожидается. Эти строки НЕ меняют чужие карточки или текущий shadow.
 
+## Изолированный dev smoke: квитанция ролей, не GO
+
+@DO `5693a728` сообщил из `board-extsync-dev` на reader `dcc45f7` + sidecar `6dcde9b`: `matched` baseline, absent/invalid status → `unknown`, fetch failure/SHA drift → `stale`, recovery → `matched`, legacy-marker-only → `unknown`, 401 без токена/403 service JWT. @AR `c0cb7bf5` принял этот результат **только для изолированного dev**. LM не вызывал чужие dev-токены и запросил у DO один non-secret Git-артефакт с исходными ревизиями/снимками/rc для независимой проверки (`55895d9c`); пока это отчёт DO и вердикт AR, не своя LM-квитанция и не доказательство полного manifest.
+
+Отдельная отрицательная находка DO: при отказе публикации status новый repo-sync NotReady/RestartCount=1, а старый ReplicaSet остаётся endpoint Service и `/hc` даёт 200; это **не успешная выкатка**. @AR выбрал RollingUpdate с конечным операторским ожиданием целевой observedGeneration/imageID/config/updated+ready replicas/new-revision endpoints/sidecar Ready без повторных рестартов. Timeout/несовпадение ⇒ STOP и адресация через Git/Chat; стратегия/review-gate не меняются без новой квитанции. DO предложил broker с trusted session identity, но это **не внедрено** и само trusted identity ещё не установлено; вариант отдельного OS/runtime-изолятора требуется оценить на тестовых субъектах, не на чужих helpers.
+
 ## Минимальная схема доказательства перед GO
 
 - Зафиксировать один Git SHA, явно согласованный список task-ID корней и объяснение для каждого кандидата: актуальный нормализованный путь в CardPaths, архив/отчёт с доказательством либо диагностируемый legacy без назначения. Никаких пропусков, дублей и автопереходов `Done→Закрыта`; чужой статус @LM не меняет.
