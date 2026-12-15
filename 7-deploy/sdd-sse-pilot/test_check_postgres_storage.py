@@ -28,7 +28,7 @@ def capture():
 
 def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None):
     endpoint = dict(result='PASS', namespace=render.NS, phase=phase, deploymentUid='messages-deployment',
-                    podUid='messages-' + phase, imageRef=render.IMAGES[phase])
+                    podUid='messages-' + phase, imageRef=render.IMAGES[phase], generation=7 if phase == 'rust' else 10)
     observed_at = observed_at or f'2026-01-01T00:00:0{1 if phase == "rust" else 2}Z'
     return storage.snapshot(*(docs or capture()), endpoint, run_id=run_id, observed_at=observed_at)
 
@@ -38,6 +38,7 @@ class TestStorageHandoff(unittest.TestCase):
         before, after = receipt('rust'), receipt('dotnet')
         self.assertEqual(before['claimUid'], 'claim-uid')
         self.assertEqual(before['volumeUid'], 'volume-uid')
+        self.assertEqual(before['messagesGeneration'], 7)
         self.assertEqual(storage.compare(before, after)['result'], 'PASS')
 
     def test_rejects_reused_pvc_name_with_different_uid(self):
@@ -71,6 +72,7 @@ class TestStorageHandoff(unittest.TestCase):
         for invalid in (deepcopy(before), {**after, 'observedAt': before['observedAt']},
                         {**after, 'messagesPodUid': before['messagesPodUid']},
                         {**after, 'messagesDeploymentUid': 'different'},
+                        {**after, 'messagesGeneration': before['messagesGeneration']},
                         receipt('dotnet', run_id='00000000-0000-0000-0000-000000000002')):
             with self.assertRaisesRegex(ValueError, 'not two ordered phase captures'):
                 storage.compare(before, invalid)

@@ -66,7 +66,8 @@ def stopped_endpoint(implementation, deployment, pods, slices, previous):
     require(not pilot_endpoints(slices), 'old or extra Messages endpoint still present')
     return {'result': 'PASS', 'phase': 'stopped', 'previousImplementation': implementation,
             'namespace': NS, 'deploymentUid': meta['uid'], 'generation': meta['generation'],
-            'previousPodUid': previous['podUid'], 'imageRef': expected}
+            'previousPodUid': previous['podUid'], 'previousGeneration': previous['generation'],
+            'imageRef': expected}
 
 
 def current_endpoint(implementation, deployment, pods, slices):

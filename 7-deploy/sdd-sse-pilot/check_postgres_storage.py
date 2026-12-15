@@ -26,7 +26,8 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
     observed_utc(observed_at)
     phase = endpoint['phase']
     require(phase in ('rust', 'dotnet') and endpoint['result'] == 'PASS' and endpoint['namespace'] == NS
-            and endpoint['imageRef'] == IMAGES[phase] and endpoint['deploymentUid'] and endpoint['podUid'],
+            and endpoint['imageRef'] == IMAGES[phase] and endpoint['deploymentUid'] and endpoint['podUid']
+            and type(endpoint['generation']) is int and endpoint['generation'] > 0,
             'expected a checked Messages endpoint for this phase')
     cm, cs = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
@@ -67,7 +68,8 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
                   postgresContainerId=live['containerID'], imageRef=expected)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
     return {'result': 'PASS', 'phase': phase, 'runId': run_id, 'observedAt': observed_at,
-            'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'], **result}
+            'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'],
+            'messagesGeneration': endpoint['generation'], **result}
 
 
 def compare(before, after):
@@ -78,6 +80,8 @@ def compare(before, after):
             and str(UUID(before['runId'])) == before['runId'] == after['runId']
             and before['messagesDeploymentUid'] == after['messagesDeploymentUid'] and before['messagesDeploymentUid']
             and before['messagesPodUid'] and after['messagesPodUid'] and before['messagesPodUid'] != after['messagesPodUid']
+            and all(type(r['messagesGeneration']) is int for r in (before, after))
+            and 0 < before['messagesGeneration'] < after['messagesGeneration']
             and observed_utc(before['observedAt']) < observed_utc(after['observedAt']),
             'not two ordered phase captures of the same pilot run')
     for k in FIELDS:
