@@ -11,6 +11,8 @@ on:
       - tools/sweep.py
       - LoopMaker/tools/board_inventory_audit.py
       - LoopMaker/tools/test_board_inventory_audit.py
+      - LoopMaker/tools/board_ref_diff.py
+      - LoopMaker/tools/test_board_ref_diff.py
       - loop.config.json
       - .github/workflows/health-check.yml
   pull_request:
@@ -23,6 +25,8 @@ on:
       - tools/sweep.py
       - LoopMaker/tools/board_inventory_audit.py
       - LoopMaker/tools/test_board_inventory_audit.py
+      - LoopMaker/tools/board_ref_diff.py
+      - LoopMaker/tools/test_board_ref_diff.py
       - loop.config.json
       - .github/workflows/health-check.yml
   workflow_dispatch:
@@ -43,5 +47,6 @@ jobs:
           python3 tools/test_health.py
           python3 tools/test_status_lint.py
           python3 -m unittest discover -s LoopMaker/tools -p test_board_inventory_audit.py
+          python3 -m unittest discover -s LoopMaker/tools -p test_board_ref_diff.py
       - name: Render a non-gating diagnostic sample
         run: python3 tools/health.py --root . --no-ci --json
