@@ -18,6 +18,16 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def required_auth(container):
+    raw = container.get('env', [])
+    env = {e['name']: e for e in raw}
+    key = env.get('Jwt__SigningKey', {}).get('valueFrom', {}).get('secretKeyRef')
+    return (len(env) == len(raw) and not container.get('envFrom')
+            and env.get('AuthMode') == {'name': 'AuthMode', 'value': 'required'}
+            and key == {'name': 'sdd-auth', 'key': 'signing-key'}
+            and not {'BypassAuth', 'CHAT_ALLOW_ANONYMOUS', 'CHAT_JWT_SIGNING_KEY'} & env.keys())
+
+
 def current_endpoint(implementation, deployment, pods, slices):
     expected = IMAGES[implementation]
     manifest = expected.rsplit('@', 1)[1]
@@ -33,6 +43,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     template = spec['template']['spec']['containers']
     require(len(template) == 1 and template[0]['name'] == 'messages' and template[0]['image'] == expected,
             'wrong deployment image pin')
+    require(required_auth(template[0]), 'deployment does not specify only the reviewed required JWT configuration')
 
     require(len(pods['items']) == 1, 'old, missing or extra Messages pod')
     pod = pods['items'][0]
@@ -46,6 +57,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     live, = ps['containerStatuses']
     require(live['name'] == container['name'] == 'messages' and container['image'] == expected
             and live['ready'] is True and 'running' in live['state'], 'container or pod pin mismatch')
+    require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
     image_id = live['imageID']
     actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
     require(actual in (expected, manifest, CONFIG[implementation]), 'runtime image ID does not match the pin')

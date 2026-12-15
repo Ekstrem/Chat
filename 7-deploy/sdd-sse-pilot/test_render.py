@@ -81,6 +81,8 @@ class TestDraft(unittest.TestCase):
         obj = next(o for o in render.base() if o["kind"] == "Deployment" and o["metadata"]["name"] == "postgres")
         e = envmap(obj["spec"])
         self.assertEqual(e["POSTGRES_HOST_AUTH_METHOD"]["value"], "scram-sha-256")
+        self.assertEqual(e["POSTGRES_INITDB_ARGS"]["value"].split(),
+                         ["--auth-host=scram-sha-256", "--auth-local=scram-sha-256"])
         for name, key in (("MESSAGES_PASSWORD", "messages"), ("ACCESS_PASSWORD", "access")):
             self.assertEqual(e[name]["valueFrom"]["secretKeyRef"], {"name": "sdd-db", "key": key})
         app, = obj["spec"]["template"]["spec"]["containers"]

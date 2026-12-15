@@ -113,6 +113,7 @@ def policy(component, ingress=(), egress=()):
 def base():
     postgres = container("postgres", "postgres", 5432, [
         *env(POSTGRES_USER="sdd_admin", POSTGRES_DB="postgres", PGDATA="/var/lib/postgresql/data/pgdata",
+             POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256 --auth-local=scram-sha-256",
              POSTGRES_HOST_AUTH_METHOD="scram-sha-256"),
         ref("POSTGRES_PASSWORD", "sdd-db", "admin"),
         ref("MESSAGES_PASSWORD", "sdd-db", "messages"),

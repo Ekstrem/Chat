@@ -73,6 +73,17 @@ class TestEndpointHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'wrong deployment'):
             check.current_endpoint('rust', d, p, e)
 
+    def test_rejects_optional_auth_in_running_pod_and_secret_override(self):
+        for mutation in ('optional', 'override'):
+            d, p, e = captures('dotnet')
+            env = p['items'][0]['spec']['containers'][0]['env']
+            if mutation == 'optional':
+                next(x for x in env if x['name'] == 'AuthMode')['value'] = 'optional'
+            else:
+                env.append({'name': 'CHAT_JWT_SIGNING_KEY', 'value': 'not-the-reviewed-test-key'})
+            with self.assertRaisesRegex(ValueError, 'live pod does not specify'):
+                check.current_endpoint('dotnet', d, p, e)
+
 
 if __name__ == '__main__':
     unittest.main()

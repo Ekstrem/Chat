@@ -4,6 +4,8 @@ import unittest
 import check_postgres_storage as storage
 import render
 
+RUN_ID = '00000000-0000-0000-0000-000000000001'
+
 
 def capture():
     base = render.base()
@@ -24,23 +26,30 @@ def capture():
     return claim, volume, {'items': [pod]}
 
 
+def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None):
+    endpoint = dict(result='PASS', namespace=render.NS, phase=phase, deploymentUid='messages-deployment',
+                    podUid='messages-' + phase, imageRef=render.IMAGES[phase])
+    observed_at = observed_at or f'2026-01-01T00:00:0{1 if phase == "rust" else 2}Z'
+    return storage.snapshot(*(docs or capture()), endpoint, run_id=run_id, observed_at=observed_at)
+
+
 class TestStorageHandoff(unittest.TestCase):
     def test_exact_pvc_pv_and_container_identity(self):
-        receipt = storage.snapshot(*capture())
-        self.assertEqual(receipt['claimUid'], 'claim-uid')
-        self.assertEqual(receipt['volumeUid'], 'volume-uid')
-        self.assertEqual(storage.compare(receipt, deepcopy(receipt)), receipt)
+        before, after = receipt('rust'), receipt('dotnet')
+        self.assertEqual(before['claimUid'], 'claim-uid')
+        self.assertEqual(before['volumeUid'], 'volume-uid')
+        self.assertEqual(storage.compare(before, after)['result'], 'PASS')
 
     def test_rejects_reused_pvc_name_with_different_uid(self):
         c, v, p = capture()
         c['metadata']['uid'] = 'recreated-claim'
         with self.assertRaisesRegex(ValueError, 'exact pilot PVC UID'):
-            storage.snapshot(c, v, p)
+            receipt('rust', (c, v, p))
 
     def test_rejects_mismatched_volume_or_container_across_phases(self):
-        before = storage.snapshot(*capture())
+        before, after = receipt('rust'), receipt('dotnet')
         for field in ('volumeUid', 'claimUid', 'postgresPodUid', 'postgresContainerId'):
-            changed = {**before, field: 'replacement'}
+            changed = {**after, field: 'replacement'}
             with self.assertRaisesRegex(ValueError, 'identity changed'):
                 storage.compare(before, changed)
 
@@ -49,13 +58,22 @@ class TestStorageHandoff(unittest.TestCase):
         env = p['items'][0]['spec']['containers'][0]['env']
         next(x for x in env if x['name'] == 'PGDATA')['value'] += '-new'
         with self.assertRaisesRegex(ValueError, 'does not use the reviewed claim'):
-            storage.snapshot(c, v, p)
+            receipt('rust', (c, v, p))
 
     def test_rejects_wrong_pilot_namespace(self):
         c, v, p = capture()
         v['spec']['claimRef']['namespace'] = 'chat-k3s'
         with self.assertRaisesRegex(ValueError, 'exact pilot PVC UID'):
-            storage.snapshot(c, v, p)
+            receipt('rust', (c, v, p))
+
+    def test_rejects_reused_receipt_or_unrelated_phase_capture(self):
+        before, after = receipt('rust'), receipt('dotnet')
+        for invalid in (deepcopy(before), {**after, 'observedAt': before['observedAt']},
+                        {**after, 'messagesPodUid': before['messagesPodUid']},
+                        {**after, 'messagesDeploymentUid': 'different'},
+                        receipt('dotnet', run_id='00000000-0000-0000-0000-000000000002')):
+            with self.assertRaisesRegex(ValueError, 'not two ordered phase captures'):
+                storage.compare(before, invalid)
 
 
 if __name__ == '__main__':

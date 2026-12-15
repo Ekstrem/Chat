@@ -2,8 +2,10 @@
 """Bind pilot PostgreSQL storage evidence across phases using local JSON only."""
 
 import argparse
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
+from uuid import UUID
 
 from render import IMAGES, NODE, NS, labels
 
@@ -19,7 +21,19 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def snapshot(claim, volume, pods):
+def observed_utc(value):
+    t = datetime.fromisoformat(value)
+    require(t.utcoffset() == timedelta(0), 'capture time must explicitly be UTC')
+    return t
+
+
+def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
+    require(str(UUID(run_id)) == run_id, 'run ID must be a canonical UUID')
+    observed_utc(observed_at)
+    phase = endpoint['phase']
+    require(phase in ('rust', 'dotnet') and endpoint['result'] == 'PASS' and endpoint['namespace'] == NS
+            and endpoint['imageRef'] == IMAGES[phase] and endpoint['deploymentUid'] and endpoint['podUid'],
+            'expected a checked Messages endpoint for this phase')
     cm, cs = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
             and not cm.get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
@@ -58,29 +72,41 @@ def snapshot(claim, volume, pods):
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodUid=pm['uid'],
                   postgresContainerId=live['containerID'], imageRef=expected)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
-    return {'result': 'PASS', **result}
+    return {'result': 'PASS', 'phase': phase, 'runId': run_id, 'observedAt': observed_at,
+            'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'], **result}
 
 
 def compare(before, after):
     require(before['result'] == after['result'] == 'PASS', 'an input is not a PASS receipt')
     require(before['namespace'] == NS and before['node'] == NODE and before['claimName'] == CLAIM
             and before['imageRef'] == IMAGES['postgres'], 'receipt outside expected pilot scope')
+    require(before['phase'] == 'rust' and after['phase'] == 'dotnet'
+            and str(UUID(before['runId'])) == before['runId'] == after['runId']
+            and before['messagesDeploymentUid'] == after['messagesDeploymentUid'] and before['messagesDeploymentUid']
+            and before['messagesPodUid'] and after['messagesPodUid'] and before['messagesPodUid'] != after['messagesPodUid']
+            and observed_utc(before['observedAt']) < observed_utc(after['observedAt']),
+            'not two ordered phase captures of the same pilot run')
     for k in FIELDS:
         require(isinstance(before[k], str) and before[k] and before[k] == after[k],
                 'storage binding or PostgreSQL container identity changed')
-    return {'result': 'PASS', **{k: before[k] for k in FIELDS}}
+    return {'result': 'PASS', 'runId': before['runId'], 'beforeAt': before['observedAt'],
+            'afterAt': after['observedAt'], **{k: before[k] for k in FIELDS}}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest='operation', required=True)
-    for mode, names in (('snapshot', ('pvc', 'pv', 'pods')), ('compare', ('before', 'after'))):
-        sub = modes.add_parser(mode)
-        sub.add_argument('paths', nargs=len(names), type=Path, metavar='JSON')
+    snap = modes.add_parser('snapshot')
+    snap.add_argument('paths', nargs=4, type=Path, metavar='JSON')
+    snap.add_argument('--run-id', required=True)
+    snap.add_argument('--observed-at', required=True)
+    comp = modes.add_parser('compare')
+    comp.add_argument('paths', nargs=2, type=Path, metavar='JSON')
     args = parser.parse_args()
     try:
         docs = [json.loads(p.read_text(encoding='utf-8-sig')) for p in args.paths]
-        result = snapshot(*docs) if args.operation == 'snapshot' else compare(*docs)
+        result = (snapshot(*docs, run_id=args.run_id, observed_at=args.observed_at)
+                  if args.operation == 'snapshot' else compare(*docs))
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent pilot storage evidence"}')
         return 1
