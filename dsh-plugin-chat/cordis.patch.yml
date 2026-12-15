@@ -47,7 +47,6 @@
             TL: TechLead
             DR: DTFReviewer
             MRD: MicroserviceRustDeveloper
-            PD: PluginDeveloper
             PRD: PlatformRustDeveloper
             LM: LoopMaster
           # Явные заголовки, если шаблон не подходит: { BE: 'Мой тред бэкенда' }.

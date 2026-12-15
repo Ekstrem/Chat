@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { chooseTarget, collectSessions, pickSession, wantedTitles } from '../lib/sessions.js';
@@ -7,7 +6,7 @@ import { chooseTarget, collectSessions, pickSession, wantedTitles } from '../lib
 const options = {
   project: 'Chat',
   titleTemplate: '{project} | {role}',
-  roles: { BE: 'BackEnd', MRD: 'MicroserviceRustDeveloper', PD: 'PluginDeveloper', FE: 'FrontEnd', TL: 'TechLead', DO: 'DevOps' },
+  roles: { BE: 'BackEnd', FE: 'FrontEnd', TL: 'TechLead', DO: 'DevOps' },
   sessions: {},
   matchTag: true,
 };
@@ -18,16 +17,7 @@ test('wantedTitles: сначала явный заголовок, затем ш�
     'Мой бэкенд',
     'Chat | BackEnd',
   ]);
-  assert.deepEqual(wantedTitles('MRD', options), ['Chat | MicroserviceRustDeveloper']);
-  assert.deepEqual(wantedTitles('PD', options), ['Chat | PluginDeveloper']);
   assert.deepEqual(wantedTitles('XX', options), ['Chat | XX']);
-});
-
-test('настройка push включает новую роль PluginDeveloper', async () => {
-  const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
-  assert.match(patch, /^\s+PD: PluginDeveloper\s*$/m);
-  assert.equal(pickSession([{ id: 'pd-session', title: 'Chat | PluginDeveloper' }], 'PD', options)?.id,
-    'pd-session');
 });
 
 test('pickSession: точное совпадение побеждает вхождение и похожий заголовок', () => {
