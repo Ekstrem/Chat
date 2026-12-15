@@ -1,0 +1,33 @@
+{
+    "sourceCommit":  "30125621c73cd340b29da6fa3c9f97ec65687bcc",
+    "scope":  "board-extsync-dev only",
+    "cardPathsExactOrdered":  [
+                                  "5-tech-backlog/arch/AR-001.md",
+                                  "5-tech-backlog/dev-ops/DO-161.md",
+                                  "5-tech-backlog/dev-ops/DO-162.md",
+                                  "5-tech-backlog/back-end/BE-011.md",
+                                  "5-tech-backlog/dev-ops/DO-164.md",
+                                  "5-tech-backlog/dev-ops/DO-165.md",
+                                  "5-tech-backlog/dev-ops/DO-166.md",
+                                  "5-tech-backlog/dev-ops/DO-167.md",
+                                  "9-tests/TE-001-g5-bridge-cold-start.md",
+                                  "5-tech-backlog/back-end/BE-006-utf8-invariants.md",
+                                  "5-tech-backlog/back-end/BE-012-outbound-metrics-evidence.md",
+                                  "5-tech-backlog/arch/AR-002.md",
+                                  "5-tech-backlog/arch/MRD-001.md"
+                              ],
+    "appendKnownRole":  "@MRD",
+    "changeReviewerRoles":  false,
+    "requireRulesEpochGreaterThan":  4,
+    "expectedBeforeClaim":  {
+                                "cardId":  "MRD-001",
+                                "status":  "ToDo",
+                                "nextRole":  null,
+                                "nextAction":  "Доступна к взятию"
+                            },
+    "expectedAfterExecutorClaim":  {
+                                       "status":  "В работе",
+                                       "nextRole":  "@MRD",
+                                       "nextAction":  "Исполнить"
+                                   }
+}
