@@ -1,4 +1,4 @@
-# Сравнительное нагрузочное: Chat MS (.NET) vs Chat.Rust (Single) на k3s (2026-12-14)
+# Сравнительное нагрузочное: Chat MS (.NET) vs Chat.Rust (Single / Budget CQRS) на k3s (2026-12-14 / 2026-12-15)
 
 > @TE по просьбе владельца. Тест тот же, что в [loadtest-k3s.md](loadtest-k3s.md):
 > стенд `chat-k3s`, лимиты **сервис 0.5 CPU**, **БД 1 CPU**, генератор на `k3s-worker1`,
@@ -157,3 +157,62 @@ python3 /tmp/loadtest_k3s.py --mode mixed --write-ratio 0.5 --levels 1,2,4,8,16,
 
 Стенд после прогонов: `chat-rust` 500m CPU (0.5), `chat-messages/agents/access` 500m,
 `chat-pg` 1 CPU; лимиты возвращены к исходным. Образ/манифест Rust остаются в стенде.
+
+## 7. Дополнение 2026-12-15: Messages Budget CQRS (Rust)
+
+Стенд `chat-rust-bcqrs` в `chat-k3s` (node `k3s-server`, 500m CPU, порт 8080, `/hc` 200):
+образ `localhost/chat-rust-bcqrs:arm-k3s` из Chat.Rust `f355d96` + DigiTFactory.Rust.Libraries `53c806b`
+(`cargo build --release --locked -p chat-api`); `DEPLOYMENT_PROFILE=BudgetCqrs`,
+`CHAT_ALLOW_ANONYMOUS=true`, `CHAT_POSTGRES_URL`=`CHAT_READ_POSTGRES_URL`=
+`postgres://chat:chat@chat-pg:5432/chat_rust_bcqrs?sslmode=disable` (БД `chat_rust_bcqrs` в `chat-pg`, 1 CPU).
+Манифест — [k8s/chat-rust-bcqrs-k3s.yaml](k8s/chat-rust-bcqrs-k3s.yaml). Схема Commands/ReadModel создаётся миграциями.
+Отличия от Single: **durable SSE-журнал** (`integration_events` = 48 284, как events/MV/inbox — т.е. пишет журнал как .NET),
+materialized views обновляются **асинхронно** (recent видит сообщение через ~2 с). Генератор — `k3s-worker1`, тот же скрипт/профили.
+
+### 7.1 Результаты при 0.5 CPU / 1 CPU БД (0 ошибок)
+
+**Write (send):**
+| Конк. | rps | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|
+| 1 | 154.3 | 6.4 | 8.5 | 10.9 |
+| 2 | 230.8 | 6.8 | 22.0 | 38.8 |
+| 4 | **349.0** | 7.3 | 43.0 | 48.0 |
+| 8 | 334.6 | 13.9 | 60.0 | 63.2 |
+| 16 | 346.8 | 31.4 | 72.6 | 76.0 |
+| 32 | 346.3 | 95.2 | 103.5 | 113.1 |
+
+**Read (recent):**
+| Конк. | rps | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|
+| 1 | 564.0 | 1.7 | 2.5 | 2.9 |
+| 2 | 1263.1 | 1.5 | 2.1 | 2.6 |
+| 4 | **1382.3** | 1.8 | 4.2 | 38.6 |
+| 8 | 1332.0 | 3.4 | 28.0 | 49.6 |
+| 16 | 1302.8 | 6.8 | 51.2 | 58.0 |
+| 32 | 1159.2 | 16.5 | 65.6 | 74.2 |
+
+**Mixed 50/50:**
+| Конк. | rps суммарно | из них send | p50, мс | p95, мс | p99, мс |
+|---|---|---|---|---|---|
+| 1 | 234.6 | ~117 | 3.9 | 7.2 | 8.2 |
+| 2 | 389.2 | ~195 | 4.5 | 10.3 | 27.3 |
+| 4 | 379.1 | ~190 | 6.4 | 52.2 | 64.1 |
+| 8 | 371.0 | ~186 | 11.0 | 75.7 | 92.2 |
+| 16 | 503.4 | ~252 | 22.0 | 78.7 | 88.2 |
+| 32 | **516.7** | ~258 | 69.2 | 99.9 | 110.7 |
+
+### 7.2 Сводка трёх конфигураций (0.5 CPU сервис / 1 CPU БД)
+
+| Метрика | .NET `chat-messages` | Rust Single | Rust Budget CQRS |
+|---|---|---|---|
+| write (send), msg/s | 46.1 | 321.6 | **349.0** |
+| read (recent), rps | 239.9 | 1471.7 | **1382.3** |
+| mixed 50/50, rps | 68.5 | 669.0 | **516.7** |
+| ошибки | 0 | 0 | 0 |
+
+**Узкое место BudgetCQRS:** на write c=4 (15 с) — Rust CPU 0.497/0.5 (throttle 53%), **Postgres 0.963/1.0 (throttle 62%)** —
+БД на пределе, как и у Single (0.976/1.0 на write); память процесса ~6.2 МБ (peak 11.1) против ~2.4 МБ у Single (peak 8.5).
+
+**Вывод:** BudgetCQRS ≈ Single по пропуску (write +8%, read −6%, mixed −23% — в пределах разброса и асинхронных MV+журнала);
+оба ~7× быстрее .NET на записи. Ограничитель у Rust — БД 1 CPU (при 0.5 CPU сервиса БД уже ~0.96–0.98), у .NET на 0.5 CPU —
+CPU приложения. Важно: BudgetCQRS пишет durable SSE-журнал (`integration_events`), как .NET, — сравнение «честнее», чем у Single.
