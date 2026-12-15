@@ -57,6 +57,15 @@ class TestJournalWitness(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(sample(2), sample(2))
 
+    def test_utc_timestamp_accepts_z_and_explicit_zero_offset_only(self):
+        before, after = sample(1), sample(2)
+        before['utc'] = before['utc'].replace('+00:00', 'Z')
+        self.assertEqual(compare(before, after)['result'], 'PASS')
+        for suffix in ('', '+03:00'):
+            before['utc'] = '2026-01-01T00:00:01' + suffix
+            with self.assertRaisesRegex(ValueError, 'explicitly be UTC'):
+                validate(before)
+
 
 if __name__ == '__main__':
     unittest.main()

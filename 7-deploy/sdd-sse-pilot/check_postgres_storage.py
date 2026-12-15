@@ -2,11 +2,11 @@
 """Bind pilot PostgreSQL storage evidence across phases using local JSON only."""
 
 import argparse
-from datetime import datetime, timedelta
 import json
 from pathlib import Path
 from uuid import UUID
 
+from pilot_time import observed_utc
 from render import IMAGES, NODE, NS, labels
 
 CLAIM = 'postgres'
@@ -19,12 +19,6 @@ FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
-
-
-def observed_utc(value):
-    t = datetime.fromisoformat(value)
-    require(t.utcoffset() == timedelta(0), 'capture time must explicitly be UTC')
-    return t
 
 
 def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):

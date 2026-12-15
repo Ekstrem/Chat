@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 from check_postgres_storage import compare as compare_storage
-from check_postgres_storage import observed_utc, require
+from check_postgres_storage import require
 from compare_journal import compare as compare_journal
+from pilot_time import observed_utc
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order):

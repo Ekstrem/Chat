@@ -2,12 +2,12 @@
 """Compare two local DO-P3/P4 JSON witnesses; no database or network access."""
 
 import argparse
-from datetime import datetime
 import json
 from pathlib import Path
 import re
 from uuid import UUID
 
+from pilot_time import observed_utc
 
 def canonical_uuid(value):
     return isinstance(value, str) and str(UUID(value)) == value
@@ -22,9 +22,7 @@ def validate(doc):
     if doc['messageA'] == doc['messageB'] or not all(isinstance(doc[k], str) and doc[k]
                                                      for k in ('product', 'recipient')):
         raise ValueError('ambiguous request scope')
-    ts = datetime.fromisoformat(doc['utc'])
-    if ts.tzinfo is None:
-        raise ValueError('receipt timestamp lacks timezone')
+    ts = observed_utc(doc['utc'])
     a, b = doc['events']
     if (a['slot'], b['slot'], a['messageId'], b['messageId'], a['eventId']) != (
             'A', 'B', doc['messageA'], doc['messageB'], doc['eventA']):
@@ -59,7 +57,7 @@ def main():
                       'eventIdB': events[1][0], 'sequenceB': events[1][2]}
         else:
             result = compare(before, json.loads(args.after.read_text(encoding='utf-8-sig')))
-    except (OSError, KeyError, TypeError, ValueError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"invalid, absent or mismatched journal witnesses"}')
         return 1
     print(json.dumps(result, separators=(',', ':')))

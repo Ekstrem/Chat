@@ -6,6 +6,8 @@
 
 ## Офлайн-сверка
 
+Операторские проверки поддерживают Python 3.10+; для отметок наблюдений принимается явное UTC (`Z` или `+00:00`).
+
 ```text
 python -B test_render.py -v
 python -B test_prepare_pilot_credentials.py -v
