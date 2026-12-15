@@ -1,0 +1,22 @@
+syntax = "proto3";
+package chat.access.v1;
+
+// Draft wire contract for the development rollout, not a deployed endpoint.
+// Machine identity is carried in authorization metadata, not request fields.
+service AccessVerdicts {
+  rpc CanRead(VerdictRequest) returns (VerdictReply);
+  rpc CanWrite(VerdictRequest) returns (VerdictReply);
+}
+message VerdictRequest {
+  string product = 1;
+  string role = 2;
+  string target = 3;
+}
+message VerdictReply {
+  // Missing is an invalid response. A policy denial is OK + allowed=false.
+  optional bool allowed = 1;
+  optional string reason = 2;
+  optional string escalation_role = 3;
+}
+// Messages must fail closed on invalid responses, timeout or any non-OK
+// status. No HTTP fallback on a per-request error and no write on failure.
