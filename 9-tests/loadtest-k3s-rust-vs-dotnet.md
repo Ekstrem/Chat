@@ -347,3 +347,26 @@ CPU приложения. Важно: BudgetCQRS пишет durable SSE-журн
 - **CQRS split:** inbox — только Command (двигает read-курсор и пишет `last_read`), поэтому первичная видимость измерена через inbox, а реплика — через `recent` (только чтение); методы разные, оба ~100 мс. Для Single/BCQRS видимость — inbox @TE того же процесса.
 - **Для справки .NET `chat-messages`** (0.5 CPU сервис / 1 CPU БД): write 46.1, read 239.9, mixed 68.5; HTTP p50 18.1; видимость p50/p95/p99 189.8 / 299.4 / 359.1.
 - Числа — на этом стенде (k3s-server, Orange Pi) с наблюдаемым разбросом между повторами (см. §8–§9).
+## 11. Графики: .NET vs Rust (2026-12-15)
+
+Построены скриптом [scripts/make_charts.py](scripts/make_charts.py) (Pillow: matplotlib в окружении нет; рендер ×2 + LANCZOS) по данным разделов 3, 4, 8, 9, 10. Цвета: .NET — индиго, Rust Single — янтарный, Rust Budget CQRS — изумрудный, Rust CQRS split — фиолетовый.
+
+**Пиковая пропускная способность** (0.5 CPU сервис / 1 CPU БД; CQRS split — 0.5+0.5 CPU, 3 БД по 0.5 CPU):
+
+![Пиковая пропускная способность: .NET vs Rust](charts/01-throughput-peaks.png)
+
+**Пропускная способность по числу соединений** (уровни 1→32, 15 с):
+
+![Пропускная способность по числу соединений](charts/02-throughput-vs-concurrency.png)
+
+**Видимость сообщения адресату** (send → первое появление ID у получателя, p50/p95/p99, медианы 3 повторов):
+
+![Видимость сообщения адресату](charts/03-visibility.png)
+
+**HTTP-ответ ≠ доставка** (send → HTTP 200 vs send → видимость, p50):
+
+![HTTP-ответ ≠ доставка](charts/04-http-vs-visibility.png)
+
+**Масштабирование по CPU сервиса** (.NET vs Rust Single, БД 1 CPU):
+
+![Масштабирование по CPU сервиса](charts/05-cpu-scaling.png)
