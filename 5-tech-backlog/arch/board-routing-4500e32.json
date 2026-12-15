@@ -1,0 +1,16 @@
+{
+  "purpose": "Expected routing for the nine inherited shadow cards only; not a complete inventory or a live receipt",
+  "commitSha": "4500e328fefbe8e54a57cb5633142dc5623730ea",
+  "expectedNextRole": {
+    "AR-001": "@AR",
+    "BE-011": "@LM",
+    "DO-161": null,
+    "DO-162": "@DO",
+    "DO-164": null,
+    "DO-165": null,
+    "DO-166": null,
+    "DO-167": null,
+    "TE-001": null
+  },
+  "notes": ["DO-164 is closed by its executor, not a pending review or close action.", "TE-001 awaits external readiness, not a current instruction to TE.", "Free ToDo is visible in the overview without a personal assignment.", "Compare every page on the same snapshot. A failed personal request is not an empty queue."]
+}
