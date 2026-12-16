@@ -2,13 +2,14 @@
 """Bind pilot PostgreSQL storage evidence across phases using local JSON only."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from uuid import UUID
 
 from check_messages_endpoint import reviewed_environment
 from pilot_time import observed_utc
-from render import IMAGES, NODE, NS, base, labels
+from render import DB_INIT, IMAGES, NODE, NS, base, labels
 
 CLAIM = 'postgres'
 CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
@@ -21,6 +22,25 @@ FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
+
+
+def bootstrap(configmap, claim):
+    cm, pm = configmap['metadata'], claim['metadata']
+    require(configmap['kind'] == 'ConfigMap' and cm['name'] == 'postgres-init' and cm['namespace'] == NS
+            and not cm.get('deletionTimestamp') and cm.get('uid')
+            and configmap['data'] == {'01-sdd.sh': DB_INIT} and not configmap.get('binaryData'),
+            'bootstrap ConfigMap is not the reviewed script')
+    spec = claim['spec']
+    require(claim['kind'] == 'PersistentVolumeClaim' and pm['name'] == CLAIM and pm['namespace'] == NS
+            and not pm.get('deletionTimestamp') and pm.get('uid')
+            and claim['status']['phase'] == 'Pending' and spec['storageClassName'] == 'local-path'
+            and spec['accessModes'] == ['ReadWriteOnce'] and spec.get('volumeMode', 'Filesystem') == 'Filesystem'
+            and spec['resources']['requests']['storage'] == '2Gi'
+            and not any(spec.get(k) for k in ('volumeName', 'dataSource', 'dataSourceRef', 'selector')),
+            'PVC is not the reviewed pending claim without a data source')
+    return {'result': 'PASS', 'scope': 'DO-P2/bootstrap-inputs-only', 'namespace': NS,
+            'configMapUid': cm['uid'], 'scriptSha256': hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest(),
+            'claimUid': pm['uid']}
 
 
 def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
@@ -108,6 +128,8 @@ def compare(before, after):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest='operation', required=True)
+    boot = modes.add_parser('bootstrap')
+    boot.add_argument('paths', nargs=2, type=Path, metavar='JSON')
     snap = modes.add_parser('snapshot')
     snap.add_argument('paths', nargs=4, type=Path, metavar='JSON')
     snap.add_argument('--run-id', required=True)
@@ -117,8 +139,12 @@ def main():
     args = parser.parse_args()
     try:
         docs = [json.loads(p.read_text(encoding='utf-8-sig')) for p in args.paths]
-        result = (snapshot(*docs, run_id=args.run_id, observed_at=args.observed_at)
-                  if args.operation == 'snapshot' else compare(*docs))
+        if args.operation == 'bootstrap':
+            result = bootstrap(*docs)
+        elif args.operation == 'snapshot':
+            result = snapshot(*docs, run_id=args.run_id, observed_at=args.observed_at)
+        else:
+            result = compare(*docs)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent pilot storage evidence"}')
         return 1

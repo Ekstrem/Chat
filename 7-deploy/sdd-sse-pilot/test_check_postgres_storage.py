@@ -34,6 +34,35 @@ def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None):
 
 
 class TestStorageHandoff(unittest.TestCase):
+    def bootstrap_captures(self):
+        base = render.base()
+        cfg = next(x for x in base if x['kind'] == 'ConfigMap')
+        pvc = next(x for x in base if x['kind'] == 'PersistentVolumeClaim')
+        cfg['metadata']['uid'], pvc['metadata']['uid'] = 'fixture-config', 'fixture-claim'
+        pvc['status'] = {'phase': 'Pending'}
+        return cfg, pvc
+
+    def test_bootstrap_scope_and_exact_script(self):
+        cfg, pvc = self.bootstrap_captures()
+        result = storage.bootstrap(cfg, pvc)
+        self.assertEqual(result['scope'], 'DO-P2/bootstrap-inputs-only')
+        self.assertEqual(result['claimUid'], 'fixture-claim')
+        self.assertRegex(result['scriptSha256'], r'^[0-9a-f]{64}$')
+        cfg['data']['01-sdd.sh'] += '\n# changed fixture'
+        with self.assertRaisesRegex(ValueError, 'ConfigMap is not the reviewed script'):
+            storage.bootstrap(cfg, pvc)
+
+    def test_bootstrap_rejects_restored_or_already_bound_pvc(self):
+        for field in ('dataSource', 'dataSourceRef', 'volumeName', 'selector'):
+            cfg, pvc = self.bootstrap_captures()
+            pvc['spec'][field] = 'fixture-unreviewed'
+            with self.assertRaisesRegex(ValueError, 'pending claim without a data source'):
+                storage.bootstrap(cfg, pvc)
+        cfg, pvc = self.bootstrap_captures()
+        pvc['status']['phase'] = 'Bound'
+        with self.assertRaisesRegex(ValueError, 'pending claim without a data source'):
+            storage.bootstrap(cfg, pvc)
+
     def test_exact_pvc_pv_and_container_identity(self):
         before, after = receipt('rust'), receipt('dotnet')
         self.assertEqual(before['claimUid'], 'claim-uid')
