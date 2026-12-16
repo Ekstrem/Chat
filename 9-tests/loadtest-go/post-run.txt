@@ -1,0 +1,12 @@
+NAME                       NODE         CPU_REQUEST   CPU_LIMIT   IMAGE_ID                                                                  RESTARTS
+chat-go-7589f757d5-x7mwv   k3s-server   500m          500m        sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+chat-pg-b587dbd86-zqwmh    k3s-server   500m          1           sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+event_count|34110
+projection_count|34110
+inbox_count|34110
+send_events_without_projection|0
+messages_without_inbox_row|0
+visibility_inbox_count|1800
+has_sse_journal|f
+levels {'INFO': 34112}
+messages {'event store schema initialized': 1, 'messages service started': 1, 'FullES: expected-version event saved': 34110}

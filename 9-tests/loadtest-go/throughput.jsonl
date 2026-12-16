@@ -1,0 +1,21 @@
+{"event": "plan", "mode": "write", "levels": [1, 2, 4, 8, 16, 32], "secs": 15.0, "write_ratio": 0.5, "text_size": 60, "validate_send": true, "host": "10.43.193.49", "port": 8090, "read_host": "10.43.193.49", "read_port": 8090}
+{"mode": "write", "concurrency": 1, "secs": 15.0, "ok": 2692, "err": 0, "rps": 179.4, "p50_ms": 5.3, "p95_ms": 7.2, "p99_ms": 8.8, "max_ms": 54.2, "err_codes": {}}
+{"mode": "write", "concurrency": 2, "secs": 15.0, "ok": 2780, "err": 0, "rps": 185.0, "p50_ms": 6.3, "p95_ms": 48.3, "p99_ms": 54.7, "max_ms": 59.4, "err_codes": {}}
+{"mode": "write", "concurrency": 4, "secs": 15.0, "ok": 2838, "err": 0, "rps": 189.1, "p50_ms": 8.1, "p95_ms": 73.6, "p99_ms": 78.5, "max_ms": 86.8, "err_codes": {}}
+{"mode": "write", "concurrency": 8, "secs": 15.0, "ok": 2882, "err": 0, "rps": 191.5, "p50_ms": 13.4, "p95_ms": 91.4, "p99_ms": 94.9, "max_ms": 100.7, "err_codes": {}}
+{"mode": "write", "concurrency": 16, "secs": 15.0, "ok": 3292, "err": 0, "rps": 218.8, "p50_ms": 92.0, "p95_ms": 104.3, "p99_ms": 114.5, "max_ms": 179.0, "err_codes": {}}
+{"mode": "write", "concurrency": 32, "secs": 15.2, "ok": 3402, "err": 0, "rps": 223.5, "p50_ms": 116.6, "p95_ms": 196.6, "p99_ms": 203.9, "max_ms": 232.2, "err_codes": {}}
+{"event": "plan", "mode": "read", "levels": [1, 2, 4, 8, 16, 32], "secs": 15.0, "write_ratio": 0.5, "text_size": 60, "validate_send": true, "host": "10.43.193.49", "port": 8090, "read_host": "10.43.193.49", "read_port": 8090}
+{"mode": "read", "concurrency": 1, "secs": 15.0, "ok": 6684, "err": 0, "rps": 445.5, "p50_ms": 2.1, "p95_ms": 3.2, "p99_ms": 3.6, "max_ms": 48.2, "err_codes": {}}
+{"mode": "read", "concurrency": 2, "secs": 15.0, "ok": 11103, "err": 0, "rps": 739.8, "p50_ms": 1.9, "p95_ms": 3.3, "p99_ms": 31.0, "max_ms": 47.2, "err_codes": {}}
+{"mode": "read", "concurrency": 4, "secs": 15.0, "ok": 11523, "err": 0, "rps": 767.0, "p50_ms": 2.1, "p95_ms": 18.5, "p99_ms": 64.0, "max_ms": 76.5, "err_codes": {}}
+{"mode": "read", "concurrency": 8, "secs": 15.0, "ok": 12422, "err": 0, "rps": 825.8, "p50_ms": 3.4, "p95_ms": 63.4, "p99_ms": 74.7, "max_ms": 99.9, "err_codes": {}}
+{"mode": "read", "concurrency": 16, "secs": 15.0, "ok": 14131, "err": 0, "rps": 939.4, "p50_ms": 6.5, "p95_ms": 72.9, "p99_ms": 84.2, "max_ms": 128.6, "err_codes": {}}
+{"mode": "read", "concurrency": 32, "secs": 15.1, "ok": 14822, "err": 0, "rps": 980.3, "p50_ms": 14.7, "p95_ms": 88.8, "p99_ms": 101.2, "max_ms": 139.6, "err_codes": {}}
+{"event": "plan", "mode": "mixed", "levels": [1, 2, 4, 8, 16, 32], "secs": 15.0, "write_ratio": 0.5, "text_size": 60, "validate_send": true, "host": "10.43.193.49", "port": 8090, "read_host": "10.43.193.49", "read_port": 8090}
+{"mode": "mixed", "concurrency": 1, "secs": 15.0, "ok": 3874, "err": 0, "rps": 258.2, "p50_ms": 3.8, "p95_ms": 6.7, "p99_ms": 8.1, "max_ms": 61.2, "err_codes": {}}
+{"mode": "mixed", "concurrency": 2, "secs": 15.1, "ok": 4660, "err": 0, "rps": 309.6, "p50_ms": 4.2, "p95_ms": 35.0, "p99_ms": 49.7, "max_ms": 61.1, "err_codes": {}}
+{"mode": "mixed", "concurrency": 4, "secs": 15.0, "ok": 4749, "err": 0, "rps": 315.8, "p50_ms": 5.3, "p95_ms": 70.8, "p99_ms": 77.7, "max_ms": 87.7, "err_codes": {}}
+{"mode": "mixed", "concurrency": 8, "secs": 15.1, "ok": 4805, "err": 0, "rps": 319.2, "p50_ms": 7.7, "p95_ms": 87.7, "p99_ms": 94.1, "max_ms": 110.4, "err_codes": {}}
+{"mode": "mixed", "concurrency": 16, "secs": 15.1, "ok": 5353, "err": 0, "rps": 354.9, "p50_ms": 18.8, "p95_ms": 99.9, "p99_ms": 107.8, "max_ms": 133.0, "err_codes": {}}
+{"mode": "mixed", "concurrency": 32, "secs": 15.1, "ok": 5384, "err": 0, "rps": 356.8, "p50_ms": 93.4, "p95_ms": 192.1, "p99_ms": 203.4, "max_ms": 286.6, "err_codes": {}}

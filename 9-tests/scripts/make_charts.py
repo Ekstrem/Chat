@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Красивые графики сравнения .NET и Rust по нагрузочным отчётам (9-tests/loadtest-*.md).
+"""Графики сравнения .NET, Rust и Go по отчётам и сырым данным в 9-tests.
 Pillow (matplotlib в окружении нет): рендер в 2x + LANCZOS = сглаживание.
 Запуск: python 9-tests/scripts/make_charts.py  ->  9-tests/charts/*.png
 """
+import json
+import math
 import os
+from pathlib import Path
+from statistics import median
 from PIL import Image, ImageDraw, ImageFont
 
 S = 2  # суперсэмплинг
@@ -23,6 +27,7 @@ C_NET = (99, 102, 241)      # indigo
 C_SINGLE = (245, 158, 11)   # amber
 C_BCQRS = (16, 185, 129)    # emerald
 C_CQRS = (139, 92, 246)     # violet
+C_GO = (220, 65, 87)       # rose
 C_HTTP = (14, 165, 233)     # sky
 
 NAMES = [".NET", "Rust Single", "Rust Budget CQRS", "Rust CQRS split"]
@@ -71,6 +76,23 @@ SCALE = {
 }
 
 
+def add_go_results():
+    raw = Path(HERE).parent / "loadtest-go"
+    name = "Go Budget CQRS"
+    stages = [json.loads(line) for line in (raw / "throughput.jsonl").read_text(encoding="utf-8").splitlines()]
+    for mode, series in PER_LEVEL.items():
+        rows = [r for r in stages if r.get("mode") == mode and "concurrency" in r]
+        if [r["concurrency"] for r in rows] != CONC:
+            raise ValueError(f"Incomplete Go throughput series: {mode}")
+        series[name] = [r["rps"] for r in rows]
+    summaries = [json.loads((raw / f"visibility-r{i}.json").read_text(encoding="utf-8"))["summary"]
+                 for i in range(1, 4)]
+    VIS.insert(3, (name, *(median(r[f"vis_p{p}_ms"] for r in summaries) for p in (50, 95, 99)), C_GO))
+    HTTP_P50[name] = median(r["http_p50_ms"] for r in summaries)
+    NAMES.insert(3, name)
+    COLORS.insert(3, C_GO)
+
+
 # --- helpers ----------------------------------------------------------------
 def font(size, bold=False, scale=S):
     return ImageFont.truetype(FONT_B if bold else FONT_R, int(round(size * scale)))
@@ -94,11 +116,11 @@ def mix(c1, c2, t):
 
 
 def dash_line(d, x1, y1, x2, y2, color, width=1, dash=5, gap=5):
-    x = x1
-    while x < x2:
-        xe = min(x + dash, x2)
-        d.line([(x * S, y1 * S), (xe * S, y2 * S)], fill=color, width=max(1, int(width * S)))
-        x += dash + gap
+    length = math.hypot(x2 - x1, y2 - y1)
+    for start in range(0, math.ceil(length), dash + gap):
+        end = min(start + dash, length)
+        d.line([((x1 + (x2 - x1) * v / length) * S, (y1 + (y2 - y1) * v / length) * S)
+                for v in (start, end)], fill=color, width=max(1, int(width * S)))
 
 
 def fmt(v):
@@ -172,7 +194,6 @@ def panel_axes(x0, y0, x1, y1, pad_l=64, pad_b=52, pad_t=84):
 def nice_max(v):
     if v <= 0:
         return 1
-    import math
     exp = math.floor(math.log10(v))
     base = v / (10 ** exp)
     for b in (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
@@ -185,25 +206,27 @@ def nice_max(v):
 def chart_peaks():
     W, H = 1600, 860
     img, d = canvas(W, H)
-    title(d, "Пиковая пропускная способность: .NET vs Rust",
-          "0.5 CPU сервис / 1 CPU БД · CQRS split: 0.5 CPU command + 0.5 query, 3 БД по 0.5 CPU · 0 ошибок · k3s, Orange Pi RK3588")
+    title(d, "Пиковая пропускная способность: .NET, Rust и Go",
+          "Сервис 0.5 CPU, PostgreSQL 1 CPU · исключение: Rust CQRS split — 2 сервиса и 3 экземпляра PostgreSQL по 0.5 CPU")
     specs = [
-        ("write", "Запись (send), msg/s", "Rust Single к .NET: ×7.0", 400),
-        ("read", "Чтение (recent), rps", "Rust Single к .NET: ×6.1", 1600),
-        ("mixed", "Смесь 50/50, rps", "Rust Single к .NET: ×9.8", 750),
+        ("write", "Запись (send), msg/s", 400),
+        ("read", "Чтение (recent), rps", 1600),
+        ("mixed", "Смесь 50/50, rps", 750),
     ]
     gap = 28
     pw = (W - 128 - 2 * gap) / 3
-    for idx, (key, ttl, note, ymax) in enumerate(specs):
+    for idx, (key, ttl, ymax) in enumerate(specs):
         x0 = 64 + idx * (pw + gap)
         x1 = x0 + pw
         y0, y1 = 150, 760
-        panel(d, x0, y0, x1, y1, ttl, note)
+        ratio = max(PER_LEVEL[key]["Go Budget CQRS"]) / max(PER_LEVEL[key][".NET"])
+        panel(d, x0, y0, x1, y1, ttl, f"Go Budget CQRS к .NET: ×{ratio:.1f}")
         axx, rx, top, bottom = panel_axes(x0, y0, x1, y1)
-        y_grid(d, axx, rx, top, bottom, nice_max(ymax))
         vals = [max(PER_LEVEL[key][n]) for n in NAMES]
-        bars(d, axx, rx, top, bottom, vals, COLORS, nice_max(ymax),
-             labels=[".NET", "Single", "BCQRS", "CQRS"])
+        ym = nice_max(max(ymax, max(vals) * 1.07))
+        y_grid(d, axx, rx, top, bottom, ym)
+        bars(d, axx, rx, top, bottom, vals, COLORS, ym,
+             labels=[".NET", "Rust Single", "Rust BCQRS", "Go BCQRS", "Rust CQRS"])
     legend(d, [(c, n) for c, n in zip(COLORS, NAMES)], y=810, W=W, size=16)
     done(img, "01-throughput-peaks.png")
 
@@ -213,7 +236,7 @@ def chart_concurrency():
     W, H = 1600, 900
     img, d = canvas(W, H)
     title(d, "Пропускная способность по числу соединений",
-          "Тот же тест: уровни 1→32, по 15 с; 0 ошибок; .NET — 0.5 CPU / 1 CPU БД, Rust Single и Budget CQRS — 0.5/1, CQRS split — 0.5+0.5, БД по 0.5")
+          "Уровни 1→32, по 15 с · сервис 0.5 CPU / PostgreSQL 1 CPU, кроме Rust CQRS split (лимиты указаны в отчёте)")
     specs = [
         ("write", "Запись (send), msg/s", 420),
         ("read", "Чтение (recent), rps", 1600),
@@ -227,7 +250,7 @@ def chart_concurrency():
         y0, y1 = 150, 780
         panel(d, x0, y0, x1, y1, ttl)
         axx, rx, top, bottom = panel_axes(x0, y0, x1, y1)
-        ym = nice_max(ymax)
+        ym = nice_max(max(ymax, max(map(max, PER_LEVEL[key].values())) * 1.07))
         y_grid(d, axx, rx, top, bottom, ym)
         n = len(CONC)
         for i, xv in enumerate(CONC):
@@ -256,13 +279,13 @@ def chart_visibility():
     W, H = 1400, 780
     img, d = canvas(W, H)
     title(d, "Видимость сообщения адресату: send → первое появление ID",
-          "20 msg/s × 30 с · 3 повтора · полное окно max(t0)+30 с+15 с · опрос inbox 100 мс · 600/600/600, late/unseen = 0")
+          "Цель 20 msg/s × 30 с · 3 повтора · дедлайн 30 с · опрос inbox с паузой 100 мс · доля наблюдений — в отчёте")
     x0, y0, x1, y1 = 64, 150, W - 64, 660
-    panel(d, x0, y0, x1, y1, "Задержка send → inbox @TE (медианы 3 повторов), мс", "Первые четыре — inbox на своём процессе/Command; последняя — recent на Query (реплика)")
+    panel(d, x0, y0, x1, y1, "Send → видимость (медианы 3 повторов), мс", "Inbox тестового получателя; последняя группа — recent на реплике, не inbox")
     axx, rx, top, bottom = panel_axes(x0, y0, x1, y1, pad_b=64, pad_t=96)
-    ymax = 400
+    ymax = nice_max(max(400, max(row[3] for row in VIS) * 1.07))
     y_grid(d, axx, rx, top, bottom, ymax)
-    groups = [VIS[0], VIS[1], VIS[2], VIS[3], VIS[4]]
+    groups = VIS
     # percentile series (p50, p95, p99) — 3 бара на группу, оттенки цвета группы
     n = len(groups)
     slot = (rx - axx) / n
@@ -299,16 +322,16 @@ def chart_http_vs_vis():
     W, H = 1200, 740
     img, d = canvas(W, H)
     title(d, "HTTP-ответ ≠ доставка: p50, мс",
-          "send → HTTP 200 vs send → первое появление ID у адресата (inbox @TE / реплика Query)")
+          "Send → подтверждение HTTP и send → первое наблюдение ID (inbox или recent на реплике)")
     rows = VIS
     x0, y0, x1, y1 = 64, 150, W - 64, 620
     panel(d, x0, y0, x1, y1, "Где заканчивается HTTP и начинается видимость",
-          "Одинаковый поток 20 msg/s; t0 — монотонный перед send")
+          "Заданный поток 20 msg/s; в одном повторе .NET фактически 16 msg/s")
     axx = 390
     rx = x1 - 80
     top = y0 + 96
     bottom = y1 - 40
-    vmax = 400
+    vmax = nice_max(max(200, max(row[1] for row in rows) * 1.15, max(HTTP_P50.values()) * 1.15))
     # вертикальные gridlines
     for i in range(6):
         v = vmax * i / 5
@@ -334,7 +357,7 @@ def chart_http_vs_vis():
     d.ellipse([cx * S, (ly - 7) * S, (cx + 14) * S, (ly + 7) * S], fill=C_HTTP)
     d.text(((cx + 22) * S, ly * S), "HTTP ack", font=font(15), fill=TEXT, anchor="lm")
     cx += 150
-    d.text((cx * S, ly * S), "видимость адресату — цвет конфигурации (как на графике 1; светлый — реплика)",
+    d.text((cx * S, ly * S), "видимость ID — цвет конфигурации (светлый — recent на реплике)",
            font=font(15), fill=MUTED, anchor="lm")
     done(img, "04-http-vs-visibility.png")
 
@@ -379,6 +402,7 @@ def chart_scaling():
 
 
 if __name__ == "__main__":
+    add_go_results()
     chart_peaks()
     chart_concurrency()
     chart_visibility()

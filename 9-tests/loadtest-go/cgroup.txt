@@ -1,0 +1,372 @@
+=== write-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797443704
+cpu.max 50000 100000
+cpu.stat usage_usec 75094
+user_usec 42444
+system_usec 32649
+nr_periods 25
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+memory.current 4050944
+memory.peak 7999488
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797443705247635047
+cpu.max 100000 100000
+cpu.stat usage_usec 8847571
+user_usec 5806643
+system_usec 3040928
+nr_periods 341
+nr_throttled 9
+throttled_usec 182634
+nr_bursts 0
+burst_usec 0
+memory.current 79532032
+memory.peak 86757376
+memory.max max
+=== write-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797443813
+cpu.max 50000 100000
+cpu.stat usage_usec 44409211
+user_usec 23977965
+system_usec 20431245
+nr_periods 946
+nr_throttled 758
+throttled_usec 140866442
+nr_bursts 0
+burst_usec 0
+memory.current 12791808
+memory.peak 16302080
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797443813918208908
+cpu.max 100000 100000
+cpu.stat usage_usec 45251084
+user_usec 28537099
+system_usec 16713984
+nr_periods 1291
+nr_throttled 35
+throttled_usec 647032
+nr_bursts 0
+burst_usec 0
+memory.current 239419392
+memory.peak 243228672
+memory.max max
+=== read-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797443815
+cpu.max 50000 100000
+cpu.stat usage_usec 44428524
+user_usec 23986054
+system_usec 20442470
+nr_periods 948
+nr_throttled 758
+throttled_usec 140866442
+nr_bursts 0
+burst_usec 0
+memory.current 12808192
+memory.peak 16384000
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797443815602307489
+cpu.max 100000 100000
+cpu.stat usage_usec 45280174
+user_usec 28555298
+system_usec 16724875
+nr_periods 1296
+nr_throttled 35
+throttled_usec 647032
+nr_bursts 0
+burst_usec 0
+memory.current 243154944
+memory.peak 245223424
+memory.max max
+=== read-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797443923
+cpu.max 50000 100000
+cpu.stat usage_usec 87826541
+user_usec 44166772
+system_usec 43659769
+nr_periods 1868
+nr_throttled 1475
+throttled_usec 248306356
+nr_bursts 0
+burst_usec 0
+memory.current 13238272
+memory.peak 16941056
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797443923615064492
+cpu.max 100000 100000
+cpu.stat usage_usec 75233722
+user_usec 53914719
+system_usec 21319002
+nr_periods 2252
+nr_throttled 57
+throttled_usec 1306083
+nr_bursts 0
+burst_usec 0
+memory.current 240803840
+memory.peak 265428992
+memory.max max
+=== mixed-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797443924
+cpu.max 50000 100000
+cpu.stat usage_usec 87846818
+user_usec 44170132
+system_usec 43676686
+nr_periods 1870
+nr_throttled 1475
+throttled_usec 248306356
+nr_bursts 0
+burst_usec 0
+memory.current 12935168
+memory.peak 16941056
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797443925108911891
+cpu.max 100000 100000
+cpu.stat usage_usec 75310460
+user_usec 53964151
+system_usec 21346309
+nr_periods 2257
+nr_throttled 57
+throttled_usec 1306083
+nr_bursts 0
+burst_usec 0
+memory.current 240242688
+memory.peak 265428992
+memory.max max
+=== mixed-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444033
+cpu.max 50000 100000
+cpu.stat usage_usec 131867043
+user_usec 67859140
+system_usec 64007903
+nr_periods 2789
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 14831616
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444033674672735
+cpu.max 100000 100000
+cpu.stat usage_usec 112346997
+user_usec 79315325
+system_usec 33031672
+nr_periods 3243
+nr_throttled 80
+throttled_usec 1636365
+nr_bursts 0
+burst_usec 0
+memory.current 364077056
+memory.peak 368357376
+memory.max max
+=== visibility-r1-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444034
+cpu.max 50000 100000
+cpu.stat usage_usec 131883808
+user_usec 67860843
+system_usec 64022964
+nr_periods 2791
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 14598144
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444035187614696
+cpu.max 100000 100000
+cpu.stat usage_usec 112375799
+user_usec 79323161
+system_usec 33052638
+nr_periods 3247
+nr_throttled 80
+throttled_usec 1636365
+nr_bursts 0
+burst_usec 0
+memory.current 364150784
+memory.peak 368357376
+memory.max max
+=== visibility-r1-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444113
+cpu.max 50000 100000
+cpu.stat usage_usec 135069655
+user_usec 69454527
+system_usec 65615128
+nr_periods 3529
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 11784192
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444113914857314
+cpu.max 100000 100000
+cpu.stat usage_usec 119739421
+user_usec 84960733
+system_usec 34778688
+nr_periods 4003
+nr_throttled 100
+throttled_usec 1966931
+nr_bursts 0
+burst_usec 0
+memory.current 367685632
+memory.peak 403935232
+memory.max max
+=== visibility-r2-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444115
+cpu.max 50000 100000
+cpu.stat usage_usec 135098605
+user_usec 69460612
+system_usec 65637992
+nr_periods 3531
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 11763712
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444115619444314
+cpu.max 100000 100000
+cpu.stat usage_usec 119802690
+user_usec 84996788
+system_usec 34805901
+nr_periods 4005
+nr_throttled 100
+throttled_usec 1966931
+nr_bursts 0
+burst_usec 0
+memory.current 371077120
+memory.peak 403935232
+memory.max max
+=== visibility-r2-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444193
+cpu.max 50000 100000
+cpu.stat usage_usec 138027220
+user_usec 70808531
+system_usec 67218689
+nr_periods 4267
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 11821056
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444194212491248
+cpu.max 100000 100000
+cpu.stat usage_usec 125195602
+user_usec 88765983
+system_usec 36429618
+nr_periods 4767
+nr_throttled 100
+throttled_usec 1966931
+nr_bursts 0
+burst_usec 0
+memory.current 370892800
+memory.peak 403935232
+memory.max max
+=== visibility-r3-before ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444195
+cpu.max 50000 100000
+cpu.stat usage_usec 138050896
+user_usec 70818669
+system_usec 67232226
+nr_periods 4270
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 11665408
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444195694187985
+cpu.max 100000 100000
+cpu.stat usage_usec 125276084
+user_usec 88810189
+system_usec 36465895
+nr_periods 4770
+nr_throttled 100
+throttled_usec 1966931
+nr_bursts 0
+burst_usec 0
+memory.current 371105792
+memory.peak 403935232
+memory.max max
+=== visibility-r3-after ===
+app chat-go
+68e3d5d8-75c2-4fbe-8094-0c96e17743e8   sha256:b88b4d792acaf06df9b1dc35eddf62430d057804d080961f6fa81248b6376f88   1
+1797444274
+cpu.max 50000 100000
+cpu.stat usage_usec 140704996
+user_usec 72200625
+system_usec 68504370
+nr_periods 5001
+nr_throttled 2229
+throttled_usec 396558852
+nr_bursts 0
+burst_usec 0
+memory.current 11313152
+memory.peak 18702336
+memory.max max
+app chat-pg
+9f0b412c-269a-4755-b647-704d1ef41de2   sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935   0
+1797444274748875177
+cpu.max 100000 100000
+cpu.stat usage_usec 131015666
+user_usec 93006134
+system_usec 38009531
+nr_periods 5534
+nr_throttled 100
+throttled_usec 1966931
+nr_bursts 0
+burst_usec 0
+memory.current 374439936
+memory.peak 403935232
+memory.max max

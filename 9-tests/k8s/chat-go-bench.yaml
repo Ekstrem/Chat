@@ -1,0 +1,119 @@
+# Disposable Messages.Go benchmark on the isolated k3s test nodes only.
+# Create Secret benchmark-postgres in chat-go-bench-11b426f before applying.
+# Keys: POSTGRES_PASSWORD and DSN (postgres://chatbench:<password>@chat-pg:5432/chat_go?sslmode=disable).
+# Images are preloaded on k3s-server. Pin/verify the actual image IDs in the run receipt.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chat-go-bench-11b426f
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-pg
+  namespace: chat-go-bench-11b426f
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: chat-pg}}
+  template:
+    metadata: {labels: {app: chat-pg}}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: k3s-server}
+      containers:
+      - name: postgres
+        image: postgres:16
+        imagePullPolicy: Never
+        env:
+        - {name: POSTGRES_USER, value: chatbench}
+        - {name: POSTGRES_DB, value: chat_go}
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: benchmark-postgres, key: POSTGRES_PASSWORD}}
+        # The node has less than one unreserved core. Keep the 1 CPU hard cap.
+        resources: {requests: {cpu: 500m}, limits: {cpu: "1"}}
+        readinessProbe:
+          exec: {command: [pg_isready, -h, 127.0.0.1, -U, chatbench, -d, chat_go]}
+          periodSeconds: 2
+        volumeMounts:
+        - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+      - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-pg
+  namespace: chat-go-bench-11b426f
+spec:
+  selector: {app: chat-pg}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-go
+  namespace: chat-go-bench-11b426f
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: chat-go}}
+  template:
+    metadata: {labels: {app: chat-go}}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: k3s-server}
+      containers:
+      - name: messages
+        image: localhost/chat-go-bench:11b426f
+        imagePullPolicy: Never
+        env:
+        - {name: DEPLOYMENT_PROFILE, value: budgetCQRS}
+        - {name: SERVER_PORT, value: "8090"}
+        - name: COMMAND_STORE_CONNECTION
+          valueFrom: {secretKeyRef: {name: benchmark-postgres, key: DSN}}
+        - name: READ_STORE_CONNECTION
+          valueFrom: {secretKeyRef: {name: benchmark-postgres, key: DSN}}
+        resources: {requests: {cpu: 500m}, limits: {cpu: 500m}}
+        startupProbe:
+          httpGet: {path: /hc, port: 8090}
+          periodSeconds: 2
+          failureThreshold: 40
+        readinessProbe:
+          httpGet: {path: /hc, port: 8090}
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-go
+  namespace: chat-go-bench-11b426f
+spec:
+  selector: {app: chat-go}
+  ports: [{port: 8090, targetPort: 8090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: benchmark-ingress
+  namespace: chat-go-bench-11b426f
+spec:
+  podSelector: {matchLabels: {app: chat-go}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - ipBlock: {cidr: 10.42.1.0/32}  # k3s-worker1 Flannel source after ClusterIP DNAT/SNAT
+    ports: [{port: 8090, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-ingress
+  namespace: chat-go-bench-11b426f
+spec:
+  podSelector: {matchLabels: {app: chat-pg}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {matchLabels: {app: chat-go}}
+    ports: [{port: 5432, protocol: TCP}]

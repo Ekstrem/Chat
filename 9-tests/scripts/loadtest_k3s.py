@@ -53,7 +53,7 @@ def percentile(sorted_vals, p):
 
 class Stage:
     def __init__(self, mode, concurrency, secs, base_host, base_port, product, role, to,
-                 write_ratio, text_size, read_host=None, read_port=None):
+                 write_ratio, text_size, read_host=None, read_port=None, validate_send=False):
         self.mode = mode
         self.concurrency = concurrency
         self.secs = secs
@@ -66,6 +66,7 @@ class Stage:
         self.to = to
         self.write_ratio = write_ratio
         self.text_size = text_size
+        self.validate_send = validate_send
         self.stop = threading.Event()
         self.lats = []
         self.err_codes = {}
@@ -102,15 +103,23 @@ class Stage:
             use = conn if do_write else rconn
             t0 = time.perf_counter()
             try:
-                status, _ = self._request(use, rnd)
+                status, data = self._request(use, rnd)
                 dt = (time.perf_counter() - t0) * 1000.0
+                outcome = status
+                if status == 200 and do_write and self.validate_send:
+                    try:
+                        payload = json.loads(data)
+                        if payload.get("success") is not True or not uuid.UUID(payload["messageId"]).int:
+                            outcome = "send:rejected"
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        outcome = "send:invalid-result"
                 with self.lock:
-                    if status == 200:
+                    if outcome == 200:
                         self.ok += 1
                         self.lats.append(dt)
                     else:
                         self.err += 1
-                        self.err_codes[status] = self.err_codes.get(status, 0) + 1
+                        self.err_codes[outcome] = self.err_codes.get(outcome, 0) + 1
             except Exception as e:  # noqa: BLE001
                 dt = (time.perf_counter() - t0) * 1000.0
                 with self.lock:
@@ -179,18 +188,20 @@ def main():
     ap.add_argument("--write-ratio", type=float, default=0.5)
     ap.add_argument("--text-size", type=int, default=60)
     ap.add_argument("--pause", type=float, default=3)
+    ap.add_argument("--validate-send", action="store_true", help="Require send success and a nonzero UUID, not just HTTP 200")
     args = ap.parse_args()
 
     levels = [int(x) for x in args.levels.split(",") if x.strip()]
     print(json.dumps({"event": "plan", "mode": args.mode, "levels": levels, "secs": args.secs,
                       "write_ratio": args.write_ratio, "text_size": args.text_size,
+                      "validate_send": args.validate_send,
                       "host": args.host, "port": args.port,
                       "read_host": args.read_host or args.host,
                       "read_port": args.read_port or args.port}), flush=True)
     for i, lvl in enumerate(levels):
         s = Stage(args.mode, lvl, args.secs, args.host, args.port, args.product, args.role, args.to,
                   args.write_ratio, args.text_size,
-                  args.read_host or None, args.read_port or None)
+                  args.read_host or None, args.read_port or None, args.validate_send)
         res = s.run()
         print(json.dumps(res), flush=True)
         if i < len(levels) - 1:
