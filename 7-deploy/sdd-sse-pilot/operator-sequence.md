@@ -47,7 +47,7 @@ fi
 K scale deployment/postgres --replicas=1 && K rollout status deployment/postgres --timeout=120s
 ```
 
-Перед запуском `access`: проверить Bound для **того же UID PVC**, успешные SCRAM-подключения обеих отдельных ролей и отказ PostgreSQL при неверном пароле. Зафиксировать `system_identifier`, PVC UID и привязанный PV UID. При частичном bootstrap не очищать PVC автоматически. Только после этого:
+Перед запуском `access`: проверить Bound для **того же UID PVC**, успешные SCRAM-подключения обеих отдельных ролей и отказ PostgreSQL при неверном пароле. Зафиксировать `system_identifier`, PVC UID и привязанный PV UID. На том же сервере получить [read-only PASS разделения двух ролей и баз](README.md#квитанция-do-p2-разделение-баз-и-ролей). При частичном bootstrap не очищать PVC автоматически. Только после этого:
 
 ```bash
 K scale deployment/access --replicas=1 && K rollout status deployment/access --timeout=120s

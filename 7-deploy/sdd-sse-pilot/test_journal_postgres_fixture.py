@@ -18,6 +18,7 @@ from compare_journal import compare, validate
 PROBE = Path(__file__).with_name('journal_witness.sql').resolve()
 COMMAND_PROBE = PROBE.with_name('command_schema_witness.sql')
 RUST_PROBE = PROBE.with_name('rust_migration_witness.sql')
+ROLES_PROBE = PROBE.with_name('database_roles_witness.sql')
 PREFIX = 'do168-synthetic-postgres-'
 
 
@@ -26,6 +27,7 @@ def uid(n):
 
 
 def exercise(query):
+    exercise_database_roles(query)
     query('CREATE DATABASE messages_sdd;', database='postgres')
     query('''CREATE SCHEMA "ReadModel";
       CREATE TABLE "ReadModel"."integration_events" (
@@ -114,6 +116,49 @@ def exercise(query):
     exercise_rust_history(query, system_id)
 
 
+def exercise_database_roles(query):
+    def sql(text):
+        return query(text, database='postgres')
+
+    system_id = sql('SELECT system_identifier FROM pg_catalog.pg_control_system();')
+
+    def receipt(expected_system=system_id, *, database='postgres'):
+        return json.loads(query(args=['-v', f'system_id={expected_system}', '-f', str(ROLES_PROBE)],
+                                database=database))
+
+    assert receipt()['result'] == 'STOP', 'accepted absent service databases'
+    sql('CREATE ROLE messages_sdd LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; '
+        'CREATE ROLE access_sdd LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;')
+    sql('CREATE DATABASE messages_sdd OWNER messages_sdd;')
+    sql('CREATE DATABASE access_sdd OWNER access_sdd;')
+    assert receipt()['result'] == 'STOP', 'accepted default PUBLIC CONNECT'
+    sql('REVOKE CONNECT ON DATABASE messages_sdd, access_sdd FROM PUBLIC;')
+    expected = dict(result='PASS', scope='DO-P2/database-roles-only', systemId=system_id,
+                    serverVersionNum=int(sql('SHOW server_version_num;')))
+    assert receipt() == expected
+    assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
+    assert receipt(database='messages_sdd')['result'] == 'STOP'
+    for changed, undo in (
+        ('GRANT CONNECT ON DATABASE messages_sdd TO access_sdd;',
+         'REVOKE CONNECT ON DATABASE messages_sdd FROM access_sdd;'),
+        ('REVOKE CONNECT ON DATABASE messages_sdd FROM messages_sdd;',
+         'GRANT CONNECT ON DATABASE messages_sdd TO messages_sdd;'),
+        ('ALTER ROLE messages_sdd CREATEDB;', 'ALTER ROLE messages_sdd NOCREATEDB;'),
+        ('ALTER DATABASE access_sdd OWNER TO sdd_admin;', 'ALTER DATABASE access_sdd OWNER TO access_sdd;'),
+        ('ALTER DATABASE access_sdd ALLOW_CONNECTIONS false;', 'ALTER DATABASE access_sdd ALLOW_CONNECTIONS true;'),
+        ('GRANT pg_read_all_data TO messages_sdd;', 'REVOKE pg_read_all_data FROM messages_sdd;'),
+        ("ALTER DATABASE postgres SET password_encryption = 'md5';",
+         'ALTER DATABASE postgres RESET password_encryption;'),
+    ):
+        sql(changed)
+        assert receipt()['result'] == 'STOP', f'accepted changed fixture: {changed}'
+        sql(undo)
+        assert receipt() == expected
+    sql('DROP DATABASE access_sdd;')
+    sql('DROP DATABASE messages_sdd;')
+    sql('DROP ROLE access_sdd, messages_sdd;')
+
+
 def exercise_command_index(query, system_id):
     query('CREATE ROLE messages_sdd NOSUPERUSER; GRANT CREATE ON DATABASE messages_sdd TO messages_sdd;')
     query('''SET ROLE messages_sdd; CREATE SCHEMA "Commands";
@@ -186,7 +231,7 @@ def exercise_rust_history(query, system_id):
 
 
 def run_fixture(bin_dir):
-    for probe in (PROBE, COMMAND_PROBE, RUST_PROBE):
+    for probe in (PROBE, COMMAND_PROBE, RUST_PROBE, ROLES_PROBE):
         if not probe.is_file():
             raise FileNotFoundError(probe)
     suffix = '.exe' if os.name == 'nt' else ''
@@ -247,7 +292,7 @@ def main():
     if not __debug__:
         p.error('run the fixture with assertions enabled')
     run_fixture(args.pg_bin)
-    print('PASS: isolated command index, SQLx history and journal witnesses; database stopped')
+    print('PASS: isolated database roles, command index, SQLx history and journal witnesses; database stopped')
 
 
 if __name__ == '__main__':
