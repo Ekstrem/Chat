@@ -1,14 +1,17 @@
 import unittest
 
-from check_messages_endpoint import current_endpoint, stopped_endpoint
+from check_messages_endpoint import CONFIG, current_endpoint, stopped_endpoint
 from check_network_objects import check as check_network
 from check_rollback_handoff import handoff
 from compare_journal import compare as compare_journal
 from check_postgres_storage import compare as compare_storage
+from check_sse_ready import CONTROL_PRODUCT, PRODUCT, admission
+from render import IMAGES
 from test_compare_journal import sample
 from test_check_postgres_storage import receipt
 from test_check_messages_endpoint import captures as endpoint_captures, stopped_captures
 from test_check_network_objects import captures as network_captures, UID, OTHER_UID
+from test_check_sse_ready import fixture
 
 
 def captures():
@@ -38,7 +41,15 @@ def captures():
     ns, policies, services = network_captures()
     net = [check_network(ns, UID, policies, services, run_id=timeline['runId'], phase=phase, observed_at=when)
            for phase, when in (('rust', '2026-01-01T00:00:00Z'), ('dotnet', '2026-01-01T00:00:06Z'))]
-    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net]
+    rust_ready = dict(ready, phase='rust', podUid=timeline['rustPodUid'], generation=storage_rust['messagesGeneration'],
+                      imageRef=IMAGES['rust'], imageID=CONFIG['rust'], observedAt='2026-01-01T00:00:00Z')
+    admissions = []
+    for endpoint, stamp in ((rust_ready, '2026-01-01T00:00:00Z'), (ready, '2026-01-01T00:00:06Z')):
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        admissions.append(admission(endpoint, endpoint['phase'], timeline['runId'], UID, fixture(PRODUCT),
+                                    fixture(CONTROL_PRODUCT), read=lambda *_: next(replies), now=1000,
+                                    clock=lambda: stamp))
+    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net, *admissions]
 
 
 class TestHandoff(unittest.TestCase):
@@ -56,6 +67,25 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['journalOid'], data[0]['journalOid'])
         self.assertEqual(report['namespaceUid'], UID)
         self.assertEqual(report['networkDotnetObservedAt'], data[9]['observedAt'])
+        self.assertEqual(report['dotnetAdmissionFinishedAt'], data[11]['finishedAt'])
+
+    def test_rejects_complete_admission_from_another_pod_run_or_generation(self):
+        for field, value in (('podUid', 'unrelated'), ('runId', OTHER_UID), ('generation', 9),
+                             ('imageRef', IMAGES['rust']), ('checks', [{'check': 'health', 'status': 200}])):
+            data = captures()
+            data[11][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'admission receipt is for another endpoint'):
+                handoff(*data)
+
+    def test_admission_not_reusable_from_other_phase_or_readiness_capture(self):
+        data = captures()
+        data[11]['endpointObservedAt'] = '2026-01-01T00:00:03Z'
+        with self.assertRaisesRegex(ValueError, 'admission captures do not match'):
+            handoff(*data)
+        data = captures()
+        data[10]['finishedAt'] = '2026-01-01T00:00:02Z'
+        with self.assertRaisesRegex(ValueError, 'admission captures do not match'):
+            handoff(*data)
 
     def test_unchanged_specs_do_not_hide_a_recreated_service_or_policy(self):
         for inventory in (1, 2):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join previously captured DO-P3/P4 input witnesses, not SSE observations."""
+"""Join DO-P3/P4 input witnesses; do not make or attest a replay request."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ from check_messages_endpoint import matches_image_id
 from check_network_objects import compare_phases as compare_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
+from check_sse_ready import check_admission
 from compare_journal import compare as compare_journal, match_initial_database
 from pilot_time import observed_utc
 from render import IMAGES, NS
@@ -23,7 +24,7 @@ def journal_window(order, phase, receipt):
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
-            network_rust, network_dotnet):
+            network_rust, network_dotnet, admission_rust, admission_dotnet):
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
     match_initial_database(journal_rust, database_roles)
@@ -51,7 +52,7 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
 
     # Database timestamps only order the two SQL witnesses within PostgreSQL.
     # Cross-system ordering uses witnessed query intervals on the operator clock.
-    _, a_before = journal_window(order, 'rust', journal_rust)
+    start_before, a_before = journal_window(order, 'rust', journal_rust)
     a_after, _ = journal_window(order, 'dotnet', journal_dotnet)
     s_before = observed_utc(storage['beforeAt'])
     s_after = observed_utc(storage['afterAt'])
@@ -63,10 +64,21 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'journal and storage captures do not bracket the recorded rollback')
     compare_network(network_rust, network_dotnet, run_id=run_id, namespace_uid=order['namespaceUid'],
                     rust_absent=old_absent, dotnet_ready=dotnet_ready)
+    _, rust_admitted = check_admission(admission_rust, phase='rust', run_id=run_id, namespace_uid=order['namespaceUid'],
+                                       deployment_uid=order['messagesDeploymentUid'], generation=prior_generation,
+                                       pod_uid=order['rustPodUid'])
+    dotnet_admission_start, _ = check_admission(admission_dotnet, phase='dotnet', run_id=run_id,
+                                                namespace_uid=order['namespaceUid'], deployment_uid=ready['deploymentUid'],
+                                                generation=ready['generation'], pod_uid=ready['podUid'])
+    require(rust_admitted <= start_before and dotnet_ready <= dotnet_admission_start
+            and observed_utc(admission_dotnet['endpointObservedAt']) == dotnet_ready
+            and admission_dotnet['imageID'] == ready['imageID'], 'admission captures do not match the recorded phases')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
             'networkDotnetObservedAt': network_dotnet['observedAt'],
+            'rustAdmissionFinishedAt': admission_rust['finishedAt'],
+            'dotnetAdmissionFinishedAt': admission_dotnet['finishedAt'],
             'eventIdA': journal_rust['eventA'], 'eventIdB': journal['eventIdB'],
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
              'messagesDatabaseOid': journal_rust['databaseOid'], 'journalOid': journal_rust['journalOid'],
@@ -83,13 +95,14 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
-                 'database_roles', 'network_rust', 'network_dotnet'):
+                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet'):
         p.add_argument(name, type=Path)
     args = p.parse_args()
     try:
         payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
-            args.ready, args.database_roles, args.network_rust, args.network_dotnet)]
+            args.ready, args.database_roles, args.network_rust, args.network_dotnet, args.admission_rust,
+            args.admission_dotnet)]
         result = handoff(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')

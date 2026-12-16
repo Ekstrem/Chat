@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """DO-P2 HTTP readiness only: fixed isolated loopback forward, no send or replay."""
 
+import argparse
 import base64
+from datetime import datetime, timezone
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import time
+
+from check_messages_endpoint import matches_image_id
+from check_network_objects import canonical_uid
+from pilot_time import observed_utc
+from render import IMAGES, NS
 
 HOST = "127.0.0.1"
 PORT = 18180
@@ -18,6 +26,10 @@ STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
 PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
 PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
+SCOPE = 'DO-P2/sse-admission-only'
+CHECKS = [{'check': 'health', 'status': 200}, {'check': 'no-token', 'status': 401},
+          {'check': 'other-product', 'status': 403}, {'check': 'own-product', 'status': 200, 'eventStream': True}]
+ENDPOINT_FIELDS = ('phase', 'deploymentUid', 'generation', 'podUid', 'imageRef', 'imageID', 'port')
 
 
 def canonical_segment(part):
@@ -100,8 +112,61 @@ def preflight(own, control, *, read=headers_only, now=None):
     return {"result": "PASS", "checks": checks}
 
 
+def endpoint_identity(endpoint, phase):
+    if (phase not in ('rust', 'dotnet') or (endpoint['result'], endpoint['phase'], endpoint['namespace'],
+                                           endpoint['imageRef'], endpoint['port'])
+            != ('PASS', phase, NS, IMAGES[phase], 8080) or not matches_image_id(phase, endpoint['imageID'])
+            or type(endpoint['generation']) is not int or endpoint['generation'] <= 0
+            or not all(isinstance(endpoint[k], str) and endpoint[k] for k in ('deploymentUid', 'podUid'))):
+        raise ValueError('invalid ready Messages endpoint')
+    return {key: endpoint[key] for key in ENDPOINT_FIELDS}
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def admission(endpoint, phase, run_id, namespace_uid, own, control, *, read=headers_only, now=None, clock=utc_now):
+    if not canonical_uid(run_id) or not canonical_uid(namespace_uid):
+        raise ValueError('invalid pilot run or namespace UID')
+    identity = endpoint_identity(endpoint, phase)
+    start = clock()
+    if observed_utc(start) < observed_utc(endpoint['observedAt']):
+        raise ValueError('admission starts before confirmed endpoint readiness')
+    result = preflight(own, control, read=read, now=now)
+    finish = clock()
+    if observed_utc(finish) < observed_utc(start):
+        raise ValueError('operator clock moved backwards during admission')
+    return {**result, **identity, 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
+            'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish}
+
+
+def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
+    if ((receipt['result'], receipt['scope'], receipt['runId'], receipt['namespaceUid'], receipt['phase'],
+         receipt['deploymentUid'], receipt['generation'], receipt['podUid'], receipt['imageRef'], receipt['port'])
+            != ('PASS', SCOPE, run_id, namespace_uid, phase, deployment_uid, generation, pod_uid, IMAGES[phase], 8080)
+            or type(receipt['generation']) is not int or not matches_image_id(phase, receipt['imageID'])
+            or receipt['checks'] != CHECKS or receipt['checks'][-1]['eventStream'] is not True):
+        raise ValueError('admission receipt is for another endpoint or not a complete PASS')
+    start, finish = observed_utc(receipt['startedAt']), observed_utc(receipt['finishedAt'])
+    if not observed_utc(receipt['endpointObservedAt']) <= start <= finish:
+        raise ValueError('admission interval does not follow endpoint readiness')
+    return start, finish
+
+
 def main():
-    result = preflight(os.environ.get("SDD_PROBE_JWT"), os.environ.get("SDD_OTHER_PRODUCT_JWT"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('phase', choices=('rust', 'dotnet'))
+    parser.add_argument('endpoint', type=Path)
+    parser.add_argument('--run-id', required=True)
+    parser.add_argument('--namespace-uid', required=True)
+    args = parser.parse_args()
+    try:
+        endpoint = json.loads(args.endpoint.read_text(encoding='utf-8-sig'))
+        result = admission(endpoint, args.phase, args.run_id, args.namespace_uid,
+                           os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        result = {'result': 'STOP', 'scope': SCOPE, 'reason': 'invalid endpoint or admission observation'}
     print(json.dumps(result, separators=(",", ":")))
     return int(result["result"] != "PASS")
 

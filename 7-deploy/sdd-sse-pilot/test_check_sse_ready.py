@@ -5,6 +5,8 @@ import threading
 import unittest
 
 import check_sse_ready as sse
+from test_check_messages_endpoint import captures
+from test_check_network_objects import RUN_ID, UID
 
 
 def encoded(data):
@@ -21,6 +23,28 @@ def fixture(product, **override):
 class TestReadiness(unittest.TestCase):
     own = fixture(sse.PRODUCT)
     other = fixture(sse.CONTROL_PRODUCT)
+
+    def test_admission_requires_endpoint_readiness_before_any_http(self):
+        from check_messages_endpoint import current_endpoint
+        endpoint = current_endpoint('rust', *captures('rust'), observed_at='2026-01-01T00:00:01Z')
+        for phase in ('rust', 'dotnet'):
+            with self.assertRaises(ValueError):
+                sse.admission(endpoint, phase, RUN_ID, UID, self.own, self.other,
+                              read=lambda *_: self.fail('unexpected HTTP call'), now=1000,
+                              clock=lambda: '2026-01-01T00:00:00Z')
+
+    def test_admission_binds_receipt_without_recording_jwt(self):
+        from check_messages_endpoint import current_endpoint
+        now = '2026-01-01T00:00:01Z'
+        endpoint = current_endpoint('dotnet', *captures('dotnet'), observed_at=now)
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        result = sse.admission(endpoint, 'dotnet', RUN_ID, UID, self.own, self.other,
+                               read=lambda *_: next(replies), now=1000, clock=lambda: now)
+        self.assertEqual(result['checks'], sse.CHECKS)
+        self.assertEqual((result['runId'], result['namespaceUid'], result['podUid'], result['scope']),
+                         (RUN_ID, UID, endpoint['podUid'], sse.SCOPE))
+        self.assertNotIn(self.own, json.dumps(result))
+        self.assertNotIn(self.other, json.dumps(result))
 
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),
