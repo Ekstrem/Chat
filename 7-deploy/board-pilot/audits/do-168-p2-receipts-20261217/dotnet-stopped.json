@@ -1,0 +1,1 @@
+{"result":"PASS","phase":"stopped","previousImplementation":"dotnet","namespace":"chat-sdd-pilot","deploymentUid":"5ec94ff1-3c2d-4862-8b45-7313d289b247","generation":3,"previousPodUid":"3648c755-196a-410c-a03a-8adf2cdf144b","previousGeneration":2,"imageRef":"localhost/chat.messages@sha256:e211e8a2a7ca2b36c348b2a646db70f9bec65cdbdfad566c71753795ac27e6fb"}
