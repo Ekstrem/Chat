@@ -322,6 +322,12 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 48a32044427
 
 `dig`, `host` и `nslookup` не найдены в проверенном `PATH` ни одного из четырёх образов. `getent` может показать, что разрешилось имя, но не доказывает требуемые отдельные проверки UDP и TCP 53. Для NET-01/02 ещё нужен подтверждённый прикладной результат либо согласованный клиент **из сети соответствующего pod**, для NET-04 — способ различить протоколы, для NET-05/06 — согласованный синтетический источник. Не добавлять диагностические пакеты в закреплённые образы и не считать port-forward заменой этих проверок. Результат — инвентаризация для выбора метода, не проверка CNI, DNS, подключений или запуска пилота.
 
+### Read-only сверка кандидата DNS для NET-04
+
+`2026-12-16T05:21:43.984379Z`, `k3s-server`: через локальный API сверили только метку namespace `kube-system`, Service `kube-dns`, его EndpointSlice и выбранные поля его целевого pod. ClusterIP `10.43.0.10`, порты Service и Ready EndpointSlice — `UDP/53` и `TCP/53`; EndpointSlice принадлежит UID этого Service. Одна готовая цель с меткой `k8s-app=kube-dns`, без `hostNetwork`. В `Corefile` из `ConfigMap coredns` заявлена зона `cluster.local`. Полные объекты и Corefile не сохранялись.
+
+В `bootstrap.json` из архива [`48a3204`](#актуальный-пакет-ревью-48a3204) отдельно сверили хеш и правило egress: правило для совместного селектора namespace `kubernetes.io/metadata.name=kube-system` и pod `k8s-app=kube-dns` с двумя портами `UDP/TCP 53` одинаково у `messages-flows` и `access-flows`; у `postgres-flows` такого разрешения нет, `default-deny` сохраняется. Это кандидат на согласование, не свидетельство, что kubelet подставит этот ClusterIP, что процесс загрузил именно этот Corefile или что CNI пропустит трафик. DNS-запросов, входа в сетевой namespace pod и изменений ресурсов или Board не было. После ревью повторно сверить адрес и зону, подтвердить DNS-настройки обоих пилотных pod и снять четыре отдельные живые пробы; NET-04 — `NOT VERIFIED`.
+
 ## Ресурсы и место до развёртывания
 
 - Для трёх одновременно работающих Deployment (PostgreSQL, AccessControl, одна версия Messages) архивный рендер даёт суммарные requests **300m CPU / 384 MiB**, limits **3 CPU / 2304 MiB**, заявка `local-path` **2 GiB**. Сценарий не запускает обе версии рядом. Отдельный синтетический источник из [сетевой матрицы `a605e6d`](https://github.com/Ekstrem/Chat/blob/a605e6d32a6790e19fee948891e314e19d7477f7/7-deploy/sdd-sse-pilot/network-witness.md) в эту сумму не входит.
