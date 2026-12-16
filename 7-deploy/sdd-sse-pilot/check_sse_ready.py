@@ -47,7 +47,11 @@ def headers_only(path, token, timeout, *, port=PORT):
     try:
         conn.request("GET", path, headers=headers)
         with conn.getresponse() as r:
-            media = (r.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
+            content_types = r.headers.get_all("Content-Type", [])
+            # A combined header can hide a second type after charset=... .
+            # Require one unambiguous media type for the positive SSE check.
+            media = (content_types[0].split(";", 1)[0].strip().lower()
+                     if len(content_types) == 1 and ',' not in content_types[0] else "")
             return r.status, media
     finally:
         conn.close()

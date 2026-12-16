@@ -91,6 +91,78 @@ class TestReadiness(unittest.TestCase):
                                 (sse.STREAM, None, "Bearer " + self.other),
                                 (sse.STREAM, None, "Bearer " + self.own)])
 
+    def test_waits_for_headers_but_not_for_any_sse_body(self):
+        request_seen = threading.Event()
+        send_headers = threading.Event()
+        close_stream = threading.Event()
+        completed = threading.Event()
+        results = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
+            def do_GET(handler):
+                request_seen.set()
+                if not send_headers.wait(5):
+                    return
+                handler.send_response(200)
+                handler.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+                handler.end_headers()
+                # Do not send even a heartbeat. The caller must not wait for EOF or read a frame.
+                close_stream.wait(5)
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer((sse.HOST, 0), Handler) as server:
+            def probe():
+                try:
+                    results.append(sse.headers_only(sse.STREAM, self.own, 5, port=server.server_port))
+                except Exception as error:
+                    results.append(error)
+                finally:
+                    completed.set()
+
+            handler = threading.Thread(target=server.handle_request, daemon=True)
+            client = threading.Thread(target=probe, daemon=True)
+            handler.start()
+            client.start()
+            try:
+                self.assertTrue(request_seen.wait(2))
+                self.assertFalse(completed.is_set())
+                send_headers.set()
+                self.assertTrue(completed.wait(2), 'admission waited for the SSE body')
+                self.assertEqual(results, [(200, 'text/event-stream')])
+            finally:
+                send_headers.set()
+                close_stream.set()
+                handler.join(5)
+                client.join(5)
+
+    def test_rejects_duplicate_or_combined_content_types(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                handler.send_response(200)
+                for value in content_types:
+                    handler.send_header('Content-Type', value)
+                handler.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        for content_types in (('text/event-stream; charset=utf-8', 'text/html'),
+                              ('text/event-stream; charset=utf-8, text/html',)):
+            with HTTPServer((sse.HOST, 0), Handler) as server:
+                server.timeout = 3
+                worker = threading.Thread(target=server.handle_request, daemon=True)
+                worker.start()
+                try:
+                    status, media = sse.headers_only(sse.STREAM, self.own, 3, port=server.server_port)
+                finally:
+                    worker.join(4)
+            self.assertEqual(status, 200)
+            self.assertEqual(media, '')
+
 
 if __name__ == "__main__":
     unittest.main()
