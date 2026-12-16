@@ -8,14 +8,26 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+from pilot_time import observed_utc
 from render import NS, base
 
 SCOPE = 'DO-P2/network-object-specs-only'
+PHASES = ('bootstrap', 'rust', 'dotnet')
 
 
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def canonical_uid(value):
+    parsed = UUID(value)
+    return parsed.int != 0 and str(parsed) == value
+
+
+def reviewed_objects():
+    return {kind: {obj['metadata']['name']: obj for obj in base() if obj['kind'] == kind}
+            for kind in ('NetworkPolicy', 'Service')}
 
 
 def capture_objects(capture, kind, expected):
@@ -68,13 +80,14 @@ def check_service(actual, reviewed):
     return ips
 
 
-def check(namespace, expected_uid, policies, services):
-    require(str(UUID(expected_uid)) == expected_uid and UUID(expected_uid).int != 0, 'invalid pilot namespace UID')
+def check(namespace, expected_uid, policies, services, *, run_id, phase, observed_at):
+    require(canonical_uid(expected_uid) and canonical_uid(run_id), 'invalid pilot namespace or run UID')
+    require(phase in PHASES, 'unknown capture phase')
+    observed_utc(observed_at)
     meta = namespace['metadata']
     require((namespace['apiVersion'], namespace['kind'], meta['name'], meta['uid'], namespace['status']['phase'])
             == ('v1', 'Namespace', NS, expected_uid, 'Active') and not meta.get('deletionTimestamp'), 'wrong namespace')
-    expected = {kind: {obj['metadata']['name']: obj for obj in base() if obj['kind'] == kind}
-                for kind in ('NetworkPolicy', 'Service')}
+    expected = reviewed_objects()
     checked_policies = capture_objects(policies, 'NetworkPolicy', expected['NetworkPolicy'])
     checked_services = capture_objects(services, 'Service', expected['Service'])
     for name, obj in checked_policies.items():
@@ -84,8 +97,33 @@ def check(namespace, expected_uid, policies, services):
         ips = check_service(obj, expected['Service'][name]['spec'])
         require(not all_ips.intersection(ips), 'repeated ClusterIP across Services')
         all_ips.update(ips)
+    uids = {kind: {name: obj['metadata']['uid'] for name, obj in entries.items()}
+            for kind, entries in (('NetworkPolicy', checked_policies), ('Service', checked_services))}
+    validate_uids(uids, expected_uid)
     return {'result': 'PASS', 'scope': SCOPE, 'namespaceUid': expected_uid,
-            'policies': sorted(checked_policies), 'services': sorted(checked_services)}
+            'runId': run_id, 'phase': phase, 'observedAt': observed_at, 'objectUids': uids}
+
+
+def validate_uids(uids, namespace_uid):
+    expected = reviewed_objects()
+    require(uids.keys() == expected.keys(), 'network object kinds differ')
+    seen = {namespace_uid}
+    for kind, entries in uids.items():
+        require(entries.keys() == expected[kind].keys(), 'network object names differ')
+        for uid in entries.values():
+            require(canonical_uid(uid) and uid not in seen, 'invalid or repeated network object UID')
+            seen.add(uid)
+
+
+def compare_phases(rust, dotnet, *, run_id, namespace_uid, rust_absent, dotnet_ready):
+    require(canonical_uid(namespace_uid), 'invalid pilot namespace UID')
+    for receipt, phase in ((rust, 'rust'), (dotnet, 'dotnet')):
+        require((receipt['result'], receipt['scope'], receipt['runId'], receipt['namespaceUid'], receipt['phase'])
+                == ('PASS', SCOPE, run_id, namespace_uid, phase), 'network receipt is for another run, namespace or phase')
+        validate_uids(receipt['objectUids'], namespace_uid)
+    require(rust['objectUids'] == dotnet['objectUids'], 'network objects were replaced')
+    require(observed_utc(rust['observedAt']) < rust_absent < dotnet_ready <= observed_utc(dotnet['observedAt']),
+            'network captures do not bracket the recorded rollback')
 
 
 def main():
@@ -94,11 +132,15 @@ def main():
     parser.add_argument('policies', type=Path)
     parser.add_argument('services', type=Path)
     parser.add_argument('--namespace-uid', required=True)
+    parser.add_argument('--run-id', required=True)
+    parser.add_argument('--phase', choices=PHASES, required=True)
+    parser.add_argument('--observed-at', required=True)
     args = parser.parse_args()
     try:
         ns, policies, services = [json.loads(p.read_text(encoding='utf-8-sig'))
                                   for p in (args.namespace, args.policies, args.services)]
-        result = check(ns, args.namespace_uid, policies, services)
+        result = check(ns, args.namespace_uid, policies, services, run_id=args.run_id, phase=args.phase,
+                       observed_at=args.observed_at)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         print(json.dumps({'result': 'STOP', 'scope': SCOPE, 'reason': 'incomplete or unexpected network inventory'}))
         return 1

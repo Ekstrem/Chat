@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from check_messages_endpoint import matches_image_id
+from check_network_objects import compare_phases as compare_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
 from compare_journal import compare as compare_journal, match_initial_database
@@ -21,7 +22,8 @@ def journal_window(order, phase, receipt):
     return start, end
 
 
-def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles):
+def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
+            network_rust, network_dotnet):
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
     match_initial_database(journal_rust, database_roles)
@@ -59,8 +61,12 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'timeline does not match the two endpoint observations')
     require(max(a_before, s_before) < old_absent < dotnet_ready <= min(a_after, s_after),
             'journal and storage captures do not bracket the recorded rollback')
+    compare_network(network_rust, network_dotnet, run_id=run_id, namespace_uid=order['namespaceUid'],
+                    rust_absent=old_absent, dotnet_ready=dotnet_ready)
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
+            'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
+            'networkDotnetObservedAt': network_dotnet['observedAt'],
             'eventIdA': journal_rust['eventA'], 'eventIdB': journal['eventIdB'],
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
              'messagesDatabaseOid': journal_rust['databaseOid'], 'journalOid': journal_rust['journalOid'],
@@ -76,13 +82,14 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready', 'database_roles'):
+    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
+                 'database_roles', 'network_rust', 'network_dotnet'):
         p.add_argument(name, type=Path)
     args = p.parse_args()
     try:
         payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
-            args.ready, args.database_roles)]
+            args.ready, args.database_roles, args.network_rust, args.network_dotnet)]
         result = handoff(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')

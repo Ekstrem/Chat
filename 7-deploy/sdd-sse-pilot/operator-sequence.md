@@ -44,10 +44,12 @@ fi
 K get networkpolicy -o json > policies.json &&
 K get services -o json > services.json &&
 K_api get namespace chat-sdd-pilot -o json > namespace.json &&
-python3 -B check_network_objects.py namespace.json policies.json services.json --namespace-uid "$PILOT_NAMESPACE_UID"
+observed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) &&
+python3 -B check_network_objects.py namespace.json policies.json services.json --namespace-uid "$PILOT_NAMESPACE_UID" \
+    --run-id "$PILOT_RUN_ID" --phase bootstrap --observed-at "$observed_at" > network-bootstrap.json
 ```
 
-Требовать `PASS`: четыре политики и три ClusterIP Service совпадают с рендером. Снимки не атомарны, UID проверяется до namespaced вызовов и на последнем снимке; не выполнять параллельных изменений namespace. Это проверка API-объектов, не проверка CNI, фактического трафика или иных средств публикации вне этих списков. Сохранить квитанцию и повторить с новыми снимками перед передачей Rust в опыт и перед reconnect на .NET. При расхождении — `STOP`, не удалять неожиданные объекты без отдельного разбора.
+`PILOT_RUN_ID` — ранее согласованный UUID опыта. Требовать `PASS`: четыре политики и три ClusterIP Service совпадают с рендером. Снимки не атомарны, UID проверяется до namespaced вызовов и на последнем снимке; не выполнять параллельных изменений namespace. Это проверка API-объектов, не проверка CNI, фактического трафика или иных средств публикации вне этих списков. Повторить с новыми снимками и тем же UUID опыта: `--phase rust` в `network-rust.json` перед передачей Rust в опыт и `--phase dotnet` в `network-dotnet.json` после проверки готового .NET endpoint, до reconnect. При расхождении — `STOP`, не удалять неожиданные объекты без отдельного разбора.
 
 2. По [подготовке credentials](README.md#локальная-подготовка-пилотных-учётных-данных) получить два новых строго пилотных Secret. Применить в зафиксированный namespace без вывода тел. Срок машинного JWT должен пережить опыт; никакого `AuthMode=bypass` при истечении.
 3. До первого запуска PostgreSQL снять read-only снимки `ConfigMap postgres-init` и `PVC postgres` через проверенный `K`. Получить `PASS` от [проверки начальных входов](README.md#квитанция-do-p2-входы-начальной-подготовки-postgresql), сохранить UID PVC. Не использовать привязанный или восстановленный том. Затем поднимать по одному компоненту, не раньше готовности предыдущего:

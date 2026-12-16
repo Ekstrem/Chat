@@ -1,19 +1,21 @@
 import unittest
 
 from check_messages_endpoint import current_endpoint, stopped_endpoint
+from check_network_objects import check as check_network
 from check_rollback_handoff import handoff
 from compare_journal import compare as compare_journal
 from check_postgres_storage import compare as compare_storage
 from test_compare_journal import sample
 from test_check_postgres_storage import receipt
 from test_check_messages_endpoint import captures as endpoint_captures, stopped_captures
+from test_check_network_objects import captures as network_captures, UID, OTHER_UID
 
 
 def captures():
     journal_rust, journal_dotnet = sample(1), sample(5)
     storage_rust = receipt('rust', observed_at='2026-01-01T00:00:02Z')
     storage_dotnet = receipt('dotnet', observed_at='2026-01-01T00:00:06Z')
-    timeline = dict(runId=storage_rust['runId'], messagesDeploymentUid=storage_rust['messagesDeploymentUid'],
+    timeline = dict(runId=storage_rust['runId'], namespaceUid=UID, messagesDeploymentUid=storage_rust['messagesDeploymentUid'],
                     rustPodUid=storage_rust['messagesPodUid'], dotnetPodUid=storage_dotnet['messagesPodUid'],
                     rustAbsentAt='2026-01-01T00:00:03Z', dotnetReadyAt='2026-01-01T00:00:04Z')
     timeline['journalWindows'] = {
@@ -33,7 +35,10 @@ def captures():
     ready = current_endpoint('dotnet', deploy, pods, slices, observed_at=timeline['dotnetReadyAt'])
     roles = dict(result='PASS', scope='DO-P2/database-roles-only', systemId=journal_rust['systemId'],
                  messagesDatabaseOid=journal_rust['databaseOid'], serverVersionNum=160016)
-    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles]
+    ns, policies, services = network_captures()
+    net = [check_network(ns, UID, policies, services, run_id=timeline['runId'], phase=phase, observed_at=when)
+           for phase, when in (('rust', '2026-01-01T00:00:00Z'), ('dotnet', '2026-01-01T00:00:06Z'))]
+    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net]
 
 
 class TestHandoff(unittest.TestCase):
@@ -49,6 +54,34 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['postgresInitScriptSha256'], data[2]['scriptSha256'])
         self.assertEqual(report['messagesDatabaseOid'], data[7]['messagesDatabaseOid'])
         self.assertEqual(report['journalOid'], data[0]['journalOid'])
+        self.assertEqual(report['namespaceUid'], UID)
+        self.assertEqual(report['networkDotnetObservedAt'], data[9]['observedAt'])
+
+    def test_unchanged_specs_do_not_hide_a_recreated_service_or_policy(self):
+        for inventory in (1, 2):
+            data = captures()
+            docs = network_captures()
+            docs[inventory]['items'][0]['metadata']['uid'] = OTHER_UID
+            data[9] = check_network(docs[0], UID, *docs[1:], run_id=data[4]['runId'], phase='dotnet',
+                                    observed_at=data[9]['observedAt'])
+            self.assertEqual(data[9]['result'], 'PASS')
+            with self.assertRaisesRegex(ValueError, 'network objects were replaced'):
+                handoff(*data)
+
+    def test_rejects_network_receipts_not_from_this_run_namespace_or_phase(self):
+        for field, value in (('runId', OTHER_UID), ('namespaceUid', OTHER_UID), ('phase', 'bootstrap'),
+                             ('scope', 'other'), ('result', 'STOP')):
+            data = captures()
+            data[9][field] = value
+            with self.assertRaisesRegex(ValueError, 'network receipt is for another'):
+                handoff(*data)
+
+    def test_network_receipts_must_bracket_rollback(self):
+        for index, when in ((8, '2026-01-01T00:00:03Z'), (9, '2026-01-01T00:00:03Z')):
+            data = captures()
+            data[index]['observedAt'] = when
+            with self.assertRaisesRegex(ValueError, 'network captures do not bracket'):
+                handoff(*data)
 
     def test_independent_pass_without_same_run_is_rejected(self):
         data = captures()

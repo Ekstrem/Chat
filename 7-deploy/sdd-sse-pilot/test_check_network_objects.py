@@ -4,18 +4,27 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from uuid import UUID
 
-from check_network_objects import SCOPE, check
+from check_network_objects import SCOPE, check as check_network
 from render import NS, base
 
 UID = 'b0a96f3a-72d5-4321-a3fa-3cb6ba658117'
 OTHER_UID = '5ad88f68-172b-4b79-bc96-bed3324f3d16'
+RUN_ID = 'e65fa89a-e5dc-4033-ba61-09968e084324'
+OBSERVED = '2026-01-01T00:00:00Z'
+
+
+def check(*args):
+    return check_network(*args, run_id=RUN_ID, phase='bootstrap', observed_at=OBSERVED)
 
 
 def captures():
     ns = dict(apiVersion='v1', kind='Namespace', metadata=dict(name=NS, uid=UID), status=dict(phase='Active'))
     policies = dict(kind='List', items=[o for o in base() if o['kind'] == 'NetworkPolicy'])
     services = dict(kind='ServiceList', items=[o for o in base() if o['kind'] == 'Service'])
+    for index, obj in enumerate(policies['items'] + services['items'], start=100):
+        obj['metadata']['uid'] = str(UUID(int=index))
     for policy in policies['items']:
         for field in ('ingress', 'egress'):
             if not policy['spec'][field]:
@@ -34,9 +43,20 @@ class TestNetworkObjects(unittest.TestCase):
         s['items'].reverse()
         p['items'].reverse()
         result = check(ns, UID, p, s)
-        self.assertEqual(result, dict(result='PASS', scope=SCOPE, namespaceUid=UID,
-                                      policies=['access-flows', 'default-deny', 'messages-flows', 'postgres-flows'],
-                                      services=['access', 'messages', 'postgres']))
+        object_uids = {kind: {obj['metadata']['name']: obj['metadata']['uid'] for obj in inventory['items']}
+                       for kind, inventory in (('NetworkPolicy', p), ('Service', s))}
+        self.assertEqual(result, dict(result='PASS', scope=SCOPE, namespaceUid=UID, runId=RUN_ID,
+                                      phase='bootstrap', observedAt=OBSERVED, objectUids=object_uids))
+
+    def test_uid_is_required_and_cannot_repeat_across_kinds(self):
+        for uid in (None, '', UID, str(UUID(int=100))):
+            ns, p, s = captures()
+            if uid is None:
+                del s['items'][0]['metadata']['uid']
+            else:
+                s['items'][0]['metadata']['uid'] = uid
+            with self.subTest(uid=uid), self.assertRaises((KeyError, ValueError)):
+                check(ns, UID, p, s)
 
     def test_namespace_replacement_or_pagination(self):
         ns, p, s = captures()
@@ -94,7 +114,8 @@ class TestNetworkObjects(unittest.TestCase):
                 for path, doc in zip(paths, (ns, p, s)):
                     path.write_text(json.dumps(doc), encoding='utf-8')
                 command = [sys.executable, '-B', str(Path(__file__).with_name('check_network_objects.py')),
-                           *paths, '--namespace-uid', UID]
+                           *paths, '--namespace-uid', UID, '--run-id', RUN_ID, '--phase', 'bootstrap',
+                           '--observed-at', OBSERVED]
                 result = subprocess.run(command, cwd=root, capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(json.loads(result.stdout)['result'], 'STOP' if code else 'PASS')
