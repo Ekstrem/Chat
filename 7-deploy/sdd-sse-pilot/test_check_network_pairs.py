@@ -5,7 +5,8 @@ import sys
 import tempfile
 import unittest
 
-from check_network_pairs import pairs
+from check_messages_endpoint import CONFIG
+from check_network_pairs import pairs, synthetic_source
 from check_postgres_storage import READY_SCOPE
 from render import IMAGES, NODE, NS, labels
 
@@ -25,6 +26,18 @@ def synthetic_fixture():
                 status=dict(phase='Running', podIP=SYNTHETIC_IP, conditions=[{'type': 'Ready', 'status': 'True'}],
                             containerStatuses=[dict(name='probe', ready=True, state={'running': {}},
                                                     imageID=SYNTHETIC_IMAGE)]))
+
+
+def dotnet_candidate_fixture():
+    pod = synthetic_fixture()
+    pod['spec']['activeDeadlineSeconds'] = 120
+    app, = pod['spec']['containers']
+    app.update(image=IMAGES['dotnet'], command=['/usr/bin/sleep'], args=['120'], resources={
+        'requests': {'cpu': '20m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '96Mi'}})
+    app['securityContext'].update(runAsNonRoot=True, readOnlyRootFilesystem=True, runAsUser=65534, runAsGroup=65534,
+                                  capabilities={'drop': ['ALL']})
+    pod['status']['containerStatuses'][0]['imageID'] = 'containerd://' + CONFIG['dotnet']
+    return pod
 
 
 def sample():
@@ -72,6 +85,31 @@ def with_source(doc, gap, *ready, pod=None, **overrides):
 
 
 class TestPairs(unittest.TestCase):
+    def test_exact_legacy_candidate_only_passes_as_inert_bounded_nonroot_pod(self):
+        kwargs = dict(expected_uid=SYNTHETIC_UID, image=IMAGES['dotnet'], config_id=CONFIG['dotnet'],
+                      observed_at=SYNTHETIC_AT)
+        self.assertEqual(str(synthetic_source(dotnet_candidate_fixture(), **kwargs)[0]), SYNTHETIC_IP)
+        for case in ('entrypoint', 'args', 'root', 'writable', 'capabilities', 'deadline', 'resources'):
+            pod = dotnet_candidate_fixture()
+            spec = pod['spec']; app, = spec['containers']; security = app['securityContext']
+            if case == 'entrypoint': del app['command']
+            elif case == 'args': app['args'] = ['infinity']
+            elif case == 'root': security['runAsUser'] = 0
+            elif case == 'writable': security['readOnlyRootFilesystem'] = False
+            elif case == 'capabilities': del security['capabilities']
+            elif case == 'deadline': spec['activeDeadlineSeconds'] = 121
+            else: del app['resources']
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'not the reviewed inert profile'):
+                synthetic_source(pod, **kwargs)
+
+    def test_self_consistent_wrong_config_cannot_repin_legacy_candidate(self):
+        pod = dotnet_candidate_fixture()
+        other = 'sha256:' + 'c'*64
+        pod['status']['containerStatuses'][0]['imageID'] = 'containerd://' + other
+        with self.assertRaisesRegex(ValueError, 'unexpected config digest'):
+            synthetic_source(pod, expected_uid=SYNTHETIC_UID, image=IMAGES['dotnet'], config_id=other,
+                             observed_at=SYNTHETIC_AT)
+
     def test_pairs_allow_positive_on_either_side_and_do_not_claim_dns(self):
         after = check(sample(), 1)
         self.assertEqual(after['result'], 'PASS')

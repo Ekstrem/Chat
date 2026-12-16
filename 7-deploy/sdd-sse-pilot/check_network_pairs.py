@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from uuid import UUID
 
-from check_messages_endpoint import reviewed_isolation
+from check_messages_endpoint import CONFIG, reviewed_isolation
 from check_network_objects import canonical_uid
 from check_postgres_storage import READY_SCOPE
 from pilot_time import observed_utc
@@ -26,6 +26,10 @@ DATABASES = {'NET-01': 'messages_sdd', 'NET-02': 'access_sdd'}
 ROLE_OIDS = {'messages_sdd': 'messagesDatabaseOid', 'access_sdd': 'accessDatabaseOid'}
 DIGEST = re.compile(r'sha256:[a-f0-9]{64}')
 PINNED_REF = re.compile(r'[a-z0-9][a-z0-9.:/_-]*@sha256:[a-f0-9]{64}')
+# Review candidate only: the existing legacy image is used as an inert toolbox.
+IDLE_COMMAND = ['/usr/bin/sleep']
+IDLE_ARGS = ['120']
+IDLE_RESOURCES = {'requests': {'cpu': '20m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '96Mi'}}
 
 
 def require(condition, reason):
@@ -38,6 +42,17 @@ def pilot_ip(value):
     require(isinstance(value, str) and not (ip.is_multicast or ip.is_unspecified
             or ip.is_loopback or ip.is_link_local or getattr(ip, 'scope_id', None)), 'invalid endpoint IP')
     return ip
+
+
+def reviewed_dotnet_idle(spec, app):
+    context = app.get('securityContext') or {}
+    caps = context.get('capabilities') or {}
+    deadline = spec.get('activeDeadlineSeconds')
+    return (app.get('command') == IDLE_COMMAND and app.get('args') == IDLE_ARGS
+            and app.get('resources') == IDLE_RESOURCES and type(deadline) is int and deadline == 120
+            and context.get('runAsNonRoot') is True and context.get('readOnlyRootFilesystem') is True
+            and all(type(context.get(k)) is int and context[k] == 65534 for k in ('runAsUser', 'runAsGroup'))
+            and caps.get('drop') == ['ALL'])
 
 
 def synthetic_source(pod, *, expected_uid, image, config_id, observed_at):
@@ -53,6 +68,9 @@ def synthetic_source(pod, *, expected_uid, image, config_id, observed_at):
                     for role in ('messages', 'access', 'postgres')), 'synthetic pod impersonates a pilot Service selector')
     app, = spec['containers']
     live, = state['containerStatuses']
+    if image == IMAGES['dotnet']:
+        require(config_id is None or config_id == CONFIG['dotnet'], 'unexpected config digest for the .NET candidate')
+        require(reviewed_dotnet_idle(spec, app), 'legacy .NET candidate is not the reviewed inert profile')
     image_id = live['imageID'].removeprefix('containerd://').removeprefix('docker-pullable://')
     allowed = {image, image.rsplit('@', 1)[1]}
     if config_id is not None:
