@@ -16,6 +16,24 @@ CONTROL_PRODUCT = "SddReplayControl"
 ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
+PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
+PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
+
+
+def canonical_segment(part):
+    raw = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+    if base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") != part:
+        raise ValueError("noncanonical base64url")
+    return raw
+
+
+def unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JWT JSON member")
+        result[key] = value
+    return result
 
 
 def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
@@ -23,12 +41,13 @@ def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
     # validates the signature. Do not send unknown or operational identities.
     if not token or len(token) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}", token):
         return False
-    part = token.split(".")[1]
     try:
-        payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-    except (ValueError, UnicodeError):
+        header_bytes, payload_bytes, signature = (canonical_segment(part) for part in token.split("."))
+        header = json.loads(header_bytes.decode("utf-8"), object_pairs_hook=unique_members)
+        payload = json.loads(payload_bytes.decode("utf-8"), object_pairs_hook=unique_members)
+    except (ValueError, RecursionError):
         return False
-    if not isinstance(payload, dict):
+    if header != PILOT_HEADER or len(signature) != 32 or not isinstance(payload, dict) or payload.keys() != PILOT_CLAIMS:
         return False
     issued, exp = payload.get("iat"), payload.get("exp")
     return (payload.get("iss") == payload.get("aud") == "chat"

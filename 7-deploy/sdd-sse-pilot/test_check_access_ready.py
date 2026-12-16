@@ -4,7 +4,7 @@ import threading
 import unittest
 
 import check_access_ready as access
-from test_check_sse_ready import fixture
+from test_check_sse_ready import encoded, fixture
 
 
 class TestAccessReadiness(unittest.TestCase):
@@ -14,6 +14,15 @@ class TestAccessReadiness(unittest.TestCase):
     def test_scope_and_machine_kind_before_network(self):
         for token in (None, fixture(access.PRODUCT), fixture('Chat', role='@service', kind='service')):
             result = access.preflight(token, self.control, now=1000, read=lambda *_: self.fail('unexpected request'))
+            self.assertEqual(result['result'], 'STOP')
+
+    def test_requires_pilot_jwt_profile_for_either_token(self):
+        def unexpected_header(token):
+            return encoded(b'{"alg":"HS256","typ":"JWT","kid":"not-the-pilot-issuer"}') + '.' + token.split('.', 1)[1]
+
+        for service, control in ((unexpected_header(self.service), self.control),
+                                 (self.service, unexpected_header(self.control))):
+            result = access.preflight(service, control, now=1000, read=lambda *_: self.fail('unexpected request'))
             self.assertEqual(result['result'], 'STOP')
 
     def test_wrong_anonymous_status_stops_without_sending_tokens(self):

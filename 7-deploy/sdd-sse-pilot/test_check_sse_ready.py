@@ -7,12 +7,15 @@ import unittest
 import check_sse_ready as sse
 
 
+def encoded(data):
+    return base64.urlsafe_b64encode(data).decode('ascii').rstrip('=')
+
+
 def fixture(product, **override):
-    # Unsigned fixture token for tests of the local misuse guard and HTTP headers.
+    # Dummy signature bytes, only for local guard and loopback HTTP fixtures.
     payload = {"iss": "chat", "aud": "chat", "product": product,
                "role": sse.ROLE, "kind": "agent", "iat": 1000, "exp": 1050, **override}
-    part = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
-    return f"header.{part}.fixture"
+    return '.'.join(map(encoded, (b'{"alg":"HS256","typ":"JWT"}', json.dumps(payload).encode(), b'\0' * 32)))
 
 
 class TestReadiness(unittest.TestCase):
@@ -35,6 +38,23 @@ class TestReadiness(unittest.TestCase):
         replies = iter([(200, ""), (401, ""), (403, ""), (200, "text/event-stream")])
         self.assertEqual(sse.preflight(token, self.other, read=lambda *_: next(replies), now=1000)["result"], "PASS")
         self.assertFalse(sse.pilot_token(token, sse.PRODUCT, 1904))
+
+    def test_nonfixture_jwt_profiles_stop_before_network(self):
+        header, payload, signature = self.own.split('.')
+        claims = sse.canonical_segment(payload)
+        tokens = [
+            (encoded(b'{"alg":"RS256","typ":"JWT"}'), payload, signature),
+            (encoded(b'{"alg":"HS256","typ":"JWT","arbitrary":"fixture"}'), payload, signature),
+            (encoded(b'{"alg":"HS256","alg":"HS256","typ":"JWT"}'), payload, signature),
+            (header, encoded(claims[:-1] + b', "role":"@SDDProbe"}'), signature),
+            (header, encoded(claims[:-1] + b', "extra":"fixture"}'), signature),
+            (header, encoded(claims.decode('utf-8').encode('utf-16')), signature),
+            (header, payload, encoded(b'\0' * 31)),
+            (header, payload, signature[:-1] + 'B'),  # Same decoded bytes, nonzero trailing pad bits.
+        ]
+        for parts in tokens:
+            result = sse.preflight('.'.join(parts), self.other, read=lambda *_: self.fail('network called'), now=1000)
+            self.assertEqual(result['result'], 'STOP')
 
     def test_unexpected_no_token_acceptance_aborts_early(self):
         calls = []
