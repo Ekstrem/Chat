@@ -4,7 +4,7 @@
 
 ## 0. Привязка окружения
 
-- Сверить четыре файла с [OCI-lock](https://github.com/Ekstrem/Chat/blob/b75935499fc4d43ca744c97ba0f88fda898ba729/7-deploy/board-pilot/audits/do-168-image-review-lock.json) и [порядком staging](image-staging.md). Разрешить четыре точные ссылки в CRI целевого `k3s-server`, до запуска получить 4×PASS `check_local_images.py`. Существующие теги/образы не менять. Убедиться, что целевой kube-context ведёт к согласованному dev, а `chat-sdd-pilot` не существует. Если namespace уже есть или контекст неоднозначен — STOP, не «усыновлять» его и не чистить.
+- Сверить четыре файла с [OCI-lock](https://github.com/Ekstrem/Chat/blob/b75935499fc4d43ca744c97ba0f88fda898ba729/7-deploy/board-pilot/audits/do-168-image-review-lock.json) и [порядком staging](image-staging.md). Разрешить четыре точные ссылки в CRI целевого `k3s-server`, до запуска получить 4×PASS `check_local_images.py --verify-layer-bytes --json`; `listing-only` недостаточно. Существующие теги/образы не менять. Убедиться, что целевой kube-context ведёт к согласованному dev, а `chat-sdd-pilot` не существует. Если namespace уже есть или контекст неоднозначен — STOP, не «усыновлять» его и не чистить.
 - Следующие примеры — отдельные контрольные блоки, не общий исполняемый скрипт. `PILOT_CONTEXT` заполняет оператор после независимой сверки API-сервера и узла. Не переключать глобальный kube-context и не подставлять текущий контекст по умолчанию. Все namespaced вызовы проходят через `K` с проверкой UID созданного namespace:
 
 ```bash

@@ -5,10 +5,13 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 import re
+import selectors
 import socket
 import subprocess
 import sys
+import time
 
 from render import IMAGES, NODE
 
@@ -20,6 +23,8 @@ MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 MAX_METADATA = 4 * 1024**2
+LAYER_TIMEOUT = 90
+CHUNK = 1024**2
 
 
 def load(*command):
@@ -36,6 +41,55 @@ def checked_metadata(read, digest, size=None):
     return json.loads(data)
 
 
+def checked_blob(digest, size, read):
+    hasher = hashlib.sha256()
+    remaining = size
+    while True:
+        chunk = read(min(remaining + 1, CHUNK))
+        if not chunk:
+            break
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise ValueError("unexpected layer size")
+        hasher.update(chunk)
+    if remaining != 0 or "sha256:" + hasher.hexdigest() != digest:
+        raise ValueError("layer bytes do not match descriptor")
+
+
+def verify_layer_stream(digest, size, *, start=subprocess.Popen, timeout=LAYER_TIMEOUT):
+    if not DIGEST.fullmatch(digest) or type(size) is not int or size < 0:
+        raise ValueError("invalid layer descriptor")
+    if sys.platform != "linux":
+        raise ValueError("layer streaming requires Linux")
+    # Only content-get is allowed here. Bound the total read, including trickle
+    # output and waiting for process exit; never buffer a complete layer.
+    with selectors.DefaultSelector() as selector:
+        deadline = time.monotonic() + timeout
+        proc = start((*CTR, digest), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        try:
+            pipe = proc.stdout
+            selector.register(pipe, selectors.EVENT_READ)
+
+            def read(length):
+                left = deadline - time.monotonic()
+                if left <= 0 or not selector.select(left):
+                    raise TimeoutError("layer check exceeded deadline")
+                return os.read(pipe.fileno(), length)
+
+            checked_blob(digest, size, read)
+            if proc.wait(timeout=max(0, deadline - time.monotonic())) != 0:
+                raise ValueError("content-get did not exit successfully")
+        finally:
+            proc.stdout.close()
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+
+
 def store_target(ref, listing):
     rows = [fields for line in listing.splitlines()
             if (fields := line.split()) and fields[0] == ref]
@@ -46,7 +100,7 @@ def store_target(ref, listing):
     return tuple(rows[0][1:3])
 
 
-def inspect_reference(ref, listing, content, read=load):
+def inspect_reference(ref, listing, content, read=load, *, layer_reader=None):
     # Check the immutable platform manifest, not the digest of a tag's index.
     digest = ref.rsplit("@", 1)[1]
     try:
@@ -77,15 +131,23 @@ def inspect_reference(ref, listing, content, read=load):
         if not isinstance(layers, list) or not layers:
             raise ValueError("no layer descriptors")
         layer_digests = [layer["digest"] for layer in layers]
+        layer_sizes = [layer['size'] for layer in layers]
         diff_ids = config["rootfs"]["diff_ids"]
         if (not all(DIGEST.fullmatch(item) for item in layer_digests) or config["rootfs"]["type"] != "layers"
                 or not isinstance(diff_ids, list) or len(diff_ids) != len(layer_digests)
-                or not all(DIGEST.fullmatch(item) for item in diff_ids)):
+                or not all(DIGEST.fullmatch(item) for item in diff_ids)
+                or not all(type(size) is int and size >= 0 for size in layer_sizes)):
             raise ValueError("invalid layer digest")
     except (KeyError, TypeError, ValueError):
         raise ValueError("missing or malformed layer descriptors") from None
     if not all(item in content for item in layer_digests):
         raise ValueError("one or more pinned layers missing from containerd content listing")
+    if layer_reader is not None:
+        try:
+            for layer, size in zip(layer_digests, layer_sizes):
+                layer_reader(layer, size)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise ValueError("one or more pinned layer blobs unavailable or not byte-verified") from None
     try:
         resolved = json.loads(read(*CRI, ref))["status"]["id"]
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, RecursionError):
@@ -94,7 +156,8 @@ def inspect_reference(ref, listing, content, read=load):
         raise ValueError("CRI image ID does not match pinned manifest config")
     return {"result": "PASS", "reference": ref, "targetMediaType": media_type,
              "targetDigest": target_digest, "configDigest": config_digest, "criImageId": resolved,
-             "metadataDigestsVerified": True, "layersListed": len(layer_digests)}
+             "metadataDigestsVerified": True, "layersListed": len(layer_digests),
+             "layerBlobsVerified": len(layer_digests) if layer_reader is not None else 0}
 
 
 def read_store():
@@ -110,8 +173,9 @@ def read_content():
     return set(lines)
 
 
-def capture(host, *, list_store=read_store, list_content=read_content, read=load):
-    receipt = {"scope": "DO-168/local-image-preflight-only", "expectedNode": NODE}
+def capture(host, *, list_store=read_store, list_content=read_content, read=load, layer_reader=None):
+    receipt = {"scope": "DO-168/local-image-preflight-only", "expectedNode": NODE,
+               "layerVerification": "bytes" if layer_reader is not None else "listing-only"}
     if host != NODE:
         return {**receipt, "result": "STOP", "reason": "not the designated pilot node"}
     receipt["node"] = host
@@ -126,7 +190,7 @@ def capture(host, *, list_store=read_store, list_content=read_content, read=load
     images = {}
     for name, ref in IMAGES.items():
         try:
-            images[name] = inspect_reference(ref, listing, content, read)
+            images[name] = inspect_reference(ref, listing, content, read, layer_reader=layer_reader)
         except ValueError as exc:
             images[name] = {"result": "FAIL", "reference": ref, "reason": str(exc)}
     return {**receipt, "observedAt": datetime.now(timezone.utc).isoformat(), "images": images,
@@ -136,15 +200,18 @@ def capture(host, *, list_store=read_store, list_content=read_content, read=load
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--json", action="store_true", help="print a scoped receipt without raw runtime metadata")
+    p.add_argument("--verify-layer-bytes", action="store_true",
+                   help="stream and hash all pinned layer blobs, without writing or unpacking")
     args = p.parse_args()
-    receipt = capture(socket.gethostname())
+    receipt = capture(socket.gethostname(), layer_reader=verify_layer_stream if args.verify_layer_bytes else None)
     if args.json:
         print(json.dumps(receipt, separators=(",", ":")))
     elif "reason" in receipt:
         print(f"STOP: {receipt['reason']}")
     else:
         for name, image in receipt["images"].items():
-            reason = image.get("reason", "manifest/config bytes and CRI config match; pinned layers listed")
+            mode = "layer bytes verified" if args.verify_layer_bytes else "layers listed, bytes not verified"
+            reason = image.get("reason", f"manifest/config bytes and CRI config match; {mode}")
             print(f"{image['result']} {name}: {reason}")
     return int(receipt["result"] != "PASS")
 

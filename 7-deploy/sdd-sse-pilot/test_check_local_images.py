@@ -1,10 +1,12 @@
 import hashlib
+import io
 import json
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
-from check_local_images import CONTENT, capture, inspect_reference, read_content
+from check_local_images import CONTENT, CTR, capture, checked_blob, inspect_reference, read_content, verify_layer_stream
 from render import IMAGES, NODE
 
 
@@ -17,7 +19,8 @@ def digest_of(data):
 
 
 class ImagePreflight(unittest.TestCase):
-    layers = ("sha256:" + "d" * 64, "sha256:" + "e" * 64)
+    payloads = (b'first synthetic layer', b'second synthetic layer')
+    layers = tuple(map(digest_of, payloads))
     media = "application/vnd.oci.image.manifest.v1+json"
 
     def blobs(self, *, architecture='arm64', layers=None, config_size_delta=0, diff_ids=None):
@@ -25,7 +28,8 @@ class ImagePreflight(unittest.TestCase):
                        'rootfs': {'type': 'layers', 'diff_ids': self.layers if diff_ids is None else diff_ids}})
         spec = encoded({'schemaVersion': 2, 'mediaType': self.media,
                         'config': {'digest': digest_of(cfg), 'size': len(cfg) + config_size_delta},
-                        'layers': [{'digest': d} for d in self.layers] if layers is None else layers})
+                        'layers': [{'digest': d, 'size': len(blob)} for d, blob in zip(self.layers, self.payloads)]
+                        if layers is None else layers})
         return spec, cfg
 
     def setUp(self):
@@ -34,7 +38,7 @@ class ImagePreflight(unittest.TestCase):
         self.reference = 'localhost/pilot@' + self.digest
 
     def probe(self, *, architecture='arm64', image_id='same', manifest=True, listing=None, content=None, layers=None,
-              config_size_delta=0, diff_ids=None, mutate=None):
+              config_size_delta=0, diff_ids=None, mutate=None, layer_reader=None):
         spec, cfg = self.blobs(architecture=architecture, layers=layers, config_size_delta=config_size_delta,
                                diff_ids=diff_ids)
         pin, config_pin = map(digest_of, (spec, cfg))
@@ -56,12 +60,57 @@ class ImagePreflight(unittest.TestCase):
             return cfg.replace(b'arm64', b'amd64') if mutate == 'config' else cfg
         if listing is None:
             listing = f"REF TYPE DIGEST SIZE\n{ref}   {self.media}  {pin}    9 MiB"
-        return inspect_reference(ref, listing, set(self.layers) if content is None else content, fake)
+        return inspect_reference(ref, listing, set(self.layers) if content is None else content, fake,
+                                 layer_reader=layer_reader)
 
     def test_exact_resolution(self):
         self.assertEqual(self.probe(), dict(result="PASS", reference=self.reference, targetMediaType=self.media,
                                             targetDigest=self.digest, configDigest=self.config, criImageId=self.config,
-                                            metadataDigestsVerified=True, layersListed=2))
+                                            metadataDigestsVerified=True, layersListed=2, layerBlobsVerified=0))
+
+    def test_strict_preflight_reads_every_declared_layer(self):
+        seen = []
+
+        def verify(pin, size):
+            seen.append(pin)
+            checked_blob(pin, size, io.BytesIO(dict(zip(self.layers, self.payloads))[pin]).read)
+
+        self.assertEqual(self.probe(layer_reader=verify)['layerBlobsVerified'], 2)
+        self.assertEqual(seen, list(self.layers))
+
+    def test_listing_and_config_do_not_cover_bad_layer_bytes(self):
+        for data in (self.payloads[0][:-1], self.payloads[0] + b'x', b'x' * len(self.payloads[0])):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, 'layer blobs unavailable or not byte-verified'):
+                self.probe(layer_reader=lambda pin, size: checked_blob(pin, size, io.BytesIO(data).read))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'runtime stream uses Linux pipe selector')
+    def test_layer_command_streams_exact_bytes_and_requires_zero_exit(self):
+        data = self.payloads[0]
+        for code in (0, 3):
+            def start(argv, **kwargs):
+                self.assertEqual(argv, (*CTR, self.layers[0]))
+                return subprocess.Popen([sys.executable, '-c',
+                                         f'import sys; sys.stdout.buffer.write({data!r}); sys.exit({code})'], **kwargs)
+
+            if code == 0:
+                verify_layer_stream(self.layers[0], len(data), start=start, timeout=5)
+            else:
+                with self.assertRaisesRegex(ValueError, 'did not exit successfully'):
+                    verify_layer_stream(self.layers[0], len(data), start=start, timeout=5)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'runtime stream uses Linux pipe selector')
+    def test_layer_command_deadline_terminates_and_reaps_quiet_child(self):
+        launched = []
+
+        def start(argv, **kwargs):
+            self.assertEqual(argv, (*CTR, self.layers[0]))
+            proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], **kwargs)
+            launched.append(proc)
+            return proc
+
+        with self.assertRaises(TimeoutError):
+            verify_layer_stream(self.layers[0], len(self.payloads[0]), start=start, timeout=.2)
+        self.assertIsNotNone(launched[0].poll())
 
     def test_same_readable_manifest_or_same_length_config_cannot_hide_byte_drift(self):
         for field in ('manifest', 'config'):
@@ -156,6 +205,7 @@ class ImagePreflight(unittest.TestCase):
             incomplete = capture(NODE, list_store=lambda: "\n".join(listing.splitlines()[1:]),
                                  list_content=lambda: set(self.layers), read=fake)
         self.assertEqual(full["result"], "PASS")
+        self.assertEqual(full['layerVerification'], 'listing-only')
         self.assertEqual(full["node"], NODE)
         self.assertEqual(set(full["images"]), set(IMAGES))
         self.assertNotIn("fixture-does-not-leak", str(full))
