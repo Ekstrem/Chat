@@ -313,6 +313,12 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 9df97a76e60
 - Read-only снимок `k3s-server`: `Ready`, `linux/arm64`, Memory/Disk/PIDPressure отсутствуют. Allocatable **8 CPU / 32 547 988 KiB**, это объём узла, **не** незанятые requests планировщика. Снимок ОС: **21 542 334 464 байт** доступной RAM; на файловой системе каталога `/var/lib/rancher/k3s/storage` — **152 930 578 432 байт** свободно. `local-path`: `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`. Файловую систему каталога `containerd` этой учёткой отдельно не подтвердили (`Permission denied`); доступ не меняли.
 - Перед импортом оператору повторно сверить место **именно** staging, containerd и `local-path`, допустимость requests и отсутствие давления узла. Это не гарантия расписания, квоты PVC или успешного запуска. Workload, контейнеры, образы и тома этим чтением не менялись.
 
+### Read-only сверка конкретного StorageClass
+
+`2026-12-16T04:51:02.094272Z` по часам `k3s-server`: один `get storageclass local-path -o json` через локальный API `https://127.0.0.1:6443`. В выборочной квитанции — UID `bb73f7b7-f937-4458-a723-0f4d68230d3a`, `resourceVersion=308`, provisioner `rancher.io/local-path`, `volumeBindingMode=WaitForFirstConsumer`, `reclaimPolicy=Delete`, расширение не включено. В самом классе не заданы параметры, mount options и `allowedTopologies`. Сохранены только выбранные поля.
+
+Это совпадает с предпосылками [проверки профиля тома](https://github.com/Ekstrem/Chat/blob/9df97a76e607d7e9532151592583ac6ca925ce47/7-deploy/sdd-sse-pilot/README.md#квитанция-готового-postgresql-pod-до-accesscontrol), но ничего не говорит о конфигурации или текущей работе provisioner, созданном PV, выбранном каталоге, квоте или очистке. После ревью повторить сверку класса до bootstrap, затем проверять фактический PV/PVC отдельно. В этом чтении не запрашивали другие классы, pod, тома или Secrets и не меняли Kubernetes, образы или Board.
+
 ### Повторная read-only сверка площадки
 
 Снимок `2026-12-16T01:42:03.771879Z` по часам `k3s-server`, [скрипт `d5af795`](https://github.com/Ekstrem/Chat/blob/d5af795f97e4aff3f9468ff865e7bd4a326f288b/7-deploy/sdd-sse-pilot/check_local_images.py). Namespace `chat-sdd-pilot` отсутствовал; узел `linux/arm64`, `Ready`, без taints и Memory/Disk/PIDPressure, hostname совпал с селектором. `local-path`: `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`. Allocatable `8 CPU / 32 547 988 KiB / 232 243 404 004 byte ephemeral-storage` не равен незанятым ресурсам.
