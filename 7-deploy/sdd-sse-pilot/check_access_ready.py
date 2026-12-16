@@ -5,20 +5,34 @@ import argparse
 import http.client
 import json
 import os
+import re
 import time
 from urllib.parse import urlencode
 
+from check_network_objects import canonical_uid
 from check_sse_ready import CONTROL_PRODUCT, HOST, PRODUCT, ROLE, pilot_claims, pilot_token, unique_members
+from compare_journal import REPLAY_PRODUCT
 from prepare_pilot_credentials import SERVICE_TTL
 
 PORT = 18182
 MAX_JSON = 4096
 SCOPE = 'DO-P2/access-canwrite-only'
+REPLAY_SCOPE = 'DO-P2/access-chat-pair-canwrite-only'
+SYNTHETIC_ROLE = re.compile(r'@SDD[A-Za-z0-9_-]{1,28}')
 
 
 def verdict_path(target_product):
     return '/access/can-write?' + urlencode(dict(
         product=PRODUCT, role=ROLE, target='@SDDRecipient@' + target_product))
+
+
+def replay_verdict_path(sender, recipient):
+    if not all(isinstance(role, str) and SYNTHETIC_ROLE.fullmatch(role) for role in (sender, recipient)):
+        raise ValueError('Chat pair requires two synthetic @SDD roles')
+    if sender.casefold() == recipient.casefold():
+        raise ValueError('Chat sender and recipient must be distinct')
+    return '/access/can-write?' + urlencode(dict(
+        product=REPLAY_PRODUCT, role=sender, target=f'{recipient}@{REPLAY_PRODUCT}'))
 
 
 def get_verdict(path, token, *, port=PORT):
@@ -44,9 +58,19 @@ def get_verdict(path, token, *, port=PORT):
         conn.close()
 
 
-def preflight(service, control, *, min_service_seconds=1, read=get_verdict, now=None, clock=time.time):
+def preflight(service, control, *, min_service_seconds=1, run_id=None, chat_sender=None, chat_recipient=None,
+              read=get_verdict, now=None, clock=time.time):
     start = clock() if now is None else now
-    stop = {'result': 'STOP', 'scope': SCOPE}
+    replay = any(value is not None for value in (run_id, chat_sender, chat_recipient))
+    scope = REPLAY_SCOPE if replay else SCOPE
+    stop = {'result': 'STOP', 'scope': scope}
+    if replay:
+        try:
+            if not isinstance(run_id, str) or not canonical_uid(run_id):
+                raise ValueError('invalid pilot run UUID')
+            chat_path = replay_verdict_path(chat_sender, chat_recipient)
+        except ValueError:
+            return {**stop, 'reason': 'invalid synthetic Chat pair or run UUID'}
     if type(min_service_seconds) is not int or not 1 <= min_service_seconds <= SERVICE_TTL:
         return {**stop, 'reason': 'invalid remaining service JWT budget'}
     claims = pilot_claims(service, PRODUCT, start, role='@service', kind='service', ttl=SERVICE_TTL)
@@ -54,14 +78,20 @@ def preflight(service, control, *, min_service_seconds=1, read=get_verdict, now=
         return {**stop, 'reason': 'invalid or missing synthetic JWTs'}
     if claims['exp'] - start < min_service_seconds:
         return {**stop, 'reason': 'insufficient remaining service JWT lifetime'}
+    queries = [
+        ('no-token', None, verdict_path(PRODUCT), 401, None),
+        ('other-product-agent', control, verdict_path(PRODUCT), 403, None),
+        ('service-same-product', service, verdict_path(PRODUCT), 200, True),
+        ('service-cross-product', service, verdict_path(CONTROL_PRODUCT), 200, False),
+    ]
+    if replay:
+        queries += [('chat-no-token', None, chat_path, 401, None),
+                    ('chat-other-product-agent', control, chat_path, 403, None),
+                    ('chat-service-verdict', service, chat_path, 200, True)]
     checks = []
-    for label, token, scope, status_expected, allowed_expected in (
-            ('no-token', None, PRODUCT, 401, None),
-            ('other-product-agent', control, PRODUCT, 403, None),
-            ('service-same-product', service, PRODUCT, 200, True),
-            ('service-cross-product', service, CONTROL_PRODUCT, 200, False)):
+    for label, token, path, status_expected, allowed_expected in queries:
         try:
-            status, allowed = read(verdict_path(scope), token)
+            status, allowed = read(path, token)
         except (OSError, ValueError, http.client.HTTPException, RecursionError):
             checks.append({'check': label, 'error': 'transport or JSON failure'})
             return {**stop, 'checks': checks}
@@ -71,16 +101,24 @@ def preflight(service, control, *, min_service_seconds=1, read=get_verdict, now=
     finish = clock() if now is None else now
     if finish < start or claims['exp'] - finish < min_service_seconds:
         return {**stop, 'reason': 'service JWT budget not met after HTTP checks', 'checks': checks}
-    return {'result': 'PASS', 'scope': SCOPE, 'checks': checks, 'requiredServiceSeconds': min_service_seconds,
-            'remainingServiceSeconds': int(claims['exp'] - finish)}
+    report = {'result': 'PASS', 'scope': scope, 'checks': checks, 'requiredServiceSeconds': min_service_seconds,
+              'remainingServiceSeconds': int(claims['exp'] - finish)}
+    if replay:
+        report.update(runId=run_id, replayProduct=REPLAY_PRODUCT, senderRole=chat_sender,
+                      recipient=f'{chat_recipient}@{REPLAY_PRODUCT}')
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--min-service-seconds', type=int, required=True, help='reviewed remaining pilot budget')
+    parser.add_argument('--run-id', help='required with the synthetic Chat pair')
+    parser.add_argument('--chat-sender', metavar='@SDD_ROLE', help='reviewed synthetic Chat sender role')
+    parser.add_argument('--chat-recipient', metavar='@SDD_ROLE', help='reviewed synthetic Chat recipient role')
     args = parser.parse_args()
     result = preflight(os.environ.get('SDD_ACCESS_SERVICE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'),
-                       min_service_seconds=args.min_service_seconds)
+                        min_service_seconds=args.min_service_seconds, run_id=args.run_id,
+                        chat_sender=args.chat_sender, chat_recipient=args.chat_recipient)
     print(json.dumps(result, separators=(',', ':')))
     return int(result['result'] != 'PASS')
 

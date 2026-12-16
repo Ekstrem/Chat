@@ -2,6 +2,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import threading
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 import check_access_ready as access
 from test_check_sse_ready import encoded, fixture
@@ -10,6 +11,8 @@ from test_check_sse_ready import encoded, fixture
 class TestAccessReadiness(unittest.TestCase):
     service = fixture(access.PRODUCT, role='@service', kind='service', exp=4600)
     control = fixture(access.CONTROL_PRODUCT)
+    pair = {'run_id': '00000000-0000-0000-0000-000000000022',
+            'chat_sender': '@SDDSyntheticSender', 'chat_recipient': '@SDDSyntheticRecipient'}
 
     def test_scope_and_machine_kind_before_network(self):
         for token in (None, fixture(access.PRODUCT), fixture('Chat', role='@service', kind='service')):
@@ -62,6 +65,42 @@ class TestAccessReadiness(unittest.TestCase):
         replies = iter([(401, None), (403, None), (200, True), (200, True)])
         self.assertEqual(access.preflight(self.service, self.control, now=1000,
                                           read=lambda *_: next(replies))['result'], 'STOP')
+
+    def test_chat_mode_rejects_missing_or_unsuitable_pair_before_http(self):
+        for field, value in (('run_id', None), ('run_id', 'not-a-uuid'), ('chat_sender', '@LM'),
+                             ('chat_recipient', None), ('chat_recipient', '@SDDTarget@Chat'),
+                             ('chat_recipient', '@SDDTarget&product=Other'),
+                             ('chat_recipient', '@SDDsyntheticsender')):
+            with self.subTest(field=field, value=value):
+                result = access.preflight(self.service, self.control, now=1000,
+                                          read=lambda *_: self.fail('unexpected request'),
+                                          **dict(self.pair, **{field: value}))
+                self.assertEqual((result['result'], result['scope']), ('STOP', access.REPLAY_SCOPE))
+
+    def test_probe_pass_cannot_stand_in_for_chat_canwrite(self):
+        for final, expected in (((200, True), 'PASS'), ((200, False), 'STOP'), ((403, None), 'STOP'),
+                                ((200, 'true'), 'STOP')):
+            replies = iter(((401, None), (403, None), (200, True), (200, False),
+                            (401, None), (403, None), final))
+            calls = []
+
+            def read(path, token):
+                calls.append((path, token))
+                return next(replies)
+
+            result = access.preflight(self.service, self.control, now=1000, read=read, **self.pair)
+            self.assertEqual((result['result'], result['scope']), (expected, access.REPLAY_SCOPE))
+            self.assertEqual(len(result['checks']), 7)
+            self.assertEqual([token for _, token in calls[4:]], [None, self.control, self.service])
+            for path, _ in calls[4:]:
+                self.assertEqual(urlsplit(path).path, '/access/can-write')
+                self.assertEqual(parse_qs(urlsplit(path).query), dict(product=['Chat'],
+                                 role=['@SDDSyntheticSender'], target=['@SDDSyntheticRecipient@Chat']))
+            if expected == 'PASS':
+                self.assertEqual(result['runId'], self.pair['run_id'])
+                self.assertEqual(result['replayProduct'], 'Chat')
+                self.assertEqual(result['recipient'], '@SDDSyntheticRecipient@Chat')
+            self.assertNotIn(self.service, json.dumps(result))
 
     def test_local_fixture_get_only_and_separate_verdicts(self):
         requests = []
