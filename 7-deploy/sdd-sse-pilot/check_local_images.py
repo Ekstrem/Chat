@@ -19,9 +19,11 @@ CTR = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "content", "get")
 CONTENT = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "content", "ls", "-q")
 STORE = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "images", "ls")
 CRI = ("sudo", "-n", "k3s", "crictl", "inspecti")
+READY = ("sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "images", "check")
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+SNAPSHOTTER = re.compile(r"[a-z][a-z0-9-]{0,63}")
 MAX_METADATA = 4 * 1024**2
 LAYER_TIMEOUT = 90
 CHUNK = 1024**2
@@ -100,7 +102,22 @@ def store_target(ref, listing):
     return tuple(rows[0][1:3])
 
 
-def inspect_reference(ref, listing, content, read=load, *, layer_reader=None):
+def require_ready_snapshot(read, ref, snapshotter):
+    # Quiet output is the set of ready refs, not a boolean or an exit code.
+    if not SNAPSHOTTER.fullmatch(snapshotter) or ref not in IMAGES.values():
+        raise ValueError("snapshotter or image is not in verified pilot scope")
+    try:
+        result = read(*READY, "--snapshotter", snapshotter, "--quiet", "name==" + ref)
+        if not isinstance(result, bytes) or len(result) > 4096:
+            raise ValueError("unexpected snapshot readiness output")
+        decoded = result.decode('ascii').splitlines()
+    except (subprocess.SubprocessError, OSError, ValueError):
+        raise ValueError("could not read snapshotter readiness") from None
+    if decoded != [ref]:
+        raise ValueError("no unique ready exact reference in the selected snapshotter")
+
+
+def inspect_reference(ref, listing, content, read=load, *, layer_reader=None, snapshotter=None):
     # Check the immutable platform manifest, not the digest of a tag's index.
     digest = ref.rsplit("@", 1)[1]
     try:
@@ -154,10 +171,13 @@ def inspect_reference(ref, listing, content, read=load, *, layer_reader=None):
         raise ValueError("exact digest reference not resolved by CRI") from None
     if resolved != config_digest:
         raise ValueError("CRI image ID does not match pinned manifest config")
+    if snapshotter is not None:
+        require_ready_snapshot(read, ref, snapshotter)
     return {"result": "PASS", "reference": ref, "targetMediaType": media_type,
              "targetDigest": target_digest, "configDigest": config_digest, "criImageId": resolved,
              "metadataDigestsVerified": True, "layersListed": len(layer_digests),
-             "layerBlobsVerified": len(layer_digests) if layer_reader is not None else 0}
+             "layerBlobsVerified": len(layer_digests) if layer_reader is not None else 0,
+             "snapshotterReadiness": "ready" if snapshotter is not None else "not-checked"}
 
 
 def read_store():
@@ -173,12 +193,16 @@ def read_content():
     return set(lines)
 
 
-def capture(host, *, list_store=read_store, list_content=read_content, read=load, layer_reader=None):
+def capture(host, *, list_store=read_store, list_content=read_content, read=load, layer_reader=None, snapshotter=None):
     receipt = {"scope": "DO-168/local-image-preflight-only", "expectedNode": NODE,
                "layerVerification": "bytes" if layer_reader is not None else "listing-only"}
     if host != NODE:
         return {**receipt, "result": "STOP", "reason": "not the designated pilot node"}
     receipt["node"] = host
+    if snapshotter is not None:
+        if layer_reader is None or not SNAPSHOTTER.fullmatch(snapshotter):
+            return {**receipt, "result": "STOP", "reason": "explicit snapshotter needs layer-byte verification"}
+        receipt["snapshotter"] = snapshotter
     try:
         listing = list_store()
     except (subprocess.SubprocessError, OSError, UnicodeError):
@@ -190,7 +214,8 @@ def capture(host, *, list_store=read_store, list_content=read_content, read=load
     images = {}
     for name, ref in IMAGES.items():
         try:
-            images[name] = inspect_reference(ref, listing, content, read, layer_reader=layer_reader)
+            images[name] = inspect_reference(ref, listing, content, read, layer_reader=layer_reader,
+                                             snapshotter=snapshotter)
         except ValueError as exc:
             images[name] = {"result": "FAIL", "reference": ref, "reason": str(exc)}
     return {**receipt, "observedAt": datetime.now(timezone.utc).isoformat(), "images": images,
@@ -202,8 +227,10 @@ def main():
     p.add_argument("--json", action="store_true", help="print a scoped receipt without raw runtime metadata")
     p.add_argument("--verify-layer-bytes", action="store_true",
                    help="stream and hash all pinned layer blobs, without writing or unpacking")
+    p.add_argument("--snapshotter", help="explicit, independently reviewed CRI snapshotter; check only, never unpack")
     args = p.parse_args()
-    receipt = capture(socket.gethostname(), layer_reader=verify_layer_stream if args.verify_layer_bytes else None)
+    receipt = capture(socket.gethostname(), layer_reader=verify_layer_stream if args.verify_layer_bytes else None,
+                      snapshotter=args.snapshotter)
     if args.json:
         print(json.dumps(receipt, separators=(",", ":")))
     elif "reason" in receipt:
@@ -211,7 +238,8 @@ def main():
     else:
         for name, image in receipt["images"].items():
             mode = "layer bytes verified" if args.verify_layer_bytes else "layers listed, bytes not verified"
-            reason = image.get("reason", f"manifest/config bytes and CRI config match; {mode}")
+            snapshot = image.get("snapshotterReadiness", "not-checked")
+            reason = image.get("reason", f"manifest/config bytes and CRI config match; {mode}; snapshotter {snapshot}")
             print(f"{image['result']} {name}: {reason}")
     return int(receipt["result"] != "PASS")
 

@@ -6,7 +6,8 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from check_local_images import CONTENT, CTR, capture, checked_blob, inspect_reference, read_content, verify_layer_stream
+from check_local_images import (CONTENT, CTR, READY, capture, checked_blob, inspect_reference, read_content,
+                                require_ready_snapshot, verify_layer_stream)
 from render import IMAGES, NODE
 
 
@@ -66,7 +67,32 @@ class ImagePreflight(unittest.TestCase):
     def test_exact_resolution(self):
         self.assertEqual(self.probe(), dict(result="PASS", reference=self.reference, targetMediaType=self.media,
                                             targetDigest=self.digest, configDigest=self.config, criImageId=self.config,
-                                            metadataDigestsVerified=True, layersListed=2, layerBlobsVerified=0))
+                                            metadataDigestsVerified=True, layersListed=2, layerBlobsVerified=0,
+                                            snapshotterReadiness='not-checked'))
+
+    def test_snapshot_readiness_requires_one_exact_ready_ref_not_exit_zero(self):
+        ref = IMAGES['rust']
+        expected = (*READY, '--snapshotter', 'overlayfs', '--quiet', 'name=='+ref)
+        seen = []
+
+        def fake(*args):
+            seen.append(args)
+            return output
+
+        output = (ref+'\n').encode()
+        require_ready_snapshot(fake, ref, 'overlayfs')
+        self.assertEqual(seen, [expected])
+        for output in (b'', b'false\n', (ref+'\n'+ref+'\n').encode(), (ref+'\n'+IMAGES['dotnet']+'\n').encode(),
+                       ref.rsplit('@', 1)[0].encode()+b':latest\n'):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'no unique ready exact reference'):
+                require_ready_snapshot(fake, ref, 'overlayfs')
+
+    def test_unreviewed_snapshotter_arguments_fail_before_runtime(self):
+        for snapshotter, layer_reader in (('overlayfs', None), ('', lambda *_: None),
+                                          ('--unpack', lambda *_: None)):
+            result = capture(NODE, snapshotter=snapshotter, layer_reader=layer_reader,
+                             list_store=lambda: self.fail('unexpected runtime call'))
+            self.assertEqual(result['result'], 'STOP')
 
     def test_strict_preflight_reads_every_declared_layer(self):
         seen = []
@@ -193,6 +219,9 @@ class ImagePreflight(unittest.TestCase):
         listing = "\n".join(f"{ref} {self.media} {self.digest}" for ref in pins.values())
 
         def fake(*command):
+            if command[:len(READY)] == READY:
+                self.assertEqual(command[len(READY):-1], ('--snapshotter', 'overlayfs', '--quiet'))
+                return (command[-1].removeprefix('name==')+'\n').encode()
             if command[-2] == "inspecti":
                 return encoded({"status": {"id": self.config}, "raw": "fixture-does-not-leak"})
             if command[-1] == self.config:
@@ -204,6 +233,12 @@ class ImagePreflight(unittest.TestCase):
             full = capture(NODE, list_store=lambda: listing, list_content=lambda: set(self.layers), read=fake)
             incomplete = capture(NODE, list_store=lambda: "\n".join(listing.splitlines()[1:]),
                                  list_content=lambda: set(self.layers), read=fake)
+            ready = capture(NODE, list_store=lambda: listing, list_content=lambda: set(self.layers), read=fake,
+                            layer_reader=lambda *_: None, snapshotter='overlayfs')
+            def no_snapshot(*args):
+                return b'' if args[:len(READY)] == READY else fake(*args)
+            not_ready = capture(NODE, list_store=lambda: listing, list_content=lambda: set(self.layers), read=no_snapshot,
+                                layer_reader=lambda *_: None, snapshotter='overlayfs')
         self.assertEqual(full["result"], "PASS")
         self.assertEqual(full['layerVerification'], 'listing-only')
         self.assertEqual(full["node"], NODE)
@@ -211,6 +246,9 @@ class ImagePreflight(unittest.TestCase):
         self.assertNotIn("fixture-does-not-leak", str(full))
         self.assertEqual(incomplete["result"], "STOP")
         self.assertEqual(sum(r["result"] == "FAIL" for r in incomplete["images"].values()), 1)
+        self.assertEqual((ready['result'], ready['snapshotter']), ('PASS', 'overlayfs'))
+        self.assertTrue(all(r['snapshotterReadiness']=='ready' for r in ready['images'].values()))
+        self.assertEqual(not_ready['result'], 'STOP')
 
 
 if __name__ == "__main__":
