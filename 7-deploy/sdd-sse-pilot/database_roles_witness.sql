@@ -26,6 +26,7 @@ WITH expected(role_name, own_database, other_database) AS (
            current_setting('password_encryption') AS password_encryption,
            c.system_identifier AS system_id,
            (SELECT oid::bigint FROM pg_database WHERE datname = 'messages_sdd') AS messages_db_oid,
+           (SELECT oid::bigint FROM pg_database WHERE datname = 'access_sdd') AS access_db_oid,
            current_database() = 'postgres' AND session_user = 'sdd_admin' AND current_user = 'sdd_admin'
            AND c.system_identifier = :'system_id'::numeric AS target_ok,
            (SELECT count(*) = 2 AND coalesce(bool_and(
@@ -36,7 +37,7 @@ WITH expected(role_name, own_database, other_database) AS (
 SELECT CASE WHEN target_ok AND password_encryption = 'scram-sha-256' AND roles_ok
             THEN jsonb_build_object('result', 'PASS', 'scope', 'DO-P2/database-roles-only',
                                     'systemId', system_id::text, 'serverVersionNum', version_num,
-                                    'messagesDatabaseOid', messages_db_oid)
+                                    'messagesDatabaseOid', messages_db_oid, 'accessDatabaseOid', access_db_oid)
             ELSE jsonb_build_object('result', 'STOP', 'scope', 'DO-P2/database-roles-only')
        END
 FROM facts;

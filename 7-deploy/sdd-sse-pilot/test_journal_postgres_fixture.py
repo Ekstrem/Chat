@@ -19,6 +19,7 @@ PROBE = Path(__file__).with_name('journal_witness.sql').resolve()
 COMMAND_PROBE = PROBE.with_name('command_schema_witness.sql')
 RUST_PROBE = PROBE.with_name('rust_migration_witness.sql')
 ROLES_PROBE = PROBE.with_name('database_roles_witness.sql')
+TCP_PROBE = PROBE.with_name('tcp_sql_witness.sql')
 PREFIX = 'do168-synthetic-postgres-'
 
 
@@ -169,7 +170,8 @@ def exercise_database_roles(query):
     sql('REVOKE CONNECT ON DATABASE messages_sdd, access_sdd FROM PUBLIC;')
     expected = dict(result='PASS', scope='DO-P2/database-roles-only', systemId=system_id,
                     serverVersionNum=int(sql('SHOW server_version_num;')),
-                    messagesDatabaseOid=int(sql("SELECT oid FROM pg_database WHERE datname = 'messages_sdd';")))
+                     messagesDatabaseOid=int(sql("SELECT oid FROM pg_database WHERE datname = 'messages_sdd';")),
+                     accessDatabaseOid=int(sql("SELECT oid FROM pg_database WHERE datname = 'access_sdd';")))
     assert receipt() == expected
     assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
     assert receipt(database='messages_sdd')['result'] == 'STOP'
@@ -179,6 +181,13 @@ def exercise_database_roles(query):
             return query(select_login, database=role, user=role, password=secret, require_auth=method)
 
         assert login(password) == f'{role}|{role}'
+        port = int(sql('SHOW port;'))
+        oid_key = 'messagesDatabaseOid' if role == 'messages_sdd' else 'accessDatabaseOid'
+        observed = json.loads(query(args=['-f', str(TCP_PROBE)], database=role, user=role, password=password,
+                                    require_auth='scram-sha-256'))
+        assert observed == dict(result='PASS', scope='DO-P2/tcp-sql-session-only', database=role, role=role,
+                                databaseOid=expected[oid_key], clientIp='127.0.0.1', serverIp='127.0.0.1', serverPort=port)
+        assert json.loads(query(args=['-f', str(TCP_PROBE)], database=role))['result'] == 'STOP'
         for secret, method, diagnostics in (
             ('fixture-incorrect-password', 'scram-sha-256', ('password authentication failed',)),
             (password, 'none', ('"none"', 'SASL')),
@@ -313,7 +322,7 @@ def exercise_migration_database_identity(query, system_id):
 
 
 def run_fixture(bin_dir):
-    for probe in (PROBE, COMMAND_PROBE, RUST_PROBE, ROLES_PROBE):
+    for probe in (PROBE, COMMAND_PROBE, RUST_PROBE, ROLES_PROBE, TCP_PROBE):
         if not probe.is_file():
             raise FileNotFoundError(probe)
     suffix = '.exe' if os.name == 'nt' else ''
