@@ -120,6 +120,17 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py do168-operator-revi
 
 **Команды запуска и настройки рендера:** проверены config и наличие файлов в слоях всех четырёх закреплённых образов. Rust — `chat-api` (исполняемый); прежний .NET — `dotnet Messages.Api.dll`; AccessControl — `dotnet AccessControl.Api.dll`; PostgreSQL — `docker-entrypoint.sh postgres` (скрипт исполняемый). Черновик `ff516e7` не переопределяет команды; настраиваемые адреса/порты соответствуют заявке (`8080` у обеих Messages, `8092` у AccessControl, `5432` у PostgreSQL), путь `PGDATA` направлен на тестовый том. Из проверяемых OCI `Env` нет конфликтующих `AuthMode`, JWT signing-key или bypass-переменных; рендер требует JWT и ссылку на отдельный Secret. Это статическая сверка, не подтверждение реальных listener, `/hc`, загрузки JWT или работоспособности процесса.
 
+**Инструменты для [сетевой матрицы `85f569c`](https://github.com/Ekstrem/Chat/blob/85f569c36db09869ad89151de22ec764ad352f3e/7-deploy/sdd-sse-pilot/network-witness.md):** у всех четырёх архивов заново совпали размер и SHA-256 по OCI-lock. По слоям с учётом OCI whiteout и ссылок проверены исполняемые файлы в `PATH` из config; файлы не извлекались на диск и не запускались.
+
+| Закреплённый образ | Что найдено в `PATH` | Граница проверки |
+| --- | --- | --- |
+| Rust `9507…` | `bash`, `timeout`, `getent`, `curl` | `curl` — кандидат для HTTP-контроля NET-03 из сети Rust, не для подтверждения SQL-чтения. |
+| Прежний .NET `e211…` | `bash`, `timeout`, `getent`; нет `curl` или `psql` | Команду с `curl` нельзя переносить из Rust как готовый контроль .NET. |
+| AccessControl `177c…` | `bash`, `timeout`, `getent`; нет `curl` или `psql` | Простая проверка TCP не заменяет успешное подключение ролью `access_sdd` для NET-02. |
+| PostgreSQL `d020…` | `bash`, `timeout`, `getent`, `psql` и `pg_isready` через `pg_wrapper` | Проверка из pod PostgreSQL не заменяет положительный контроль из сети Messages или AccessControl. |
+
+`dig`, `host` и `nslookup` не найдены в проверенном `PATH` ни одного из четырёх образов. `getent` может показать, что разрешилось имя, но не доказывает требуемые отдельные проверки UDP и TCP 53. Для NET-01/02 ещё нужен подтверждённый прикладной результат либо согласованный клиент **из сети соответствующего pod**, для NET-04 — способ различить протоколы, для NET-05/06 — согласованный синтетический источник. Не добавлять диагностические пакеты в закреплённые образы и не считать port-forward заменой этих проверок. Результат — инвентаризация для выбора метода, не проверка CNI, DNS, подключений или запуска пилота.
+
 ## Ресурсы и место до развёртывания
 
 - Для трёх одновременно работающих Deployment (PostgreSQL, AccessControl, одна версия Messages) архивный рендер даёт суммарные requests **300m CPU / 384 MiB**, limits **3 CPU / 2304 MiB**, заявка `local-path` **2 GiB**. Сценарий не запускает обе версии рядом. Отдельный синтетический источник из [сетевой матрицы `a605e6d`](https://github.com/Ekstrem/Chat/blob/a605e6d32a6790e19fee948891e314e19d7477f7/7-deploy/sdd-sse-pilot/network-witness.md) в эту сумму не входит.
