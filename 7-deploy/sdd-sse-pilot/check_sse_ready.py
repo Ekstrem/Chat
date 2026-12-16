@@ -28,6 +28,7 @@ ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
 MAX_ADMISSION_SECONDS = 45  # Four request budgets total 40 s, plus observation overhead.
+TOKEN_EXPIRY_MARGIN_SECONDS = 5
 MAX_RECHECK_SECONDS = 30
 PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
 PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
@@ -131,20 +132,32 @@ def headers_only(path, token, timeout, *, port=PORT):
         conn.close()
 
 
-def preflight(own, control, *, read=headers_only, now=None):
-    now = time.time() if now is None else now
-    if not (pilot_token(own, PRODUCT, now) and pilot_token(control, CONTROL_PRODUCT, now)):
+def preflight(own, control, *, read=headers_only, now=None, token_clock=time.time):
+    utc_seconds = token_clock if now is None else lambda: now
+    begin = utc_seconds()
+    claims = {'own-product': pilot_claims(own, PRODUCT, begin),
+              'other-product': pilot_claims(control, CONTROL_PRODUCT, begin)}
+    if any(value is None for value in claims.values()):
         return {"result": "STOP", "reason": "invalid or missing short-lived synthetic probe tokens"}
+    if any(value['exp'] - begin < MAX_ADMISSION_SECONDS + TOKEN_EXPIRY_MARGIN_SECONDS for value in claims.values()):
+        return {"result": "STOP", "reason": "insufficient synthetic JWT reserve for the admission window"}
     checks = []
     for label, path, token, timeout, expect in (
             ("health", "/hc", None, 5, 200),
             ("no-token", STREAM, None, 5, 401),
             ("other-product", STREAM, control, 5, 403),
             ("own-product", STREAM, own, 25, 200)):
+        exp = claims[label]['exp'] if token else None
+        if exp is not None and exp - utc_seconds() <= timeout + TOKEN_EXPIRY_MARGIN_SECONDS:
+            checks.append({"check": label, "error": "insufficient synthetic JWT reserve before request"})
+            return {"result": "STOP", "checks": checks}
         try:
             status, media = read(path, token, timeout)
         except (OSError, ValueError, http.client.HTTPException):
             checks.append({"check": label, "error": "transport or header failure"})
+            return {"result": "STOP", "checks": checks}
+        if exp is not None and exp - utc_seconds() <= TOKEN_EXPIRY_MARGIN_SECONDS:
+            checks.append({"check": label, "error": "synthetic JWT reserve exhausted before headers"})
             return {"result": "STOP", "checks": checks}
         entry = {"check": label, "status": status}
         checks.append(entry)

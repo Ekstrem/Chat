@@ -105,6 +105,33 @@ class TestReadiness(unittest.TestCase):
         self.assertEqual(sse.preflight(token, self.other, read=lambda *_: next(replies), now=1000)["result"], "PASS")
         self.assertFalse(sse.pilot_token(token, sse.PRODUCT, 1904))
 
+    def test_both_tokens_need_fifty_seconds_before_any_request(self):
+        for own, other in ((fixture(sse.PRODUCT, exp=1049), self.other),
+                           (self.own, fixture(sse.CONTROL_PRODUCT, exp=1049))):
+            result = sse.preflight(own, other, read=lambda *_: self.fail('unexpected HTTP call'), now=1000)
+            self.assertEqual(result['result'], 'STOP')
+            self.assertIn('JWT reserve', result['reason'])
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        self.assertEqual(sse.preflight(self.own, self.other, read=lambda *_: next(replies), now=1000)['result'], 'PASS')
+
+    def test_control_expiry_does_not_count_as_expected_forbidden(self):
+        for times, expected_tokens, error in (
+                ((1000, 1040), [None, None], 'before request'),
+                ((1000, 1002, 1045), [None, None, self.other], 'before headers')):
+            clock = iter(times)
+            seen = []
+
+            def read(_, token, __):
+                seen.append(token)
+                return [(200, ''), (401, ''), (403, '')][len(seen) - 1]
+
+            result = sse.preflight(self.own, self.other, read=read, token_clock=lambda: next(clock))
+            self.assertEqual(result['result'], 'STOP')
+            self.assertEqual(seen, expected_tokens)
+            self.assertIn(error, result['checks'][-1]['error'])
+            self.assertNotIn('status', result['checks'][-1])
+            self.assertNotIn(self.other, json.dumps(result))
+
     def test_nonfixture_jwt_profiles_stop_before_network(self):
         header, payload, signature = self.own.split('.')
         claims = sse.canonical_segment(payload)
