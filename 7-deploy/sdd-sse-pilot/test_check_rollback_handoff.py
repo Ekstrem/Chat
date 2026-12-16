@@ -146,6 +146,15 @@ class TestHandoff(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'network captures do not bracket'):
                 handoff(*data)
 
+    def test_network_receipts_must_precede_admission_after_phase_readiness(self):
+        self.assertEqual(handoff(*captures())['result'], 'PASS')  # Equal capture/start stamps are allowed.
+        for index, when in ((8, '2025-12-31T23:59:59.999999Z'), (8, '2026-01-01T00:00:00.000001Z'),
+                            (9, '2026-01-01T00:00:06.000001Z')):
+            data = captures()
+            data[index]['observedAt'] = when
+            with self.subTest(index=index, when=when), self.assertRaisesRegex(ValueError, 'precede SSE admission'):
+                handoff(*data)
+
     def test_independent_pass_without_same_run_is_rejected(self):
         data = captures()
         data[0]['runId'] = data[1]['runId'] = '00000000-0000-0000-0000-000000000022'

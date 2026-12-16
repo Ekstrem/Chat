@@ -64,16 +64,19 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'journal and storage captures do not bracket the recorded rollback')
     compare_network(network_rust, network_dotnet, run_id=run_id, namespace_uid=order['namespaceUid'],
                     rust_absent=old_absent, dotnet_ready=dotnet_ready)
-    _, rust_rechecked = check_admission(admission_rust, phase='rust', run_id=run_id, namespace_uid=order['namespaceUid'],
-                                       deployment_uid=order['messagesDeploymentUid'], generation=prior_generation,
-                                       pod_uid=order['rustPodUid'])
+    rust_admission_start, rust_rechecked = check_admission(
+        admission_rust, phase='rust', run_id=run_id, namespace_uid=order['namespaceUid'],
+        deployment_uid=order['messagesDeploymentUid'], generation=prior_generation, pod_uid=order['rustPodUid'])
     dotnet_admission_start, _ = check_admission(admission_dotnet, phase='dotnet', run_id=run_id,
                                                 namespace_uid=order['namespaceUid'], deployment_uid=ready['deploymentUid'],
                                                 generation=ready['generation'], pod_uid=ready['podUid'])
     require(rust_rechecked <= start_before and dotnet_ready <= dotnet_admission_start
              and observed_utc(admission_dotnet['endpointObservedAt']) == dotnet_ready
              and all(admission_dotnet[k] == ready[k] for k in ('imageID', 'pod', 'podIp')),
-             'admission captures do not match the recorded phases')
+            'admission captures do not match the recorded phases')
+    require(observed_utc(admission_rust['endpointObservedAt']) <= observed_utc(network_rust['observedAt'])
+            <= rust_admission_start and observed_utc(network_dotnet['observedAt']) <= dotnet_admission_start,
+            'network capture must follow readiness and precede SSE admission in each phase')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
