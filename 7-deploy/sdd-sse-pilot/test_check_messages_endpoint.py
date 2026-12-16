@@ -15,7 +15,7 @@ def captures(phase):
     dep['status'] = dict(observedGeneration=7, replicas=1, updatedReplicas=1, readyReplicas=1, availableReplicas=1)
     pod = {
         'metadata': dict(namespace=check.NS, name=component + '-current', uid='pod-current', labels=render.labels(component)),
-        'spec': dict(nodeName=render.NODE, containers=deepcopy(spec['template']['spec']['containers'])),
+        'spec': dict(deepcopy(spec['template']['spec']), nodeName=render.NODE),
         'status': dict(phase='Running', podIP='10.244.0.41', conditions=[{'type': 'Ready', 'status': 'True'}],
                         containerStatuses=[dict(name=component, ready=True, state={'running': {}},
                                                imageID=check.CONFIG[phase])]),
@@ -30,6 +30,33 @@ def captures(phase):
 
 
 class TestEndpointHandoff(unittest.TestCase):
+    def test_isolation_drift_in_template_or_live_pod_never_passes(self):
+        for phase in check.CONFIG:
+            for template in (True, False):
+                for field, value in (('hostNetwork', True), ('hostPID', True), ('hostIPC', True),
+                                     ('automountServiceAccountToken', True), ('enableServiceLinks', True),
+                                     ('ephemeralContainers', [{'name': 'diagnostic'}]),
+                                     ('volumes', [{'name': 'token'}]), ('securityContext', {})):
+                    with self.subTest(phase=phase, template=template, field=field):
+                        d, p, e = captures(phase)
+                        spec = d['spec']['template']['spec'] if template else p['items'][0]['spec']
+                        spec[field] = value
+                        with self.assertRaisesRegex(ValueError, 'pod isolation differs'):
+                            check.current_endpoint(phase, d, p, e)
+
+    def test_matching_runtime_image_does_not_hide_port_or_container_drift(self):
+        for field in ('hostPort', 'imagePullPolicy', 'privileged', 'allowPrivilegeEscalation', 'capabilities'):
+            d, p, e = captures('rust')
+            container = p['items'][0]['spec']['containers'][0]
+            if field == 'hostPort':
+                container['ports'][0][field] = 8080
+            elif field == 'imagePullPolicy':
+                container[field] = 'IfNotPresent'
+            else:
+                container['securityContext'][field] = {'add': ['NET_ADMIN']} if field == 'capabilities' else True
+            with self.assertRaisesRegex(ValueError, 'pod isolation differs'):
+                check.current_endpoint('rust', d, p, e)
+
     def test_exact_pod_and_runtime_id_for_each_implementation(self):
         for phase in check.CONFIG:
             data = captures(phase)

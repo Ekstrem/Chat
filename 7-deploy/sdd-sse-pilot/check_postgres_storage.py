@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from uuid import UUID
 
-from check_messages_endpoint import reviewed_environment
+from check_messages_endpoint import reviewed_environment, reviewed_isolation
 from pilot_time import observed_utc
 from render import DB_INIT, IMAGES, NODE, NS, base, labels
 
@@ -87,6 +87,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
     require(container['name'] == live['name'] == 'postgres' and container['image'] == expected
             and live['ready'] is True and 'running' in live['state']
             and image_id in (expected, CONFIG, expected.rsplit('@', 1)[1]), 'wrong PostgreSQL container image')
+    require(reviewed_isolation(ps, postgres=True), 'PostgreSQL pod isolation differs from the reviewed scope')
 
     mount, = [v for v in container['volumeMounts'] if v['mountPath'] == MOUNT]
     data, = [v for v in ps['volumes'] if v['name'] == mount['name']]

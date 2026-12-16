@@ -38,6 +38,27 @@ def reviewed_environment(container, expected):
             and not container.get('command') and not container.get('args'))
 
 
+def reviewed_isolation(pod_spec, *, postgres=False):
+    container, = pod_spec['containers']
+    context = container.get('securityContext') or {}
+    seccomp = {'type': 'RuntimeDefault'}
+    volumes = pod_spec.get('volumes', [])
+    mounts = container.get('volumeMounts', [])
+    expected_volumes = {'data', 'init'} if postgres else set()
+    return (all(pod_spec.get(field, False) is False for field in
+                ('hostNetwork', 'hostPID', 'hostIPC', 'shareProcessNamespace'))
+            and all(pod_spec.get(field) is False for field in ('automountServiceAccountToken', 'enableServiceLinks'))
+            and not pod_spec.get('initContainers') and not pod_spec.get('ephemeralContainers')
+            and (pod_spec.get('securityContext') or {}).get('seccompProfile') == seccomp
+            and container.get('imagePullPolicy') == 'Never'
+            and context.get('allowPrivilegeEscalation') is False and context.get('privileged', False) is False
+            and context.get('procMount', 'Default') == 'Default' and context.get('seccompProfile', seccomp) == seccomp
+            and not (context.get('capabilities') or {}).get('add') and not container.get('volumeDevices')
+            and not any(p.get('hostIP') or p.get('hostPort') for p in container.get('ports', []))
+            and len(volumes) == len(mounts) == len(expected_volumes)
+            and {v['name'] for v in volumes} == {m['name'] for m in mounts} == expected_volumes)
+
+
 def pilot_endpoints(slices, component='messages', port=8080):
     endpoints = []
     for es in slices['items']:
@@ -116,11 +137,13 @@ def current_endpoint(implementation, deployment, pods, slices, *, observed_at=No
             'deployment is not one current ready replica')
     wanted_labels = labels(component)
     require(spec['selector'] == {'matchLabels': wanted_labels}, 'wrong deployment selector')
-    template = spec['template']['spec']['containers']
+    template_spec = spec['template']['spec']
+    template = template_spec['containers']
     require(len(template) == 1 and template[0]['name'] == component and template[0]['image'] == expected,
             'wrong deployment image pin')
     require(required_auth(template[0]), 'deployment does not specify only the reviewed required JWT configuration')
     require(reviewed_environment(template[0], reviewed), 'deployment environment or start command changed')
+    require(reviewed_isolation(template_spec), 'deployment pod isolation differs from the reviewed scope')
 
     require(len(pods['items']) == 1, f'old, missing or extra {service_name} pod')
     pod = pods['items'][0]
@@ -136,6 +159,7 @@ def current_endpoint(implementation, deployment, pods, slices, *, observed_at=No
             and live['ready'] is True and 'running' in live['state'], 'container or pod pin mismatch')
     require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
     require(reviewed_environment(container, reviewed), 'live pod environment or start command changed')
+    require(reviewed_isolation(pod['spec']), 'live pod isolation differs from the reviewed scope')
     image_id = live['imageID']
     require(matches_image_id(implementation, image_id), 'runtime image ID does not match the pin')
 

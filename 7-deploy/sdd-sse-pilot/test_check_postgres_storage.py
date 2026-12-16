@@ -91,6 +91,18 @@ class TestStorageHandoff(unittest.TestCase):
         self.assertNotIn('messagesPodUid', result)
         self.assertNotIn('env', result)
 
+    def test_pre_access_ready_rejects_host_network_and_extra_mount(self):
+        c, v, p = capture()
+        p['items'][0]['spec']['hostNetwork'] = True
+        with self.assertRaisesRegex(ValueError, 'pod isolation differs'):
+            ready_receipt((c, v, p))
+        c, v, p = capture()
+        spec = p['items'][0]['spec']
+        spec['volumes'].append({'name': 'extra', 'emptyDir': {}})
+        spec['containers'][0]['volumeMounts'].append({'name': 'extra', 'mountPath': '/fixture-extra'})
+        with self.assertRaisesRegex(ValueError, 'pod isolation differs'):
+            ready_receipt((c, v, p))
+
     def test_pre_access_ready_rejects_bad_pod_name_or_extra_pod(self):
         c, v, p = capture()
         p['items'][0]['metadata']['name'] = 'another-postgres'
