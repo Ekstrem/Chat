@@ -11,6 +11,8 @@ import subprocess
 from render import NODE
 
 ARCHIVE_BYTES = 394_967_225
+OUTER_TAR_BYTES = (267_673_600, 267_571_200)  # .NET and AccessControl, after outer gzip only.
+STAGING_FLOOR = {'serial': ARCHIVE_BYTES + max(OUTER_TAR_BYTES), 'both': ARCHIVE_BYTES + sum(OUTER_TAR_BYTES)}
 CONTAINERD_BYTES = 737_806_949 + 1_161_953_280
 PVC_BYTES = 2 * 1024**3
 DISK_TYPES = {'ext4', 'xfs'}  # Conservative pilot scope: never accept tmpfs or overlay.
@@ -25,13 +27,19 @@ def inspect(path):
             'availableBytes': fs.f_bavail * fs.f_frsize, 'availableInodes': fs.f_favail}
 
 
-def capacity(host, paths, staging_bytes, headroom_bytes, *, sample=inspect):
+def capacity(host, paths, staging_bytes, headroom_bytes, *, unwrap_mode='serial', sample=inspect):
     report = {'scope': 'DO-168/staging-capacity-estimate-only', 'result': 'STOP'}
     if host != NODE:
         return {**report, 'reason': 'not the designated pilot node'}
-    if (type(staging_bytes) is not int or staging_bytes < ARCHIVE_BYTES
+    minimum = STAGING_FLOOR.get(unwrap_mode)
+    if minimum is None:
+        return {**report, 'reason': 'unknown unwrap mode'}
+    staging_bytes = minimum if staging_bytes is None else staging_bytes
+    budget = {'unwrapMode': unwrap_mode, 'stagingFloorBytes': minimum, 'stagingBudgetBytes': staging_bytes,
+              'headroomBytesPerFilesystem': headroom_bytes}
+    if (type(staging_bytes) is not int or staging_bytes < minimum
             or type(headroom_bytes) is not int or headroom_bytes <= 0):
-        return {**report, 'reason': 'insufficient archive budget or missing headroom'}
+        return {**report, 'reason': 'insufficient staging budget or missing headroom', **budget}
     budgets = {'staging': staging_bytes, 'containerd': CONTAINERD_BYTES, 'localPath': PVC_BYTES}
     locations, groups = {}, {}
     canonical = {}
@@ -76,7 +84,7 @@ def capacity(host, paths, staging_bytes, headroom_bytes, *, sample=inspect):
     if (all(x['result'] == 'MEASURED' for x in locations.values())
             and all(x['result'] == 'PASS' for x in checks)):
         report['result'] = 'PASS'
-    return {**report, 'node': NODE, 'locations': locations, 'filesystems': checks}
+    return {**report, 'node': NODE, **budget, 'locations': locations, 'filesystems': checks}
 
 
 def main():
@@ -84,11 +92,14 @@ def main():
     p.add_argument('--staging', type=Path, required=True)
     p.add_argument('--containerd', type=Path, required=True)
     p.add_argument('--local-path', type=Path, required=True)
-    p.add_argument('--staging-bytes', type=int, required=True)
+    p.add_argument('--unwrap-mode', choices=tuple(STAGING_FLOOR), required=True,
+                   help='serial: at most one temporary outer tar; both: both tars may coexist')
+    p.add_argument('--staging-bytes', type=int, help='optional budget above the floor for the chosen unwrap mode')
     p.add_argument('--headroom-bytes', type=int, required=True)
     a = p.parse_args()
     result = capacity(socket.gethostname(), {'staging': a.staging, 'containerd': a.containerd,
-                                            'localPath': a.local_path}, a.staging_bytes, a.headroom_bytes)
+                                            'localPath': a.local_path}, a.staging_bytes, a.headroom_bytes,
+                      unwrap_mode=a.unwrap_mode)
     print(json.dumps(result, separators=(',', ':')))
     return int(result['result'] != 'PASS')
 

@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_staging_space import ARCHIVE_BYTES, CONTAINERD_BYTES, NODE, PVC_BYTES, capacity
+from check_staging_space import ARCHIVE_BYTES, CONTAINERD_BYTES, NODE, PVC_BYTES, STAGING_FLOOR, capacity
 
 
 class TestSpace(unittest.TestCase):
@@ -12,7 +12,7 @@ class TestSpace(unittest.TestCase):
         self.paths = {k: Path(tmp.name) / k for k in ('staging', 'containerd', 'localPath')}
         for path in self.paths.values():
             path.mkdir()
-        self.budgets = {'staging': ARCHIVE_BYTES, 'containerd': CONTAINERD_BYTES, 'localPath': PVC_BYTES}
+        self.budgets = {'staging': STAGING_FLOOR['serial'], 'containerd': CONTAINERD_BYTES, 'localPath': PVC_BYTES}
         self.headroom = 100_000_000
 
     def sample(self, path):
@@ -20,7 +20,7 @@ class TestSpace(unittest.TestCase):
                 'availableBytes': self.budgets[path.name] + self.headroom, 'availableInodes': 123}
 
     def check(self, reader=None):
-        return capacity(NODE, self.paths, ARCHIVE_BYTES, self.headroom, sample=reader or self.sample)
+        return capacity(NODE, self.paths, None, self.headroom, sample=reader or self.sample)
 
     def test_separate_disk_budgets_pass_without_mixing(self):
         self.assertEqual(self.check()['result'], 'PASS')
@@ -51,7 +51,22 @@ class TestSpace(unittest.TestCase):
         def forbidden(*_):
             self.fail('unexpected filesystem read')
         self.assertEqual(capacity('another-host', self.paths, ARCHIVE_BYTES, 1, sample=forbidden)['result'], 'STOP')
-        self.assertEqual(capacity(NODE, self.paths, ARCHIVE_BYTES - 1, 1, sample=forbidden)['result'], 'STOP')
+        self.assertEqual(capacity(NODE, self.paths, ARCHIVE_BYTES, 1, sample=forbidden)['result'], 'STOP')
+
+    def test_exact_floors_include_outer_tar_files(self):
+        self.assertEqual(STAGING_FLOOR, {'serial': 662_640_825, 'both': 930_212_025})
+        report = self.check()
+        self.assertEqual(report['stagingFloorBytes'], STAGING_FLOOR['serial'])
+        explicit = capacity(NODE, self.paths, STAGING_FLOOR['both'] - 1, self.headroom,
+                            unwrap_mode='both', sample=lambda _: self.fail('undersized budget must stop before reading'))
+        self.assertEqual(explicit['result'], 'STOP')
+        self.assertEqual(explicit['stagingFloorBytes'], STAGING_FLOOR['both'])
+
+    def test_same_free_space_can_pass_serial_and_fail_both(self):
+        result = capacity(NODE, self.paths, None, self.headroom, unwrap_mode='both', sample=self.sample)
+        self.assertEqual(result['unwrapMode'], 'both')
+        self.assertEqual(result['result'], 'STOP')
+        self.assertEqual(next(group for group in result['filesystems'] if group['roles'] == ['staging'])['result'], 'STOP')
 
     def test_staging_overlaps_containerd_or_pvc(self):
         self.paths['staging'] = self.paths['localPath']
