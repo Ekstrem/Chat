@@ -28,6 +28,16 @@ Pascal_control_event_id_matches=True retained_control_only=True
 
 Различие подтверждено на связке JSONB → точная версия Npgsql → точный DTO → фильтр: физический ID B сохранён, но B не проходит фильтр. Фикстура остановлена. Это **не** опыт на PG16 из пилота, не вызов EF/`ReplayAfterAsync`, startup sync или SSE handler. Поведение полного приложения и причина возможного отрицательного результата пилота отдельно не установлены; pin и гейт ревью не меняются.
 
+## Контроль точного ReplayAfterAsync с EF, без веб-хоста
+
+Из проверенного архива `e211…` взята `Messages.Storage.dll` (SHA-256 `4203b8cc23b564eb9eb4aa6588604bdca6bd8f6a0ef8c37c94604c5827731af2`), а также точные DLL провайдера EF/Npgsql, DTO и зависимостей. Проверены SHA-256 ключевых DLL в probe. На **новой одноразовой PostgreSQL 17.12** с loopback и SCRAM создана только таблица журнала с identity и JSONB. Отдельная консольная программа .NET 8 создала `ReadDbContext` с `UseNpgsql(dataSource)` и `EnableDynamicJson()` без смены настроек JSON. Затем она вызвала [фактический `ReplayAfterAsync`](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/IntegrationEventLog.cs#L70-L84) из неизменённой DLL (EF Core **8.0.11.0**, Npgsql **8.0.9.0**), не копию реализации.
+
+- С синтетическими A и B в `camelCase` вызов от позиции A **не отклонил позицию**, но вернул пустой список. Отдельное чтение подтвердило, что оригинальная B с позицией `2`, своим `Id` и исходным JSONB сохранилась.
+- Когда **отдельной** строкой добавили контроль `PascalCase` того же продукта, запрос от A вернул только контроль с его ID, не B. B не переделывали и не досылали.
+- Вызов без позиции вернул пустой список; неизвестный UUID дал `UnknownIntegrationCursorException` на уровне метода. Это не наблюдение HTTP-кода.
+
+Одноразовый экземпляр остановлен и удалён. Проверен слой EF/replay в прежней DLL, а не приложение целиком: `Messages.Api` не запускался, не выполнялись миграции приложений, интеграция сетевых политик, стартовый sync/backfill, авторизованный SSE или wake. Условия пилота и пара образов не менялись.
+
 ## Почему штатный backfill не доказательство восстановления B
 
 Для одной синтетической пары сравнили `DeterministicId.For` из DLL прежнего `e211…` с вычислением по [правилу Rust, MD5 + UUID little-endian](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-internal-contracts/src/lib.rs#L9-L13). На вход поданы тип `chat.message-addressed.v1`, `messageId=00000000-0000-0000-0000-000000000002` в формате `N`, продукт `SddReplayPilot` и роль `@SDDRecipient`. Обе стороны дали `0133d9b7-fb60-8395-a3ad-876875223673`. На .NET вызван метод из точной DLL; для Rust проверено правило исходника, Rust сервис не запускался. Состав входа совпадает в [формировании pointer Rust](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-storage/src/integration_log.rs#L275-L287) и [фабрике .NET](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/AddressedIntegrationEventFactory.cs#L59-L67) при одинаково материализованном адресате.
