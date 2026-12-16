@@ -2,6 +2,7 @@
 """Check consistency of recorded DO-P2 TCP controls; never connect to any endpoint."""
 
 import argparse
+from datetime import timedelta
 from ipaddress import ip_address
 import json
 from pathlib import Path
@@ -28,7 +29,8 @@ DIGEST = re.compile(r'sha256:[a-f0-9]{64}')
 PINNED_REF = re.compile(r'[a-z0-9][a-z0-9.:/_-]*@sha256:[a-f0-9]{64}')
 # Review candidate only: the existing legacy image is used as an inert toolbox.
 IDLE_COMMAND = ['/usr/bin/sleep']
-IDLE_ARGS = ['120']
+IDLE_SECONDS = 120
+IDLE_ARGS = [str(IDLE_SECONDS)]
 IDLE_RESOURCES = {'requests': {'cpu': '20m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '96Mi'}}
 
 
@@ -49,7 +51,7 @@ def reviewed_dotnet_idle(spec, app):
     caps = context.get('capabilities') or {}
     deadline = spec.get('activeDeadlineSeconds')
     return (app.get('command') == IDLE_COMMAND and app.get('args') == IDLE_ARGS
-            and app.get('resources') == IDLE_RESOURCES and type(deadline) is int and deadline == 120
+            and app.get('resources') == IDLE_RESOURCES and type(deadline) is int and deadline == IDLE_SECONDS
             and context.get('runAsNonRoot') is True and context.get('readOnlyRootFilesystem') is True
             and all(type(context.get(k)) is int and context[k] == 65534 for k in ('runAsUser', 'runAsGroup'))
             and caps.get('drop') == ['ALL'])
@@ -68,6 +70,9 @@ def synthetic_source(pod, *, expected_uid, image, config_id, observed_at):
                     for role in ('messages', 'access', 'postgres')), 'synthetic pod impersonates a pilot Service selector')
     app, = spec['containers']
     live, = state['containerStatuses']
+    # A repository alias must not select the generic profile for these same bytes.
+    if image.rsplit('@', 1)[1] == IMAGES['dotnet'].rsplit('@', 1)[1]:
+        require(image == IMAGES['dotnet'], 'legacy .NET candidate must use the exact reviewed reference')
     if image == IMAGES['dotnet']:
         require(config_id is None or config_id == CONFIG['dotnet'], 'unexpected config digest for the .NET candidate')
         require(reviewed_dotnet_idle(spec, app), 'legacy .NET candidate is not the reviewed inert profile')
@@ -86,7 +91,14 @@ def synthetic_source(pod, *, expected_uid, image, config_id, observed_at):
             and not app.get('env') and not app.get('envFrom') and not app.get('ports')
             and all(app.get(k) is None for k in ('lifecycle', 'readinessProbe', 'startupProbe', 'livenessProbe')),
             'synthetic pod differs from the credential-free isolated scope')
-    return pilot_ip(state['podIP']), timestamp
+    expires = None
+    if image == IMAGES['dotnet']:
+        start = observed_utc(state['startTime'])
+        started = observed_utc(live['state']['running']['startedAt'])
+        expires = start + timedelta(seconds=IDLE_SECONDS)
+        require(start <= started <= timestamp < expires and type(live['restartCount']) is int
+                and live['restartCount'] == 0, 'synthetic snapshot is outside the initial pod lifetime')
+    return pilot_ip(state['podIP']), timestamp, expires
 
 
 def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_roles, synthetic, *,
@@ -96,8 +108,9 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
             and doc['namespaceUid'] == namespace_uid
             and str(UUID(doc['runId'])) == doc['runId'], 'wrong pilot namespace or run')
     require(len(doc['checks']) == len(EXPECTED), 'wrong set of TCP checks')
-    negative_ip, negative_ready = synthetic_source(synthetic, expected_uid=synthetic_uid, image=synthetic_image,
-                                                   config_id=synthetic_config_id, observed_at=synthetic_observed_at)
+    negative_ip, negative_ready, negative_expires = synthetic_source(
+        synthetic, expected_uid=synthetic_uid, image=synthetic_image,
+        config_id=synthetic_config_id, observed_at=synthetic_observed_at)
     oids = {role: database_roles[key] for role, key in ROLE_OIDS.items()}
     require((database_roles['result'], database_roles['scope']) == ('PASS', 'DO-P2/database-roles-only')
             and type(database_roles['serverVersionNum']) is int and 160000 <= database_roles['serverVersionNum'] <= 169999
@@ -122,6 +135,8 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
         if source == 'synthetic':
             require(row['sourceUid'] == synthetic_uid and pilot_ip(row['sourceIp']) == negative_ip
                     and timestamp >= negative_ready, 'negative probe is not from the checked synthetic pod')
+            require(negative_expires is None or timestamp < negative_expires,
+                    'negative probe completed at or after the synthetic pod deadline')
         if name in DATABASES:
             db = DATABASES[name]
             require(row['database'] == row['role'] == db, 'wrong database or SQL role')
@@ -165,7 +180,8 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
     # A matched receipt is not a DNS check, CNI observation or attestation.
     return {'result': 'PASS', 'scope': 'DO-P2/tcp-pair-consistency-only', 'runId': doc['runId'],
              'namespaceUid': namespace_uid, 'pairs': matched, 'dns': 'NOT VERIFIED', 'maxGapSeconds': max_gap,
-             'syntheticPodUid': synthetic_uid, 'syntheticPodObservedAt': synthetic_observed_at}
+             'syntheticPodUid': synthetic_uid, 'syntheticPodObservedAt': synthetic_observed_at,
+             'syntheticPodDeadlineAt': negative_expires.isoformat() if negative_expires is not None else None}
 
 
 def main():
@@ -185,7 +201,7 @@ def main():
         result = pairs(doc, args.max_gap_seconds, args.namespace_uid, *evidence, synthetic_uid=args.synthetic_uid,
                        synthetic_image=args.synthetic_image, synthetic_observed_at=args.synthetic_observed_at,
                        synthetic_config_id=args.synthetic_config_id)
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError):
         print('{"result":"STOP","reason":"incomplete or inconsistent TCP control evidence"}')
         return 1
     print(json.dumps(result, separators=(',', ':')))

@@ -36,7 +36,10 @@ def dotnet_candidate_fixture():
         'requests': {'cpu': '20m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory': '96Mi'}})
     app['securityContext'].update(runAsNonRoot=True, readOnlyRootFilesystem=True, runAsUser=65534, runAsGroup=65534,
                                   capabilities={'drop': ['ALL']})
-    pod['status']['containerStatuses'][0]['imageID'] = 'containerd://' + CONFIG['dotnet']
+    status = pod['status']
+    status['startTime'] = '2026-01-01T00:00:00Z'
+    status['containerStatuses'][0].update(imageID='containerd://' + CONFIG['dotnet'], restartCount=0,
+                                         state={'running': {'startedAt': '2026-01-01T00:00:02Z'}})
     return pod
 
 
@@ -109,6 +112,38 @@ class TestPairs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unexpected config digest'):
             synthetic_source(pod, expected_uid=SYNTHETIC_UID, image=IMAGES['dotnet'], config_id=other,
                              observed_at=SYNTHETIC_AT)
+
+    def test_self_consistent_alias_cannot_select_generic_profile_for_legacy_digest(self):
+        pod = synthetic_fixture()
+        alias = 'localhost/another-name@' + IMAGES['dotnet'].split('@')[1]
+        pod['spec']['containers'][0]['image'] = alias
+        pod['status']['containerStatuses'][0]['imageID'] = alias
+        with self.assertRaisesRegex(ValueError, 'exact reviewed reference'):
+            synthetic_source(pod, expected_uid=SYNTHETIC_UID, image=alias, config_id=None,
+                             observed_at=SYNTHETIC_AT)
+
+    def test_candidate_snapshot_must_follow_initial_start_and_precede_deadline(self):
+        for observed_at, restarted in (('2026-01-01T00:00:01Z', False), ('2026-01-01T00:02:00Z', False),
+                                       (SYNTHETIC_AT, True)):
+            pod = dotnet_candidate_fixture()
+            pod['status']['containerStatuses'][0]['restartCount'] = int(restarted)
+            with self.subTest(observed_at=observed_at, restarted=restarted), self.assertRaisesRegex(
+                    ValueError, 'outside the initial pod lifetime'):
+                synthetic_source(pod, expected_uid=SYNTHETIC_UID, image=IMAGES['dotnet'], config_id=CONFIG['dotnet'],
+                                 observed_at=observed_at)
+
+    def test_candidate_negative_probes_must_complete_strictly_before_deadline(self):
+        for timestamp, allowed in (('2026-01-01T00:01:59.999999Z', True), ('2026-01-01T00:02:00Z', False)):
+            doc = sample()
+            for row in doc['checks']: row['observedAt'] = timestamp
+            kwargs = dict(pod=dotnet_candidate_fixture(), synthetic_image=IMAGES['dotnet'],
+                          synthetic_config_id=CONFIG['dotnet'])
+            if allowed:
+                self.assertEqual(with_source(doc, 2, *ready_inputs(), **kwargs)['syntheticPodDeadlineAt'],
+                                 '2026-01-01T00:02:00+00:00')
+            else:
+                with self.assertRaisesRegex(ValueError, 'at or after the synthetic pod deadline'):
+                    with_source(doc, 2, *ready_inputs(), **kwargs)
 
     def test_pairs_allow_positive_on_either_side_and_do_not_claim_dns(self):
         after = check(sample(), 1)
