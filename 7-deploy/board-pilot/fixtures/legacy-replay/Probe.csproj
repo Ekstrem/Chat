@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="Messages.Storage" HintPath="lib/Messages.Storage.dll" />
+    <Reference Include="Messages.DomainServices" HintPath="lib/Messages.DomainServices.dll" />
+    <Reference Include="Messages.InternalContracts" HintPath="lib/Messages.InternalContracts.dll" />
+    <Reference Include="DigiTFactory.Libraries.CommandRepository.Postgres" HintPath="lib/DigiTFactory.Libraries.CommandRepository.Postgres.dll" />
+    <Reference Include="DigiTFactory.Libraries.SeedWorks" HintPath="lib/DigiTFactory.Libraries.SeedWorks.dll" />
+    <Reference Include="Microsoft.EntityFrameworkCore" HintPath="lib/Microsoft.EntityFrameworkCore.dll" />
+    <Reference Include="Microsoft.EntityFrameworkCore.Relational" HintPath="lib/Microsoft.EntityFrameworkCore.Relational.dll" />
+    <Reference Include="Npgsql" HintPath="lib/Npgsql.dll" />
+    <Reference Include="Npgsql.EntityFrameworkCore.PostgreSQL" HintPath="lib/Npgsql.EntityFrameworkCore.PostgreSQL.dll" />
+    <None Include="lib/*.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
