@@ -75,6 +75,22 @@ curl -q --noproxy '*' --globoff --silent --show-error --connect-timeout 2 --max-
 
 Сохранить код завершения и единственную строку stdout как `httpWitness: {exitCode, summary}` в NET-03. Требуются код завершения `0`, финальный HTTP `200`–`599`, одно соединение без переходов, исходящий IP Rust pod и фактический IP/порт AccessControl. Например, `403` подтверждает достижимость, а не авторизацию или `CanWrite`. Если метаданные curl отсутствуют или не сходятся с адресами, не считать NET-03 положительным контролем для NET-06.
 
+Для NET-05/06 после отдельного согласования кандидата — по одному вызову следующей команды из проверенного синтетического pod, **без TTY**. Подставить `NET-05` и канонический IP PostgreSQL pod с `5432`, либо `NET-06` и канонический IP AccessControl pod с `8092`. Только литерал IP из проверенной квитанции, не DNS-имя; IPv6 здесь без скобок. Редирект Bash открывает TCP и не отправляет полезную нагрузку. Использовать фиксированный предельный интервал `2s`, иначе квитанция не относится к этой команде.
+
+```sh
+BASH_ENV= ENV= LC_ALL=C /usr/bin/timeout --kill-after=1s 2s /usr/bin/bash --noprofile --norc -c '
+  printf "%s|%s|%s|begin\n" "$1" "$2" "$3"
+  if { : >"/dev/tcp/$2/$3"; } 2>/dev/null; then
+    printf "connected\n"
+    exit 0
+  fi
+  printf "connect-error\n"
+  exit 42
+' net-negative PROBE_ID POD_IP PORT
+```
+
+Сохранить `tcpWitness: {exitCode, summary, stderrEmpty}`: код завершения команды, stdout и признак пустого stderr (сам stderr не сохранять). Только `124` с единственным маркером `begin` точной пробы/адреса/порта и пустым stderr соответствует `no-tcp-response`. `connected` означает неожиданную достижимость; немедленный отказ, ошибка клиента, сигнал, отсутствие маркера или сбой `exec` — `NOT VERIFIED`, не сетевой deny. Парный положительный контроль обязателен; `124` сам по себе не устанавливает причину тайм-аута или действие NetworkPolicy.
+
 ```text
 python -B check_network_pairs.py tcp-receipt.json --namespace-uid <UID-из-create-namespace> --postgres-ready postgres-ready.json --messages-ready rust-ready.json --access-ready access-ready.json --database-roles database-roles.json --synthetic-pod synthetic-pod.json --synthetic-uid <UID-из-create-pod> --synthetic-image <согласованный-ref-по-digest> --synthetic-observed-at <UTC-снимка> --max-gap-seconds <согласованный-интервал>
 ```

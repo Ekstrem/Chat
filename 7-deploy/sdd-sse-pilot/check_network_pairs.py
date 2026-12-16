@@ -59,6 +59,14 @@ def http_control(row, source_ip, target_ip):
             'HTTP receipt does not match the direct checked route')
 
 
+def negative_control(row):
+    witness = row['tcpWitness']
+    started = f"{row['id']}|{pilot_ip(row['targetIp'])}|{row['port']}|begin"
+    require(type(witness['exitCode']) is int and witness['exitCode'] == 124
+            and witness['summary'] in (started, started + '\n') and witness['stderrEmpty'] is True,
+            'negative control lacks a clean bounded connect timeout')
+
+
 def reviewed_dotnet_idle(spec, app):
     context = app.get('securityContext') or {}
     caps = context.get('capabilities') or {}
@@ -150,6 +158,7 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
                     and timestamp >= negative_ready, 'negative probe is not from the checked synthetic pod')
             require(negative_expires is None or timestamp < negative_expires,
                     'negative probe completed at or after the synthetic pod deadline')
+            negative_control(row)
         if name in DATABASES:
             db = DATABASES[name]
             require(row['database'] == row['role'] == db, 'wrong database or SQL role')

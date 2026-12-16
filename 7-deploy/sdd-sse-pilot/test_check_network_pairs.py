@@ -62,7 +62,8 @@ def sample():
                                   serverPort=row['port'])
     checks[2]['httpWitness'] = dict(exitCode=0, summary='net03|192.0.2.4|192.0.2.2|8092|200|0|1|http://192.0.2.2:8092/hc\n')
     for row in checks[-2:]:
-        row.update(sourceUid=SYNTHETIC_UID, sourceIp=SYNTHETIC_IP)
+        row.update(sourceUid=SYNTHETIC_UID, sourceIp=SYNTHETIC_IP, tcpWitness=dict(
+            exitCode=124, summary=f"{row['id']}|{row['targetIp']}|{row['port']}|begin\n", stderrEmpty=True))
     checks[-1]['observedAt'] = '2026-01-01T00:00:09Z'
     return dict(namespace='chat-sdd-pilot', namespaceUid='fixture-ns', checks=checks,
                  runId='00000000-0000-0000-0000-000000000001')
@@ -195,6 +196,16 @@ class TestPairs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'wrong route or result class'):
                 check(doc, 2)
 
+    def test_negative_tcp_receipt_rejects_non_timeout_or_wrong_route(self):
+        for field, value in (('exitCode', 0), ('exitCode', 42), ('exitCode', 126), ('exitCode', 137),
+                             ('stderrEmpty', False), ('summary', ''), ('summary', 'NET-05|192.0.2.3|5432|begin\n'),
+                             ('summary', 'NET-06|192.0.2.2|8092|begin\nconnected\n'),
+                             ('summary', 'NET-06|192.0.2.2|8092|begin\nconnect-error\n')):
+            doc = sample()
+            doc['checks'][-1]['tcpWitness'][field] = value
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'bounded connect timeout'):
+                check(doc, 2)
+
     def test_sql_read_with_role_from_another_pilot_database_is_rejected(self):
         doc = sample()
         doc['checks'][1]['role'] = 'messages_sdd'
@@ -216,6 +227,9 @@ class TestPairs(unittest.TestCase):
                         row['sqlWitness']['serverIp'] = value
                     if field == 'targetIp' and 'httpWitness' in row:
                         report = row['httpWitness']
+                        report['summary'] = report['summary'].replace(before, value)
+                    if field == 'targetIp' and 'tcpWitness' in row:
+                        report = row['tcpWitness']
                         report['summary'] = report['summary'].replace(before, value)
             with self.assertRaisesRegex(ValueError, 'differs from the checked pod'):
                 check(doc, 2)
