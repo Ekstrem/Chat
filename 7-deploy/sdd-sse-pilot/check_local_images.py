@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import re
 import socket
@@ -18,11 +19,21 @@ CRI = ("sudo", "-n", "k3s", "crictl", "inspecti")
 MANIFEST_TYPES = {"application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json"}
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+MAX_METADATA = 4 * 1024**2
 
 
 def load(*command):
     result = subprocess.run(command, capture_output=True, check=True, timeout=15)
-    return json.loads(result.stdout)
+    return result.stdout
+
+
+def checked_metadata(read, digest, size=None):
+    data = read(*CTR, digest)
+    if not isinstance(data, bytes) or len(data) > MAX_METADATA or (size is not None and len(data) != size):
+        raise ValueError("unexpected metadata size")
+    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("metadata bytes do not match digest")
+    return json.loads(data)
 
 
 def store_target(ref, listing):
@@ -48,14 +59,17 @@ def inspect_reference(ref, listing, content, read=load):
     if media_type not in MANIFEST_TYPES or target_digest != digest:
         raise ValueError("containerd target is not the pinned platform manifest")
     try:
-        manifest = read(*CTR, digest)
-        config_digest = manifest["config"]["digest"]
-        if not DIGEST.fullmatch(config_digest):
-            raise ValueError("invalid config digest")
-        config = read(*CTR, config_digest)
+        manifest = checked_metadata(read, digest)
+        if manifest["schemaVersion"] != 2 or manifest.get("mediaType", media_type) != media_type:
+            raise ValueError("wrong platform manifest schema or media type")
+        descriptor = manifest["config"]
+        config_digest, config_size = descriptor["digest"], descriptor["size"]
+        if not DIGEST.fullmatch(config_digest) or type(config_size) is not int or not 0 < config_size <= MAX_METADATA:
+            raise ValueError("invalid config descriptor")
+        config = checked_metadata(read, config_digest, config_size)
         platform = config["os"], config["architecture"]
-    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-        raise ValueError("manifest or config unavailable") from None
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError("manifest or config unavailable or not byte-verified") from None
     if platform != ("linux", "arm64"):
         raise ValueError("not a linux/arm64 manifest")
     try:
@@ -63,21 +77,24 @@ def inspect_reference(ref, listing, content, read=load):
         if not isinstance(layers, list) or not layers:
             raise ValueError("no layer descriptors")
         layer_digests = [layer["digest"] for layer in layers]
-        if not all(DIGEST.fullmatch(item) for item in layer_digests):
+        diff_ids = config["rootfs"]["diff_ids"]
+        if (not all(DIGEST.fullmatch(item) for item in layer_digests) or config["rootfs"]["type"] != "layers"
+                or not isinstance(diff_ids, list) or len(diff_ids) != len(layer_digests)
+                or not all(DIGEST.fullmatch(item) for item in diff_ids)):
             raise ValueError("invalid layer digest")
     except (KeyError, TypeError, ValueError):
         raise ValueError("missing or malformed layer descriptors") from None
     if not all(item in content for item in layer_digests):
         raise ValueError("one or more pinned layers missing from containerd content listing")
     try:
-        resolved = read(*CRI, ref)["status"]["id"]
-    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+        resolved = json.loads(read(*CRI, ref))["status"]["id"]
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, RecursionError):
         raise ValueError("exact digest reference not resolved by CRI") from None
     if resolved != config_digest:
         raise ValueError("CRI image ID does not match pinned manifest config")
     return {"result": "PASS", "reference": ref, "targetMediaType": media_type,
-            "targetDigest": target_digest, "configDigest": config_digest, "criImageId": resolved,
-            "layersListed": len(layer_digests)}
+             "targetDigest": target_digest, "configDigest": config_digest, "criImageId": resolved,
+             "metadataDigestsVerified": True, "layersListed": len(layer_digests)}
 
 
 def read_store():
@@ -127,7 +144,7 @@ def main():
         print(f"STOP: {receipt['reason']}")
     else:
         for name, image in receipt["images"].items():
-            reason = image.get("reason", "exact target and CRI config match; pinned layers listed")
+            reason = image.get("reason", "manifest/config bytes and CRI config match; pinned layers listed")
             print(f"{image['result']} {name}: {reason}")
     return int(receipt["result"] != "PASS")
 

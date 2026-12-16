@@ -1,3 +1,5 @@
+import hashlib
+import json
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -6,37 +8,74 @@ from check_local_images import CONTENT, capture, inspect_reference, read_content
 from render import IMAGES, NODE
 
 
+def encoded(obj):
+    return json.dumps(obj, separators=(',', ':')).encode()
+
+
+def digest_of(data):
+    return 'sha256:' + hashlib.sha256(data).hexdigest()
+
+
 class ImagePreflight(unittest.TestCase):
-    digest = "sha256:" + "a" * 64
-    config = "sha256:" + "c" * 64
     layers = ("sha256:" + "d" * 64, "sha256:" + "e" * 64)
-    reference = "localhost/pilot@" + digest
     media = "application/vnd.oci.image.manifest.v1+json"
 
-    def probe(self, *, architecture="arm64", image_id=config, manifest=True, listing=None, content=None, layers=None):
+    def blobs(self, *, architecture='arm64', layers=None, config_size_delta=0, diff_ids=None):
+        cfg = encoded({'os': 'linux', 'architecture': architecture,
+                       'rootfs': {'type': 'layers', 'diff_ids': self.layers if diff_ids is None else diff_ids}})
+        spec = encoded({'schemaVersion': 2, 'mediaType': self.media,
+                        'config': {'digest': digest_of(cfg), 'size': len(cfg) + config_size_delta},
+                        'layers': [{'digest': d} for d in self.layers] if layers is None else layers})
+        return spec, cfg
+
+    def setUp(self):
+        self.manifest_data, self.config_data = self.blobs()
+        self.digest, self.config = map(digest_of, (self.manifest_data, self.config_data))
+        self.reference = 'localhost/pilot@' + self.digest
+
+    def probe(self, *, architecture='arm64', image_id='same', manifest=True, listing=None, content=None, layers=None,
+              config_size_delta=0, diff_ids=None, mutate=None):
+        spec, cfg = self.blobs(architecture=architecture, layers=layers, config_size_delta=config_size_delta,
+                               diff_ids=diff_ids)
+        pin, config_pin = map(digest_of, (spec, cfg))
+        ref = 'localhost/pilot@' + pin
+
         def fake(*command):
             action, arg = command[-2:]
             if action == "inspecti":
-                self.assertEqual(arg, self.reference)
+                self.assertEqual(arg, ref)
                 if image_id is None:
                     raise subprocess.CalledProcessError(1, command)
-                return {"status": {"id": image_id}}
+                return encoded({"status": {"id": config_pin if image_id == 'same' else image_id}})
             self.assertEqual(action, "get")
-            if arg == self.digest:
+            if arg == pin:
                 if not manifest:
                     raise subprocess.CalledProcessError(1, command)
-                return {"config": {"digest": self.config},
-                        "layers": [{"digest": d} for d in self.layers] if layers is None else layers}
-            self.assertEqual(arg, self.config)
-            return {"os": "linux", "architecture": architecture}
+                return spec + (b' ' if mutate == 'manifest' else b'')
+            self.assertEqual(arg, config_pin)
+            return cfg.replace(b'arm64', b'amd64') if mutate == 'config' else cfg
         if listing is None:
-            listing = f"REF TYPE DIGEST SIZE\n{self.reference}   {self.media}  {self.digest}    9 MiB"
-        return inspect_reference(self.reference, listing, set(self.layers) if content is None else content, fake)
+            listing = f"REF TYPE DIGEST SIZE\n{ref}   {self.media}  {pin}    9 MiB"
+        return inspect_reference(ref, listing, set(self.layers) if content is None else content, fake)
 
     def test_exact_resolution(self):
         self.assertEqual(self.probe(), dict(result="PASS", reference=self.reference, targetMediaType=self.media,
                                             targetDigest=self.digest, configDigest=self.config, criImageId=self.config,
-                                            layersListed=2))
+                                            metadataDigestsVerified=True, layersListed=2))
+
+    def test_same_readable_manifest_or_same_length_config_cannot_hide_byte_drift(self):
+        for field in ('manifest', 'config'):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'not byte-verified'):
+                self.probe(mutate=field)
+
+    def test_config_descriptor_size_checked_even_with_matching_hash(self):
+        with self.assertRaisesRegex(ValueError, 'not byte-verified'):
+            self.probe(config_size_delta=1)
+
+    def test_config_rootfs_must_describe_all_layers(self):
+        for diff_ids in ([], self.layers[:1], ('bogus', 'bogus')):
+            with self.subTest(diff_ids=diff_ids), self.assertRaisesRegex(ValueError, 'malformed layer descriptors'):
+                self.probe(diff_ids=diff_ids)
 
     def test_partial_content_stops_even_with_matching_image_id(self):
         with self.assertRaisesRegex(ValueError, "pinned layers missing"):
@@ -101,22 +140,25 @@ class ImagePreflight(unittest.TestCase):
         self.assertNotIn("node", result)
 
     def test_receipt_requires_all_four_and_keeps_failures_visible(self):
-        listing = "\n".join(f"{ref} {self.media} {ref.split('@')[1]}" for ref in IMAGES.values())
+        pins = {name: f'localhost/{name}@{self.digest}' for name in IMAGES}
+        listing = "\n".join(f"{ref} {self.media} {self.digest}" for ref in pins.values())
 
         def fake(*command):
             if command[-2] == "inspecti":
-                return {"status": {"id": self.config}, "raw": "fixture-does-not-leak"}
+                return encoded({"status": {"id": self.config}, "raw": "fixture-does-not-leak"})
             if command[-1] == self.config:
-                return {"os": "linux", "architecture": "arm64"}
-            return {"config": {"digest": self.config}, "layers": [{"digest": d} for d in self.layers]}
+                return self.config_data
+            self.assertEqual(command[-1], self.digest)
+            return self.manifest_data
 
-        full = capture(NODE, list_store=lambda: listing, list_content=lambda: set(self.layers), read=fake)
+        with patch('check_local_images.IMAGES', pins):
+            full = capture(NODE, list_store=lambda: listing, list_content=lambda: set(self.layers), read=fake)
+            incomplete = capture(NODE, list_store=lambda: "\n".join(listing.splitlines()[1:]),
+                                 list_content=lambda: set(self.layers), read=fake)
         self.assertEqual(full["result"], "PASS")
         self.assertEqual(full["node"], NODE)
         self.assertEqual(set(full["images"]), set(IMAGES))
         self.assertNotIn("fixture-does-not-leak", str(full))
-        incomplete = capture(NODE, list_store=lambda: "\n".join(listing.splitlines()[1:]),
-                             list_content=lambda: set(self.layers), read=fake)
         self.assertEqual(incomplete["result"], "STOP")
         self.assertEqual(sum(r["result"] == "FAIL" for r in incomplete["images"].values()), 1)
 
