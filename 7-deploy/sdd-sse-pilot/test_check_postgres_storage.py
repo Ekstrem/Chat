@@ -61,6 +61,29 @@ class TestStorageHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'does not use the reviewed claim'):
             receipt('rust', (c, v, p))
 
+    def test_rejects_modified_authentication_and_bootstrap_on_same_volume(self):
+        for mutation in ('trust', 'substitute-secret', 'command'):
+            c, v, p = capture()
+            app = p['items'][0]['spec']['containers'][0]
+            if mutation == 'trust':
+                next(x for x in app['env'] if x['name'] == 'POSTGRES_INITDB_ARGS')['value'] = '--auth-host=trust'
+            elif mutation == 'substitute-secret':
+                ref = next(x for x in app['env'] if x['name'] == 'ACCESS_PASSWORD')['valueFrom']['secretKeyRef']
+                ref['name'] = 'fixture-other-secret'
+            else:
+                app['command'] = ['fixture-command']
+            with self.assertRaisesRegex(ValueError, 'PostgreSQL environment or start command changed'):
+                receipt('rust', (c, v, p))
+        c, v, p = capture()
+        init, = [item['configMap'] for item in p['items'][0]['spec']['volumes'] if 'configMap' in item]
+        init['name'] = 'fixture-other-bootstrap'
+        with self.assertRaisesRegex(ValueError, 'PostgreSQL bootstrap mount or source changed'):
+            receipt('rust', (c, v, p))
+        c, v, p = capture()
+        p['items'][0]['spec']['containers'][0]['readinessProbe']['exec']['command'] = ['true']
+        with self.assertRaisesRegex(ValueError, 'no longer checks both isolated database roles'):
+            receipt('rust', (c, v, p))
+
     def test_rejects_wrong_pilot_namespace(self):
         c, v, p = capture()
         v['spec']['claimRef']['namespace'] = 'chat-k3s'

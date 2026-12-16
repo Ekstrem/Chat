@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+from check_messages_endpoint import reviewed_environment
 from pilot_time import observed_utc
-from render import IMAGES, NODE, NS, labels
+from render import IMAGES, NODE, NS, base, labels
 
 CLAIM = 'postgres'
 CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
 MOUNT = '/var/lib/postgresql/data'
+INIT_MOUNT = '/docker-entrypoint-initdb.d'
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
           'postgresPodUid', 'postgresContainerId', 'imageRef')
 
@@ -63,6 +65,18 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
             and data['persistentVolumeClaim']['claimName'] == CLAIM
             and not data['persistentVolumeClaim'].get('readOnly') and pgdata['value'] == MOUNT + '/pgdata',
             'database data does not use the reviewed claim mount')
+
+    reviewed, = [o['spec']['template']['spec']['containers'][0] for o in base()
+                 if o['kind'] == 'Deployment' and o['metadata']['name'] == 'postgres']
+    require(reviewed_environment(container, reviewed), 'PostgreSQL environment or start command changed')
+    require(container.get('readinessProbe', {}).get('exec') == reviewed['readinessProbe']['exec'],
+            'PostgreSQL readiness no longer checks both isolated database roles')
+    init, = [v for v in container['volumeMounts'] if v['mountPath'] == INIT_MOUNT]
+    init_source, = [v['configMap'] for v in ps['volumes'] if v['name'] == init['name']]
+    require(init.get('readOnly') is True and not init.get('subPath') and not init.get('subPathExpr')
+            and init_source['name'] == 'postgres-init' and not init_source.get('optional')
+            and not init_source.get('items') and init_source.get('defaultMode', 0o644) == 0o644,
+            'PostgreSQL bootstrap mount or source changed')
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodUid=pm['uid'],
                   postgresContainerId=live['containerID'], imageRef=expected)
