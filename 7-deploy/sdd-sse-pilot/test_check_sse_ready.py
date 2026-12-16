@@ -67,7 +67,8 @@ class TestReadiness(unittest.TestCase):
                                      read=lambda *_: next(replies), now=1000, clock=lambda: next(stamps))
             if finish.endswith('45Z'):
                 result = execute()
-                valid = sse.confirm_admission(result, {**endpoint, 'observedAt': finish}, 'rust', RUN_ID, UID)
+                valid = sse.confirm_admission(result, {**endpoint, 'observedAt': finish}, 'rust', RUN_ID, UID,
+                                              network=network_fixture('rust', start))
                 args = dict(phase='rust', run_id=RUN_ID, namespace_uid=UID, deployment_uid=endpoint['deploymentUid'],
                             generation=endpoint['generation'], pod_uid=endpoint['podUid'])
                 sse.check_admission(valid, **args)
@@ -91,13 +92,28 @@ class TestReadiness(unittest.TestCase):
                              ('observedAt', '2026-01-01T00:00:40.000001Z')):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 sse.confirm_admission(observed, {**endpoint, 'observedAt': '2026-01-01T00:00:40Z', field: value},
-                                      'dotnet', RUN_ID, UID)
+                                      'dotnet', RUN_ID, UID, network=network_fixture('dotnet', now))
         final = sse.confirm_admission(observed, {**endpoint, 'observedAt': '2026-01-01T00:00:40Z'},
-                                      'dotnet', RUN_ID, UID)
+                                      'dotnet', RUN_ID, UID, network=network_fixture('dotnet', now))
         self.assertEqual(final['scope'], sse.SCOPE)
         self.assertEqual(final['endpointRecheckedAt'], '2026-01-01T00:00:40Z')
         self.assertEqual(final['timing'], observed['timing'])
         self.assertEqual(final['networkWitness'], observed['networkWitness'])
+
+    def test_confirmation_requires_same_network_content_not_same_json_order_or_time_only(self):
+        from check_messages_endpoint import current_endpoint
+        stamp = '2026-01-01T00:00:10Z'
+        endpoint = current_endpoint('rust', *captures('rust'), observed_at=stamp)
+        network = network_fixture('rust', stamp)
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        observed = sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other, network=network,
+                                 read=lambda *_: next(replies), now=1000, clock=lambda: stamp)
+        reordered = dict(reversed(list(network.items())))
+        result = sse.confirm_admission(observed, endpoint, 'rust', RUN_ID, UID, network=reordered)
+        self.assertEqual(result['networkWitness'], observed['networkWitness'])
+        changed = dict(network, serviceClusterIPs=dict(network['serviceClusterIPs'], messages=['192.0.2.14']))
+        with self.assertRaisesRegex(ValueError, 'network receipt differs'):
+            sse.confirm_admission(observed, endpoint, 'rust', RUN_ID, UID, network=changed)
 
     def test_network_receipt_rejected_before_first_http_on_wrong_identity_or_time(self):
         from check_messages_endpoint import current_endpoint
@@ -124,9 +140,9 @@ class TestReadiness(unittest.TestCase):
         for field, value in (('profile', 'legacy'), ('elapsedUs', True), ('elapsedUs', -1), ('elapsedUs', 45_000_000)):
             altered = {**observed, 'timing': dict(observed['timing'], **{field: value})}
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'monotonic timing evidence'):
-                sse.confirm_admission(altered, endpoint, 'rust', RUN_ID, UID)
+                sse.confirm_admission(altered, endpoint, 'rust', RUN_ID, UID, network=network_fixture('rust', stamp))
         with self.assertRaisesRegex(ValueError, 'monotonic timing evidence'):
-            sse.confirm_admission(stale, endpoint, 'rust', RUN_ID, UID)
+            sse.confirm_admission(stale, endpoint, 'rust', RUN_ID, UID, network=network_fixture('rust', stamp))
 
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),

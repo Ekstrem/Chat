@@ -264,7 +264,7 @@ def checked_recheck_time(finish, value):
     return rechecked
 
 
-def confirm_admission(observed, endpoint, phase, run_id, namespace_uid):
+def confirm_admission(observed, endpoint, phase, run_id, namespace_uid, *, network):
     if not canonical_uid(run_id) or not canonical_uid(namespace_uid):
         raise ValueError('invalid pilot run or namespace UID')
     identity = endpoint_identity(endpoint, phase)
@@ -274,11 +274,15 @@ def confirm_admission(observed, endpoint, phase, run_id, namespace_uid):
     if any(observed[k] != expected for k, expected in identity.items()):
         raise ValueError('endpoint identity changed after the probe')
     checked_recheck_time(finish, endpoint['observedAt'])
+    validate_network(network, phase=phase, run_id=run_id, namespace_uid=namespace_uid)
+    binding = network_binding(network)
+    if binding != observed['networkWitness']:
+        raise ValueError('network receipt differs from the one used before SSE admission')
     return {**identity, 'result': 'PASS', 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
              'checks': observed['checks'], 'endpointObservedAt': observed['endpointObservedAt'],
              'startedAt': observed['startedAt'], 'finishedAt': observed['finishedAt'],
              'endpointRecheckedAt': endpoint['observedAt'], 'timing': dict(observed['timing']),
-             'networkWitness': dict(observed['networkWitness'])}
+             'networkWitness': binding}
 
 
 def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
@@ -295,19 +299,18 @@ def main():
     parser.add_argument('endpoint', type=Path)
     parser.add_argument('--run-id', required=True)
     parser.add_argument('--namespace-uid', required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--confirm-after', type=Path, metavar='HEADERS_JSON',
-                      help='offline: confirm earlier headers using a fresh ready endpoint snapshot')
-    mode.add_argument('--network-receipt', type=Path, metavar='PHASE_NETWORK_JSON',
-                      help='required before HTTP: checked network inventory for this run and phase')
+    parser.add_argument('--confirm-after', type=Path, metavar='HEADERS_JSON',
+                        help='offline: confirm earlier headers using a fresh ready endpoint snapshot')
+    parser.add_argument('--network-receipt', type=Path, metavar='PHASE_NETWORK_JSON', required=True,
+                        help='checked inventory for this run and phase; reuse it during offline confirmation')
     args = parser.parse_args()
     try:
         endpoint = json.loads(args.endpoint.read_text(encoding='utf-8-sig'))
+        network = json.loads(args.network_receipt.read_text(encoding='utf-8-sig'), object_pairs_hook=unique_members)
         if args.confirm_after:
             observed = json.loads(args.confirm_after.read_text(encoding='utf-8-sig'))
-            result = confirm_admission(observed, endpoint, args.phase, args.run_id, args.namespace_uid)
+            result = confirm_admission(observed, endpoint, args.phase, args.run_id, args.namespace_uid, network=network)
         else:
-            network = json.loads(args.network_receipt.read_text(encoding='utf-8-sig'), object_pairs_hook=unique_members)
             result = admission(endpoint, args.phase, args.run_id, args.namespace_uid,
                                os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'), network=network)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):

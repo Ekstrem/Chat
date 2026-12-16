@@ -51,7 +51,7 @@ def captures():
                              fixture(CONTROL_PRODUCT), network=network, read=lambda *_: next(replies),
                              now=1000, clock=lambda: stamp)
         admissions.append(confirm_admission(observed, {**endpoint, 'observedAt': rechecked},
-                                            endpoint['phase'], timeline['runId'], UID))
+                                            endpoint['phase'], timeline['runId'], UID, network=network))
     return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net, *admissions]
 
 
