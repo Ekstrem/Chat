@@ -43,30 +43,35 @@ def unique_members(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate JWT JSON member")
+            raise ValueError("duplicate JSON member")
         result[key] = value
     return result
 
 
-def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
+def pilot_claims(token, product, now, *, role=ROLE, kind="agent", ttl=900):
     # This is a local misuse guard, not signature verification. The server
     # validates the signature. Do not send unknown or operational identities.
     if not token or len(token) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}", token):
-        return False
+        return None
     try:
         header_bytes, payload_bytes, signature = (canonical_segment(part) for part in token.split("."))
         header = json.loads(header_bytes.decode("utf-8"), object_pairs_hook=unique_members)
         payload = json.loads(payload_bytes.decode("utf-8"), object_pairs_hook=unique_members)
     except (ValueError, RecursionError):
-        return False
+        return None
     if header != PILOT_HEADER or len(signature) != 32 or not isinstance(payload, dict) or payload.keys() != PILOT_CLAIMS:
-        return False
+        return None
     issued, exp = payload.get("iat"), payload.get("exp")
-    return (payload.get("iss") == payload.get("aud") == "chat"
-            and payload.get("product") == product and payload.get("role") == role
-            and payload.get("kind") == kind and type(issued) is int and type(exp) is int
-            and 0 < issued <= now + MAX_ISSUER_CLOCK_AHEAD_SECONDS
-            and 0 < exp - issued <= ttl and now < exp)
+    valid = (payload.get("iss") == payload.get("aud") == "chat"
+             and payload.get("product") == product and payload.get("role") == role
+             and payload.get("kind") == kind and type(issued) is int and type(exp) is int
+             and 0 < issued <= now + MAX_ISSUER_CLOCK_AHEAD_SECONDS
+             and 0 < exp - issued <= ttl and now < exp)
+    return payload if valid else None
+
+
+def pilot_token(token, product, now, *, role=ROLE, kind="agent", ttl=900):
+    return pilot_claims(token, product, now, role=role, kind=kind, ttl=ttl) is not None
 
 
 def headers_only(path, token, timeout, *, port=PORT):

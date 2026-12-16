@@ -35,6 +35,25 @@ class TestAccessReadiness(unittest.TestCase):
         self.assertEqual(access.preflight(self.service, self.control, now=1000, read=fake)['result'], 'STOP')
         self.assertEqual(seen, [None])
 
+    def test_short_service_lifetime_stops_before_any_request(self):
+        for seconds in (3601, 0, True, 7201):
+            got = access.preflight(self.service, self.control, min_service_seconds=seconds, now=1000,
+                                   read=lambda *_: self.fail('unexpected request'))
+            self.assertEqual(got['result'], 'STOP')
+
+    def test_lifetime_checked_again_after_requests_and_clock_jump_stops(self):
+        for end, outcome in ((1000, 'PASS'), (1000.25, 'STOP'), (999, 'STOP')):
+            with self.subTest(end=end):
+                times = iter((1000, end))
+                replies = iter(((401, None), (403, None), (200, True), (200, False)))
+                got = access.preflight(self.service, self.control, min_service_seconds=3600,
+                                       clock=lambda: next(times), read=lambda *_: next(replies))
+                self.assertEqual(got['result'], outcome)
+                if outcome == 'PASS':
+                    self.assertEqual((got['remainingServiceSeconds'],got['requiredServiceSeconds']), (3600,3600))
+                else:
+                    self.assertEqual(len(got['checks']), 4)
+
     def test_rejects_non_boolean_and_unexpected_allow(self):
         for verdict in ((200, 'true'), (200, 1), (200, None)):
             replies = iter([(401, None), (403, None), verdict])
@@ -76,6 +95,40 @@ class TestAccessReadiness(unittest.TestCase):
                                     (same, 'Bearer ' + self.service),
                                     (access.verdict_path(access.CONTROL_PRODUCT), 'Bearer ' + self.service)])
         self.assertNotIn(self.service, json.dumps(result))
+
+    def test_ambiguous_mime_and_duplicate_json_refused_from_loopback(self):
+        replies = iter([
+            (('application/json; charset=utf-8', 'text/plain'), b'{"allowed":true}'),
+            (('application/json; charset=utf-8, text/plain',), b'{"allowed":true}'),
+            (('application/json',), b'{"allowed":false,"allowed":true}'),
+            (('application/json',), b'{"allowed":true}')])
+
+        class Fixture(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                headers, payload = next(replies)
+                handler.send_response(200)
+                for content_type in headers:
+                    handler.send_header('Content-Type', content_type)
+                handler.end_headers()
+                handler.wfile.write(payload)
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer((access.HOST, 0), Fixture) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def check():
+                    return access.get_verdict(access.verdict_path(access.PRODUCT), self.service, port=server.server_port)
+                self.assertEqual(check(), (200, None))
+                self.assertEqual(check(), (200, None))
+                with self.assertRaisesRegex(ValueError, 'duplicate JSON member'):
+                    check()
+                self.assertEqual(check(), (200, True))
+            finally:
+                server.shutdown()
+                thread.join(5)
 
 
 if __name__ == '__main__':
