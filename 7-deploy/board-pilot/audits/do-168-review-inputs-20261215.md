@@ -193,6 +193,19 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e
 - Read-only снимок `k3s-server`: `Ready`, `linux/arm64`, Memory/Disk/PIDPressure отсутствуют. Allocatable **8 CPU / 32 547 988 KiB**, это объём узла, **не** незанятые requests планировщика. Снимок ОС: **21 542 334 464 байт** доступной RAM; на файловой системе каталога `/var/lib/rancher/k3s/storage` — **152 930 578 432 байт** свободно. `local-path`: `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`. Файловую систему каталога `containerd` этой учёткой отдельно не подтвердили (`Permission denied`); доступ не меняли.
 - Перед импортом оператору повторно сверить место **именно** staging, containerd и `local-path`, допустимость requests и отсутствие давления узла. Это не гарантия расписания, квоты PVC или успешного запуска. Workload, контейнеры, образы и тома этим чтением не менялись.
 
+### Повторная read-only сверка площадки
+
+Снимок `2026-12-16T01:42:03.771879Z` по часам `k3s-server`, [скрипт `d5af795`](https://github.com/Ekstrem/Chat/blob/d5af795f97e4aff3f9468ff865e7bd4a326f288b/7-deploy/sdd-sse-pilot/check_local_images.py). Namespace `chat-sdd-pilot` отсутствовал; узел `linux/arm64`, `Ready`, без taints и Memory/Disk/PIDPressure, hostname совпал с селектором. `local-path`: `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`. Allocatable `8 CPU / 32 547 988 KiB / 232 243 404 004 byte ephemeral-storage` не равен незанятым ресурсам.
+
+| Образ | Manifest и config в content store (сверка SHA-256 по OCI-lock) | Точная ссылка в image store |
+| --- | --- | --- |
+| Rust `9507…` | Оба отсутствуют | Отсутствует |
+| .NET `e211…` | Оба совпали | Отсутствует |
+| AccessControl `177c…` | Оба совпали | Отсутствует |
+| PostgreSQL `d020…` | Оба совпали | Отсутствует |
+
+Итог `STOP` (точные ссылки **0/4**). Совпадение двух blobs не доказывает наличие слоёв в кэше или доступность образа в CRI; запуск, импорт и добавление alias не выполнялись. У `/tmp` **9 599 524 864 байт доступны на tmpfs**, это не свободное дисковое место для импорта. У каталога `local-path` — **152 926 789 632 байта на ext4**. Файловая система каталога containerd по-прежнему `NOT VERIFIED` (`Permission denied`); права не меняли. До импорта после ревью нужно отдельно выбрать и сверить место для staging и containerd, не приравнивая tmpfs и PVC к месту слоя. Ни один workload, ресурс пилота или Board не менялся.
+
 ## Контроль формата пилотных JWT
 
 Синтетические токены из операторского генератора `a605e6d` проверены без HTTP с `JsonWebTokenHandler` IdentityModel **7.1.2.0** из закреплённого `e211…`. SHA-256 архива совпал с OCI-lock; четыре DLL проверены побайтово до и после сборки отдельной фикстуры. Применены параметры [настройки .NET `ddc4fd9`](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Chat.Shared/Security/ChatAuthentication.cs#L30-L46): `iss=aud=chat`, буквальные UTF-8 байты ключа, валидация срока, 30 секунд допуска, `MapInboundClaims=false`. `probe`, `control` другого продукта и машинный `access-service` прошли проверку токена с ожидаемыми `product/role/kind`. Отдельно отклонены неверные issuer, audience, подпись и просроченный токен. Ключ был заведомо тестовый; значения JWT не выводились и рабочие Secret не создавались.
