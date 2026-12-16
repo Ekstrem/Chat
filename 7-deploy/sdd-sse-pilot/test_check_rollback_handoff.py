@@ -63,6 +63,8 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['dotnetReadyAt'], data[6]['observedAt'])
         self.assertEqual(report['postgresInitConfigMapUid'], data[2]['configMapUid'])
         self.assertEqual(report['postgresInitScriptSha256'], data[2]['scriptSha256'])
+        self.assertEqual(report['pvSource'], data[2]['volumeSource'])
+        self.assertEqual(report['pvPathSha256'], data[2]['volumePathSha256'])
         self.assertEqual(report['messagesDatabaseOid'], data[7]['messagesDatabaseOid'])
         self.assertEqual(report['journalOid'], data[0]['journalOid'])
         self.assertEqual(report['namespaceUid'], UID)

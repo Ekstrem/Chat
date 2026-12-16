@@ -16,6 +16,9 @@ CLAIM = 'postgres'
 STORAGE_CLASS = 'local-path'
 SIZE = '2Gi'
 STORAGE_PROFILE = 'local-path/2Gi/ReadWriteOnce/Filesystem/Delete'
+PROVISIONER_ROOT = '/var/lib/rancher/k3s/storage'
+PV_BASE_FIELDS = {'accessModes', 'capacity', 'claimRef', 'nodeAffinity', 'persistentVolumeReclaimPolicy',
+                  'storageClassName', 'volumeMode', 'mountOptions', 'volumeAttributesClassName'}
 CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
 MOUNT = '/var/lib/postgresql/data'
 INIT_MOUNT = '/docker-entrypoint-initdb.d'
@@ -24,7 +27,7 @@ READY_SCOPE = 'DO-P2/postgres-pod-and-storage-only'
 SCRIPT_SHA256 = hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest()
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
            'postgresPodName', 'postgresPodUid', 'postgresPodIp', 'postgresContainerId', 'imageRef', 'configMapUid',
-           'scriptSha256', 'storageProfile')
+           'scriptSha256', 'storageProfile', 'volumeSource', 'volumePathSha256')
 
 
 def require(condition, reason):
@@ -61,6 +64,26 @@ def bootstrap(configmap, claim):
             'claimUid': pm['uid']}
 
 
+def reviewed_volume_path(volume_name):
+    require(len(volume_name) <= 253 and re.fullmatch(r'[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?', volume_name),
+            'wrong bound PV name')
+    return f'{PROVISIONER_ROOT}/{volume_name}_{NS}_{CLAIM}'
+
+
+def reviewed_volume_source(spec, volume_name):
+    path = reviewed_volume_path(volume_name)
+    require(spec['nodeAffinity'] == {'required': {'nodeSelectorTerms': [
+        {'matchExpressions': [{'key': 'kubernetes.io/hostname', 'operator': 'In', 'values': [NODE]}]}]}},
+        'PV node affinity differs from the single pilot node')
+    source_fields = spec.keys() - PV_BASE_FIELDS
+    require(source_fields in ({'local'}, {'hostPath'}) and not spec.get('mountOptions'),
+            'wrong or ambiguous local PV source')
+    source, = source_fields
+    expected = {'path': path} if source == 'local' else {'path': path, 'type': 'DirectoryOrCreate'}
+    require(spec[source] == expected, 'PV path or directory type differs from the reviewed local provisioner default')
+    return {'volumeSource': source, 'volumePathSha256': hashlib.sha256(path.encode('utf-8')).hexdigest()}
+
+
 def postgres_binding(claim, volume, pods, configmap, initial):
     cm, cs = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
@@ -76,6 +99,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
     require(vs.get('volumeMode', 'Filesystem') == 'Filesystem' and vs['capacity'] == {'storage': SIZE}
             and vs['accessModes'] == ['ReadWriteOnce'] and vs['persistentVolumeReclaimPolicy'] == 'Delete'
             and not vs.get('volumeAttributesClassName'), 'bound PV differs from the reviewed profile')
+    backing = reviewed_volume_source(vs, vm['name'])
     init_uid = reviewed_init_uid(configmap)
     require((initial['result'], initial['scope'], initial['namespace'], initial['configMapUid'],
              initial['claimUid'], initial['scriptSha256'])
@@ -123,7 +147,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodName=pm['name'], postgresPodUid=pm['uid'],
                   postgresPodIp=state['podIP'], postgresContainerId=live['containerID'], imageRef=expected,
-                  configMapUid=init_uid, scriptSha256=SCRIPT_SHA256, storageProfile=STORAGE_PROFILE)
+                   configMapUid=init_uid, scriptSha256=SCRIPT_SHA256, storageProfile=STORAGE_PROFILE, **backing)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
     return result
 
@@ -168,8 +192,11 @@ def compare(before, after):
             and observed_utc(before['observedAt']) < observed_utc(after['observedAt']),
             'not two ordered phase captures of the same pilot run')
     for k in FIELDS:
-        require(isinstance(before[k], str) and before[k] and before[k] == after[k],
-                'storage binding or PostgreSQL container identity changed')
+        require(isinstance(before.get(k), str) and before[k] and before[k] == after.get(k),
+                 'storage binding or PostgreSQL container identity changed')
+    expected_path = reviewed_volume_path(before['volumeName'])
+    require(before['volumeSource'] in ('local', 'hostPath') and before['volumePathSha256']
+            == hashlib.sha256(expected_path.encode('utf-8')).hexdigest(), 'receipt does not bind the reviewed PV path')
     return {'result': 'PASS', 'runId': before['runId'], 'beforeAt': before['observedAt'],
             'afterAt': after['observedAt'], **{k: before[k] for k in FIELDS}}
 

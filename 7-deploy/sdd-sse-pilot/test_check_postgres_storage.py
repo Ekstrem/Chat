@@ -5,6 +5,7 @@ import check_postgres_storage as storage
 import render
 
 RUN_ID = '00000000-0000-0000-0000-000000000001'
+PV_PATH = '/var/lib/rancher/k3s/storage/pv-exact_chat-sdd-pilot_postgres'
 
 
 def capture():
@@ -15,7 +16,10 @@ def capture():
     claim['spec']['volumeName'] = 'pv-exact'
     volume = {'kind': 'PersistentVolume', 'metadata': dict(name='pv-exact', uid='volume-uid'),
                'spec': dict(storageClassName='local-path', claimRef=dict(namespace=render.NS, name='postgres', uid='claim-uid'),
-                            persistentVolumeReclaimPolicy='Delete', capacity={'storage': '2Gi'}, accessModes=['ReadWriteOnce']),
+                            persistentVolumeReclaimPolicy='Delete', capacity={'storage': '2Gi'}, accessModes=['ReadWriteOnce'],
+                            hostPath={'path': PV_PATH, 'type': 'DirectoryOrCreate'}, nodeAffinity={'required': {
+                                'nodeSelectorTerms': [{'matchExpressions': [
+                                    {'key': 'kubernetes.io/hostname', 'operator': 'In', 'values': [render.NODE]}]}]}}),
               'status': dict(phase='Bound')}
     d = next(x for x in base if x['kind'] == 'Deployment' and x['metadata']['name'] == 'postgres')
     podspec = deepcopy(d['spec']['template']['spec']); podspec['nodeName'] = render.NODE
@@ -123,6 +127,39 @@ class TestStorageHandoff(unittest.TestCase):
                     doc['storageProfile'] = alternate
             with self.assertRaisesRegex(ValueError, 'outside expected pilot scope'):
                 storage.compare(before, after)
+
+    def test_exact_backing_path_and_single_node_required_at_ready(self):
+        for path in ('/var/lib/rancher/k3s/storage', PV_PATH.replace('chat-sdd-pilot', 'chat-k3s'),
+                     PV_PATH.replace('/storage/', '/storage/other/../'), PV_PATH+'/', PV_PATH.replace('pv-exact', 'another-pv')):
+            docs = capture()
+            docs[1]['spec']['hostPath']['path'] = path
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'PV path or directory type'):
+                ready_receipt(docs)
+        docs = capture()
+        terms = docs[1]['spec']['nodeAffinity']['required']['nodeSelectorTerms']
+        terms[0]['matchExpressions'][0]['values'].append('another-node')
+        with self.assertRaisesRegex(ValueError, 'PV node affinity'):
+            ready_receipt(docs)
+
+    def test_distinguishes_local_and_hostpath_and_never_accepts_multiple_sources(self):
+        docs = capture()
+        hostpath = ready_receipt(docs)
+        self.assertNotIn(PV_PATH, str(hostpath))
+        docs[1]['spec']['local'] = {'path': PV_PATH}
+        with self.assertRaisesRegex(ValueError, 'ambiguous local PV source'):
+            ready_receipt(docs)
+        del docs[1]['spec']['hostPath']
+        local = ready_receipt(docs)
+        self.assertEqual((hostpath['volumeSource'], local['volumeSource']), ('hostPath', 'local'))
+        self.assertEqual(hostpath['volumePathSha256'], local['volumePathSha256'])
+        with self.assertRaisesRegex(ValueError, 'differs from the original ready receipt'):
+            receipt('dotnet', docs, first_ready=hostpath)
+
+    def test_equal_forged_hash_cannot_replace_both_paths(self):
+        before, after = receipt('rust'), receipt('dotnet')
+        before['volumePathSha256'] = after['volumePathSha256'] = '0'*64
+        with self.assertRaisesRegex(ValueError, 'does not bind the reviewed PV path'):
+            storage.compare(before, after)
 
     def test_pre_access_ready_rejects_host_network_and_extra_mount(self):
         c, v, p = capture()
