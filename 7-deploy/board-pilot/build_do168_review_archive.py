@@ -20,6 +20,7 @@ EVIDENCE = '1451a9d4bbdf4f84c4ab43693ac753907b0378b6'
 LOCK = 'b75935499fc4d43ca744c97ba0f88fda898ba729'
 BOARD = '5e6f3cc5c3b235cf533a5745c0db5e4cbd18aeef'
 REPLAY_EVIDENCE = '00d6770f77b3bb9746ee261ae9884e87f4deb3c3'
+SSE_EVIDENCE = '9175f5af53b6d66e5f17a651f78138dc0b12ac5b'
 PILOT = '7-deploy/sdd-sse-pilot/'
 AUDIT = '7-deploy/board-pilot/audits/'
 REPLAY_FIXTURE = '7-deploy/board-pilot/fixtures/legacy-replay/'
@@ -41,8 +42,9 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(repo, draft, *, include_replay_fixture=False):
+def build(repo, draft, *, include_replay_fixture=False, include_sse_handler=False):
     require(re.fullmatch(r'[0-9a-f]{40}', draft), 'expected a full Git commit SHA')
+    require(not (include_replay_fixture and include_sse_handler), 'choose one fixture variant')
     env = dict(os.environ, GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1')
 
     def git(*args):
@@ -106,22 +108,31 @@ def build(repo, draft, *, include_replay_fixture=False):
                      scope=NS, objects=PHASES['base'] + PHASES['dotnet'] + PHASES['rust'],
                      bootstrapObjects=PHASES['bootstrap'], evidenceCommit=EVIDENCE, evidenceIndex=INDEX,
                      boardProjectionEvidenceCommit=BOARD)
-    if include_replay_fixture:
+    if include_replay_fixture or include_sse_handler:
         # Keep the original Board-linked evidence index and companion files byte-for-byte.
         # This newer evidence and the synthetic fixture are deliberately separate.
-        for path in (AUDIT + 'do-168-legacy-json-case-20261215.md', AUDIT + 'do-168-dotnet-return-source.md',
-                     AUDIT + 'do-168-dotnet-return-source.json', REPLAY_FIXTURE + 'Probe.csproj',
-                     REPLAY_FIXTURE + 'Program.cs', REPLAY_FIXTURE + 'run_fixture.py'):
-            files[ADDENDUM + path] = blob(REPLAY_EVIDENCE, path)
+        evidence = SSE_EVIDENCE if include_sse_handler else REPLAY_EVIDENCE
+        paths = (AUDIT + 'do-168-legacy-json-case-20261215.md', AUDIT + 'do-168-dotnet-return-source.md',
+                 AUDIT + 'do-168-dotnet-return-source.json', REPLAY_FIXTURE + 'Probe.csproj',
+                 REPLAY_FIXTURE + 'Program.cs', REPLAY_FIXTURE + 'run_fixture.py')
+        if include_sse_handler:
+            paths += (REPLAY_FIXTURE + 'EndpointFixture.cs',)
+        for path in paths:
+            files[ADDENDUM + path] = blob(evidence, path)
         files[ADDENDUM + 'README.txt'] = (
-            f'Source-only replay/backfill evidence from Git {REPLAY_EVIDENCE}.\n'
+            f'Source-only replay/backfill evidence from Git {evidence}.\n'
             f'Open {AUDIT}do-168-legacy-json-case-20261215.md here for observations and usage.\n'
             f'Fixture path in this addendum: {REPLAY_FIXTURE}run_fixture.py.\n'
             'Use this addendum as the working directory for the documented fixture command.\n'
             'The optional fixture requires the pinned local OCI archive and disposable loopback tools.\n'
             'No images, credentials, binaries, or live replay evidence. This does not replace the Board-linked index.\n'
         ).encode()
-        inventory['replayAddendumCommit'] = REPLAY_EVIDENCE
+        if include_sse_handler:
+            files[ADDENDUM + 'README.txt'] += (
+                b'The optional in-process SSE mode requires the PDB-matched local Git object. '
+                b'It does not start an HTTP server or test live SSE.\n'
+            )
+        inventory['replayAddendumCommit'] = evidence
     inventory['files'] = {k: sha256(v) for k, v in sorted(files.items())}
     files['REVIEW-ONLY/inventory.json'] = (json.dumps(inventory, indent=2) + '\n').encode()
     buffer = io.BytesIO()
@@ -138,11 +149,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=Path('.'))
     parser.add_argument('--draft', default=DRAFT, help='trusted draft commit SHA; renderer must match baseline')
-    parser.add_argument('--include-replay-fixture', action='store_true',
-                        help='include the pinned source-only legacy replay addendum, without running it')
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument('--include-replay-fixture', action='store_true',
+                          help='include the original pinned source-only replay addendum')
+    fixtures.add_argument('--include-sse-handler', action='store_true',
+                          help='include the pinned replay addendum with the optional in-process SSE mode')
     parser.add_argument('output', type=Path, help='new ZIP file; existing files are not overwritten')
     args = parser.parse_args()
-    data, count = build(args.repo, args.draft, include_replay_fixture=args.include_replay_fixture)
+    data, count = build(args.repo, args.draft, include_replay_fixture=args.include_replay_fixture,
+                        include_sse_handler=args.include_sse_handler)
     with args.output.open('xb') as f:
         f.write(data)
     print(f'{args.output.name}: {len(data)} bytes; SHA-256 {sha256(data)}; {count} inventoried files')
