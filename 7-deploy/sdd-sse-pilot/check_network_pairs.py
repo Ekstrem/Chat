@@ -5,11 +5,14 @@ import argparse
 from ipaddress import ip_address
 import json
 from pathlib import Path
+import re
 from uuid import UUID
 
+from check_messages_endpoint import reviewed_isolation
+from check_network_objects import canonical_uid
 from check_postgres_storage import READY_SCOPE
 from pilot_time import observed_utc
-from render import IMAGES, NS
+from render import IMAGES, NODE, NS, labels
 
 EXPECTED = {
     'NET-01': ('messages', 'postgres', 5432, 'sql-read'),
@@ -21,6 +24,8 @@ EXPECTED = {
 PAIRS = {'NET-05': ('NET-01', 'NET-02'), 'NET-06': ('NET-03',)}
 DATABASES = {'NET-01': 'messages_sdd', 'NET-02': 'access_sdd'}
 ROLE_OIDS = {'messages_sdd': 'messagesDatabaseOid', 'access_sdd': 'accessDatabaseOid'}
+DIGEST = re.compile(r'sha256:[a-f0-9]{64}')
+PINNED_REF = re.compile(r'[a-z0-9][a-z0-9.:/_-]*@sha256:[a-f0-9]{64}')
 
 
 def require(condition, reason):
@@ -35,12 +40,46 @@ def pilot_ip(value):
     return ip
 
 
-def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_roles):
+def synthetic_source(pod, *, expected_uid, image, config_id, observed_at):
+    require(canonical_uid(expected_uid) and PINNED_REF.fullmatch(image)
+            and (config_id is None or DIGEST.fullmatch(config_id)), 'missing independent synthetic pod pin')
+    timestamp = observed_utc(observed_at)
+    meta, spec, state = pod['metadata'], pod['spec'], pod['status']
+    require((pod['kind'], pod['apiVersion'], meta['namespace'], meta['uid'], spec['nodeName'])
+            == ('Pod', 'v1', NS, expected_uid, NODE) and not meta.get('deletionTimestamp')
+            and not meta.get('ownerReferences'), 'wrong synthetic pod identity')
+    pod_labels = meta.get('labels', {})
+    require(not any(all(pod_labels.get(k) == v for k, v in labels(role).items())
+                    for role in ('messages', 'access', 'postgres')), 'synthetic pod impersonates a pilot Service selector')
+    app, = spec['containers']
+    live, = state['containerStatuses']
+    image_id = live['imageID'].removeprefix('containerd://').removeprefix('docker-pullable://')
+    allowed = {image, image.rsplit('@', 1)[1]}
+    if config_id is not None:
+        allowed.add(config_id)
+    require(app['image'] == image and image_id in allowed and app['name'] == live['name']
+            and state['phase'] == 'Running' and live['ready'] is True and 'running' in live['state']
+            and any(c['type'] == 'Ready' and c['status'] == 'True' for c in state['conditions']),
+            'wrong image or unready synthetic pod')
+    require(reviewed_isolation(spec) and spec.get('restartPolicy') == 'Never'
+            and spec.get('serviceAccountName', 'default') == 'default' and not spec.get('imagePullSecrets')
+            and isinstance(app.get('command'), list) and app['command']
+            and all(isinstance(part, str) and part for part in app['command'])
+            and not app.get('env') and not app.get('envFrom') and not app.get('ports')
+            and all(app.get(k) is None for k in ('lifecycle', 'readinessProbe', 'startupProbe', 'livenessProbe')),
+            'synthetic pod differs from the credential-free isolated scope')
+    return pilot_ip(state['podIP']), timestamp
+
+
+def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_roles, synthetic, *,
+          synthetic_uid, synthetic_image, synthetic_observed_at, synthetic_config_id=None):
     require(type(max_gap) is int and max_gap > 0, 'pair gap must be a positive number of seconds')
     require(doc['namespace'] == NS and isinstance(namespace_uid, str) and namespace_uid
             and doc['namespaceUid'] == namespace_uid
             and str(UUID(doc['runId'])) == doc['runId'], 'wrong pilot namespace or run')
     require(len(doc['checks']) == len(EXPECTED), 'wrong set of TCP checks')
+    negative_ip, negative_ready = synthetic_source(synthetic, expected_uid=synthetic_uid, image=synthetic_image,
+                                                   config_id=synthetic_config_id, observed_at=synthetic_observed_at)
     oids = {role: database_roles[key] for role, key in ROLE_OIDS.items()}
     require((database_roles['result'], database_roles['scope']) == ('PASS', 'DO-P2/database-roles-only')
             and type(database_roles['serverVersionNum']) is int and 160000 <= database_roles['serverVersionNum'] <= 169999
@@ -61,6 +100,10 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
         require((row['source'], row['target'], row['port'], row['result'], row['protocol'])
                 == (source, target, port, result, 'TCP') and type(row['port']) is int,
                 'wrong route or result class')
+        timestamp = observed_utc(row['observedAt'])
+        if source == 'synthetic':
+            require(row['sourceUid'] == synthetic_uid and pilot_ip(row['sourceIp']) == negative_ip
+                    and timestamp >= negative_ready, 'negative probe is not from the checked synthetic pod')
         if name in DATABASES:
             db = DATABASES[name]
             require(row['database'] == row['role'] == db, 'wrong database or SQL role')
@@ -78,7 +121,7 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
         remember(target, row['targetUid'])
         ip = pilot_ip(row['targetIp'])
         require(targets.setdefault(target, ip) == ip, 'target IP changed')
-        checks[name] = observed_utc(row['observedAt']), row.get('pairedWith')
+        checks[name] = timestamp, row.get('pairedWith')
 
     require(len(set(uids.values())) == len(uids), 'pod UID used by different sources')
     require(len(set(targets.values())) == len(targets), 'two distinct pilot endpoints use the same IP')
@@ -91,6 +134,7 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
                  receipt['podUid']) == ('PASS', phase, NS, IMAGES[phase], port, uids[role]),
                 'Messages or AccessControl endpoint differs from the checked pod')
     require(pilot_ip(access['podIp']) == targets['access'], 'AccessControl target IP differs from the checked pod')
+    require(negative_ip not in (*targets.values(), pilot_ip(messages['podIp'])), 'synthetic pod IP overlaps a pilot service pod')
     require(max(observed_utc(r['observedAt']) for r in (postgres, messages, access)) <= min(t for t, _ in checks.values()),
             'TCP observations predate the checked endpoints')
     matched = {}
@@ -102,21 +146,27 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
 
     # A matched receipt is not a DNS check, CNI observation or attestation.
     return {'result': 'PASS', 'scope': 'DO-P2/tcp-pair-consistency-only', 'runId': doc['runId'],
-             'namespaceUid': namespace_uid, 'pairs': matched, 'dns': 'NOT VERIFIED', 'maxGapSeconds': max_gap}
+             'namespaceUid': namespace_uid, 'pairs': matched, 'dns': 'NOT VERIFIED', 'maxGapSeconds': max_gap,
+             'syntheticPodUid': synthetic_uid, 'syntheticPodObservedAt': synthetic_observed_at}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('receipt', type=Path)
     parser.add_argument('--namespace-uid', required=True, help='UID returned when the pilot namespace was created')
-    for name in ('postgres-ready', 'messages-ready', 'access-ready', 'database-roles'):
+    for name in ('postgres-ready', 'messages-ready', 'access-ready', 'database-roles', 'synthetic-pod'):
         parser.add_argument('--' + name, type=Path, required=True)
+    for name in ('synthetic-uid', 'synthetic-image', 'synthetic-observed-at'):
+        parser.add_argument('--' + name, required=True)
+    parser.add_argument('--synthetic-config-id', help='independently verified config digest, if the runtime reports it')
     parser.add_argument('--max-gap-seconds', type=int, required=True, help='gap agreed before the check')
     args = parser.parse_args()
     try:
         doc, *evidence = [json.loads(p.read_text(encoding='utf-8-sig')) for p in (
-            args.receipt, args.postgres_ready, args.messages_ready, args.access_ready, args.database_roles)]
-        result = pairs(doc, args.max_gap_seconds, args.namespace_uid, *evidence)
+            args.receipt, args.postgres_ready, args.messages_ready, args.access_ready, args.database_roles, args.synthetic_pod)]
+        result = pairs(doc, args.max_gap_seconds, args.namespace_uid, *evidence, synthetic_uid=args.synthetic_uid,
+                       synthetic_image=args.synthetic_image, synthetic_observed_at=args.synthetic_observed_at,
+                       synthetic_config_id=args.synthetic_config_id)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent TCP control evidence"}')
         return 1

@@ -7,7 +7,24 @@ import unittest
 
 from check_network_pairs import pairs
 from check_postgres_storage import READY_SCOPE
-from render import IMAGES, NS
+from render import IMAGES, NODE, NS, labels
+
+SYNTHETIC_UID = 'd90fbf7f-7c47-438c-b271-cbe64d5ef2d4'
+SYNTHETIC_IMAGE = 'localhost/do168-test-source@sha256:' + 'b'*64
+SYNTHETIC_IP = '192.0.2.5'
+SYNTHETIC_AT = '2026-01-01T00:00:08Z'
+
+
+def synthetic_fixture():
+    app = dict(name='probe', image=SYNTHETIC_IMAGE, imagePullPolicy='Never', command=['fixture-idle'],
+               securityContext={'allowPrivilegeEscalation': False})
+    return dict(apiVersion='v1', kind='Pod', metadata=dict(namespace=NS, name='fixture-negative', uid=SYNTHETIC_UID),
+                spec=dict(nodeName=NODE, nodeSelector={'kubernetes.io/hostname': NODE}, containers=[app],
+                          restartPolicy='Never', automountServiceAccountToken=False, enableServiceLinks=False,
+                          securityContext={'seccompProfile': {'type': 'RuntimeDefault'}}),
+                status=dict(phase='Running', podIP=SYNTHETIC_IP, conditions=[{'type': 'Ready', 'status': 'True'}],
+                            containerStatuses=[dict(name='probe', ready=True, state={'running': {}},
+                                                    imageID=SYNTHETIC_IMAGE)]))
 
 
 def sample():
@@ -26,7 +43,9 @@ def sample():
     for row, oid, client in ((checks[0], 20014, '192.0.2.4'), (checks[1], 20019, '192.0.2.2')):
         row['sqlWitness'] = dict(result='PASS', scope='DO-P2/tcp-sql-session-only', database=row['database'],
                                  role=row['role'], databaseOid=oid, clientIp=client, serverIp=row['targetIp'],
-                                 serverPort=row['port'])
+                                  serverPort=row['port'])
+    for row in checks[-2:]:
+        row.update(sourceUid=SYNTHETIC_UID, sourceIp=SYNTHETIC_IP)
     checks[-1]['observedAt'] = '2026-01-01T00:00:09Z'
     return dict(namespace='chat-sdd-pilot', namespaceUid='fixture-ns', checks=checks,
                  runId='00000000-0000-0000-0000-000000000001')
@@ -44,7 +63,12 @@ def ready_inputs():
 
 
 def check(doc, gap):
-    return pairs(doc, gap, *ready_inputs())
+    return with_source(doc, gap, *ready_inputs())
+
+
+def with_source(doc, gap, *ready, pod=None, **overrides):
+    args = dict(synthetic_uid=SYNTHETIC_UID, synthetic_image=SYNTHETIC_IMAGE, synthetic_observed_at=SYNTHETIC_AT)
+    return pairs(doc, gap, *ready, synthetic_fixture() if pod is None else pod, **(args | overrides))
 
 
 class TestPairs(unittest.TestCase):
@@ -53,6 +77,7 @@ class TestPairs(unittest.TestCase):
         self.assertEqual(after['result'], 'PASS')
         self.assertEqual(after['dns'], 'NOT VERIFIED')
         self.assertEqual(after['pairs'], {'NET-05': 'NET-02', 'NET-06': 'NET-03'})
+        self.assertEqual(after['syntheticPodUid'], SYNTHETIC_UID)
 
     def test_wrong_address_port_or_uid_fails_despite_reported_timeout(self):
         for field, value in (('targetIp', '192.0.2.17'), ('port', 8080),
@@ -100,10 +125,10 @@ class TestPairs(unittest.TestCase):
     def test_namespace_and_pg_run_cannot_be_substituted(self):
         ns, pg, rust, access, roles = ready_inputs()
         with self.assertRaisesRegex(ValueError, 'wrong pilot namespace or run'):
-            pairs(sample(), 2, 'replacement-ns', pg, rust, access, roles)
+            with_source(sample(), 2, 'replacement-ns', pg, rust, access, roles)
         pg['runId'] = '00000000-0000-0000-0000-000000000010'
         with self.assertRaisesRegex(ValueError, 'PostgreSQL target differs'):
-            pairs(sample(), 2, ns, pg, rust, access, roles)
+            with_source(sample(), 2, ns, pg, rust, access, roles)
 
     def test_network_checks_cannot_precede_ready_receipts(self):
         ns, pg, rust, access, roles = ready_inputs()
@@ -111,7 +136,7 @@ class TestPairs(unittest.TestCase):
             original = receipt['observedAt']
             receipt['observedAt'] = '2026-01-01T00:00:10Z'
             with self.assertRaisesRegex(ValueError, 'predate the checked endpoints'):
-                pairs(sample(), 2, ns, pg, rust, access, roles)
+                with_source(sample(), 2, ns, pg, rust, access, roles)
             receipt['observedAt'] = original
 
     def test_sql_witness_rejects_clone_and_unrelated_tcp_route_with_same_names(self):
@@ -129,7 +154,36 @@ class TestPairs(unittest.TestCase):
             ns, pg, rust, access, roles = ready_inputs()
             roles['accessDatabaseOid'] = value
             with self.assertRaisesRegex(ValueError, 'invalid baseline'):
-                pairs(sample(), 2, ns, pg, rust, access, roles)
+                with_source(sample(), 2, ns, pg, rust, access, roles)
+
+    def test_both_negative_rows_matching_each_other_is_not_enough(self):
+        for field, value in (('sourceUid', 'another'), ('sourceIp', '192.0.2.111'),
+                             ('observedAt', '2026-01-01T00:00:07Z')):
+            doc = sample()
+            for row in doc['checks'][-2:]: row[field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'checked synthetic pod'):
+                check(doc, 2)
+
+    def test_synthetic_source_cannot_match_service_selector_or_gain_host_access(self):
+        for case in ('labels', 'hostNetwork', 'token', 'secret-env', 'second-container', 'pull-secret'):
+            pod = synthetic_fixture(); spec = pod['spec']; app = spec['containers'][0]
+            if case == 'labels': pod['metadata']['labels'] = labels('access')
+            elif case == 'hostNetwork': spec['hostNetwork'] = True
+            elif case == 'token': spec['automountServiceAccountToken'] = True
+            elif case == 'secret-env': app['env'] = [{'name':'KEY','valueFrom':{'secretKeyRef':{'name':'synthetic'}}}]
+            elif case == 'second-container': spec['containers'].append(dict(app, name='another'))
+            else: spec['imagePullSecrets'] = [{'name': 'synthetic'}]
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                with_source(sample(), 2, *ready_inputs(), pod=pod)
+
+    def test_config_id_requires_independent_pin(self):
+        pod = synthetic_fixture()
+        config_id = 'sha256:' + 'c'*64
+        pod['status']['containerStatuses'][0]['imageID'] = 'containerd://' + config_id
+        with self.assertRaisesRegex(ValueError, 'wrong image'):
+            with_source(sample(), 2, *ready_inputs(), pod=pod)
+        self.assertEqual(with_source(sample(), 2, *ready_inputs(), pod=pod,
+                                     synthetic_config_id=config_id)['result'], 'PASS')
 
     def test_cli_returns_sanitized_stop_on_wrong_result(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -138,9 +192,10 @@ class TestPairs(unittest.TestCase):
             cmd = [sys.executable, '-B', str(Path(__file__).with_name('check_network_pairs.py')),
                     str(p), '--max-gap-seconds', '2']
             ns, pg, rust, access, roles = ready_inputs()
-            cmd += ['--namespace-uid', ns]
+            cmd += ['--namespace-uid', ns, '--synthetic-uid', SYNTHETIC_UID, '--synthetic-image', SYNTHETIC_IMAGE,
+                    '--synthetic-observed-at', SYNTHETIC_AT]
             for name, value in (('postgres-ready', pg), ('messages-ready', rust), ('access-ready', access),
-                                ('database-roles', roles)):
+                                 ('database-roles', roles), ('synthetic-pod', synthetic_fixture())):
                 target = Path(tmp) / (name + '.json')
                 target.write_text(json.dumps(value), encoding='utf-8')
                 cmd += ['--' + name, str(target)]
