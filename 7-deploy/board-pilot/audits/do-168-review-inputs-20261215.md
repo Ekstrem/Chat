@@ -337,6 +337,14 @@ git restore --source=23b203317eba6f4050f60d41d2882320c5e41341 --worktree -- 7-de
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft c31a4fdb16a5dea6df91f22fdb15da2956da4fbe --include-sse-handler do168-operator-review-2aed512-c31a4fd-sse9175f5a.zip
 ```
 
+Чтобы повторить сверку **самого ZIP**, взять [проверяющий скрипт](../verify_do168_review_archive.py) из этой ревизии доказательств, не из ZIP. Передавать SHA-256 из доверенной Git-квитанции, не вычислять ожидаемое значение по полученному архиву. Скрипт проверяет точный ZIP и инвентарь до извлечения, запускает только Python-рендеры и офлайн-suite в своём временном каталоге; не использует Kubernetes, OCI-образы или приложение replay. На Linux ARM64 / Python 3.10:
+
+```text
+python3 -B verify_do168_review_archive.py do168-operator-review-2aed512-c31a4fd-sse9175f5a.zip --sha256 7ae403b5518ede42ef1afcc36dfa1dc7d93941841e08098ebf2ff4bdefa82a59 --draft c31a4fdb16a5dea6df91f22fdb15da2956da4fbe --expected-tests 197 --expected-skips 0 --require-arm64
+```
+
+Для локальной проверки Windows убрать `--require-arm64` и установить `--expected-skips 9`. Такой результат не заменяет квитанцию целевого ARM64; для обоих вариантов `liveVerified: false`.
+
 [Порядок `ff516e7`](https://github.com/Ekstrem/Chat/blob/ff516e7064649ec7cb6f13622bdbdff141aed89e/7-deploy/sdd-sse-pilot/operator-sequence.md) не допускает `create -f base.json`. `Namespace` создаётся одним запросом, UID берётся из его успешного ответа, затем применяются namespaced объекты `bootstrap` с проверкой UID. На заглушке `AlreadyExists`, пустой и несовпадающий UID не допускают `create` ресурсов; живых API-вызовов не было. Это исключает продолжение после коллизии в пакетном `create`, но не делает проверку UID и следующий запрос атомарными.
 
 **Дополнительная офлайн-сверка слоёв:** ссылки из актуального рендера совпали с четырьмя ссылками OCI-lock. Для сохранённых архивов повторно совпали внешний SHA-256, index, manifest, config и SHA-256 байтов каждого blob. Кроме того, в порядке слоёв каждого manifest сверены **30/30** несжатых SHA-256 с `rootfs.diff_ids` из его config: Rust — 3, .NET — 7, AccessControl — 7, PostgreSQL — 13. Из них 16 gzip-слоёв проверены потоковой декомпрессией, 14 tar-слоёв прочитаны как есть. Файлы слоёв не извлекались на диск. Это проверка содержимого архивов, не проверка импорта/CRI, запуска, миграций либо происхождения входов сборки.
