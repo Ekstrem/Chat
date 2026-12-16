@@ -4,6 +4,7 @@
 import argparse
 import base64
 from datetime import datetime, timezone
+import hashlib
 import http.client
 from ipaddress import ip_address
 import json
@@ -16,7 +17,7 @@ from threading import Event, Timer
 import time
 
 from check_messages_endpoint import matches_image_id
-from check_network_objects import canonical_uid
+from check_network_objects import canonical_uid, validate_receipt as validate_network
 from pilot_time import observed_utc
 from render import IMAGES, NS
 
@@ -206,7 +207,12 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def admission(endpoint, phase, run_id, namespace_uid, own, control, *, read=headers_only, now=None, clock=utc_now):
+def network_binding(network):
+    data = json.dumps(network, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('ascii')
+    return {'observedAt': network['observedAt'], 'sha256': hashlib.sha256(data).hexdigest()}
+
+
+def admission(endpoint, phase, run_id, namespace_uid, own, control, *, network, read=headers_only, now=None, clock=utc_now):
     if not canonical_uid(run_id) or not canonical_uid(namespace_uid):
         raise ValueError('invalid pilot run or namespace UID')
     identity = endpoint_identity(endpoint, phase)
@@ -214,12 +220,17 @@ def admission(endpoint, phase, run_id, namespace_uid, own, control, *, read=head
     start_time = observed_utc(start)
     if start_time < observed_utc(endpoint['observedAt']):
         raise ValueError('admission starts before confirmed endpoint readiness')
+    network_time = validate_network(network, phase=phase, run_id=run_id, namespace_uid=namespace_uid)
+    if not observed_utc(endpoint['observedAt']) <= network_time <= start_time:
+        raise ValueError('phase network capture must follow readiness and precede SSE admission')
+    binding = network_binding(network)
     result = preflight(own, control, read=read, now=now)
     finish = clock()
     if not 0 <= (observed_utc(finish)-start_time).total_seconds() <= MAX_ADMISSION_SECONDS:
         raise ValueError('invalid admission duration')
     return {**result, **identity, 'scope': OBSERVED_SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
-             'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish}
+             'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish,
+             'networkWitness': binding}
 
 
 def header_interval(receipt, *, scope, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
@@ -236,8 +247,13 @@ def header_interval(receipt, *, scope, phase, run_id, namespace_uid, deployment_
         raise ValueError('admission receipt lacks current monotonic timing evidence')
     start, finish = observed_utc(receipt['startedAt']), observed_utc(receipt['finishedAt'])
     if (observed_utc(receipt['endpointObservedAt']) > start
-            or not 0 <= (finish-start).total_seconds() <= MAX_ADMISSION_SECONDS):
+             or not 0 <= (finish-start).total_seconds() <= MAX_ADMISSION_SECONDS):
         raise ValueError('invalid admission interval or duration')
+    binding = receipt.get('networkWitness')
+    if (not isinstance(binding, dict) or binding.keys() != {'observedAt', 'sha256'}
+            or not isinstance(binding['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', binding['sha256'])
+            or not observed_utc(receipt['endpointObservedAt']) <= observed_utc(binding['observedAt']) <= start):
+        raise ValueError('admission receipt lacks current phase network evidence')
     return start, finish
 
 
@@ -261,7 +277,8 @@ def confirm_admission(observed, endpoint, phase, run_id, namespace_uid):
     return {**identity, 'result': 'PASS', 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
              'checks': observed['checks'], 'endpointObservedAt': observed['endpointObservedAt'],
              'startedAt': observed['startedAt'], 'finishedAt': observed['finishedAt'],
-             'endpointRecheckedAt': endpoint['observedAt'], 'timing': dict(observed['timing'])}
+             'endpointRecheckedAt': endpoint['observedAt'], 'timing': dict(observed['timing']),
+             'networkWitness': dict(observed['networkWitness'])}
 
 
 def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
@@ -278,8 +295,11 @@ def main():
     parser.add_argument('endpoint', type=Path)
     parser.add_argument('--run-id', required=True)
     parser.add_argument('--namespace-uid', required=True)
-    parser.add_argument('--confirm-after', type=Path, metavar='HEADERS_JSON',
-                        help='offline: confirm earlier headers using a fresh ready endpoint snapshot')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--confirm-after', type=Path, metavar='HEADERS_JSON',
+                      help='offline: confirm earlier headers using a fresh ready endpoint snapshot')
+    mode.add_argument('--network-receipt', type=Path, metavar='PHASE_NETWORK_JSON',
+                      help='required before HTTP: checked network inventory for this run and phase')
     args = parser.parse_args()
     try:
         endpoint = json.loads(args.endpoint.read_text(encoding='utf-8-sig'))
@@ -287,9 +307,10 @@ def main():
             observed = json.loads(args.confirm_after.read_text(encoding='utf-8-sig'))
             result = confirm_admission(observed, endpoint, args.phase, args.run_id, args.namespace_uid)
         else:
+            network = json.loads(args.network_receipt.read_text(encoding='utf-8-sig'), object_pairs_hook=unique_members)
             result = admission(endpoint, args.phase, args.run_id, args.namespace_uid,
-                                os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'))
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                               os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'), network=network)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
         result = {'result': 'STOP', 'scope': SCOPE, 'reason': 'invalid endpoint or admission observation'}
     print(json.dumps(result, separators=(",", ":")))
     return int(result["result"] != "PASS")

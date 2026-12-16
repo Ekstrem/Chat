@@ -7,7 +7,7 @@ import unittest
 
 import check_sse_ready as sse
 from test_check_messages_endpoint import captures
-from test_check_network_objects import RUN_ID, UID
+from test_check_network_objects import RUN_ID, UID, OTHER_UID, captures as network_captures, check_network
 
 
 def encoded(data):
@@ -21,6 +21,11 @@ def fixture(product, **override):
     return '.'.join(map(encoded, (b'{"alg":"HS256","typ":"JWT"}', json.dumps(payload).encode(), b'\0' * 32)))
 
 
+def network_fixture(phase, stamp):
+    ns, policies, services = network_captures()
+    return check_network(ns, UID, policies, services, run_id=RUN_ID, phase=phase, observed_at=stamp)
+
+
 class TestReadiness(unittest.TestCase):
     own = fixture(sse.PRODUCT)
     other = fixture(sse.CONTROL_PRODUCT)
@@ -31,6 +36,7 @@ class TestReadiness(unittest.TestCase):
         for phase in ('rust', 'dotnet'):
             with self.assertRaises(ValueError):
                 sse.admission(endpoint, phase, RUN_ID, UID, self.own, self.other,
+                              network=network_fixture(phase, endpoint['observedAt']),
                               read=lambda *_: self.fail('unexpected HTTP call'), now=1000,
                               clock=lambda: '2026-01-01T00:00:00Z')
 
@@ -40,7 +46,8 @@ class TestReadiness(unittest.TestCase):
         endpoint = current_endpoint('dotnet', *captures('dotnet'), observed_at=now)
         replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
         result = sse.admission(endpoint, 'dotnet', RUN_ID, UID, self.own, self.other,
-                               read=lambda *_: next(replies), now=1000, clock=lambda: now)
+                               network=network_fixture('dotnet', now), read=lambda *_: next(replies),
+                               now=1000, clock=lambda: now)
         self.assertEqual(result['checks'], sse.CHECKS)
         self.assertEqual((result['runId'], result['namespaceUid'], result['podUid'], result['scope']),
                           (RUN_ID, UID, endpoint['podUid'], sse.OBSERVED_SCOPE))
@@ -56,6 +63,7 @@ class TestReadiness(unittest.TestCase):
             replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
             def execute():
                 return sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other,
+                                     network=network_fixture('rust', start),
                                      read=lambda *_: next(replies), now=1000, clock=lambda: next(stamps))
             if finish.endswith('45Z'):
                 result = execute()
@@ -75,6 +83,7 @@ class TestReadiness(unittest.TestCase):
         endpoint = current_endpoint('dotnet', *captures('dotnet'), observed_at=now)
         replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
         observed = sse.admission(endpoint, 'dotnet', RUN_ID, UID, self.own, self.other,
+                                 network=network_fixture('dotnet', now),
                                  read=lambda *_: next(replies), now=1000, clock=lambda: now)
         for field, value in (('podUid', 'other'), ('generation', 8), ('podIp', '192.0.2.44'),
                              ('pod', 'another-name'), ('imageID', endpoint['imageRef']),
@@ -88,6 +97,19 @@ class TestReadiness(unittest.TestCase):
         self.assertEqual(final['scope'], sse.SCOPE)
         self.assertEqual(final['endpointRecheckedAt'], '2026-01-01T00:00:40Z')
         self.assertEqual(final['timing'], observed['timing'])
+        self.assertEqual(final['networkWitness'], observed['networkWitness'])
+
+    def test_network_receipt_rejected_before_first_http_on_wrong_identity_or_time(self):
+        from check_messages_endpoint import current_endpoint
+        stamp = '2026-01-01T00:00:10Z'
+        endpoint = current_endpoint('rust', *captures('rust'), observed_at=stamp)
+        for field, value in (('phase', 'dotnet'), ('runId', OTHER_UID), ('namespaceUid', OTHER_UID),
+                             ('observedAt', '2026-01-01T00:00:09.999999Z'),
+                             ('observedAt', '2026-01-01T00:00:10.000001Z')):
+            network = dict(network_fixture('rust', stamp), **{field: value})
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'network'):
+                sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other, network=network,
+                              read=lambda *_: self.fail('unexpected HTTP call'), now=1000, clock=lambda: stamp)
 
     def test_headers_confirmation_rejects_old_or_inconsistent_timing(self):
         from check_messages_endpoint import current_endpoint
@@ -95,7 +117,8 @@ class TestReadiness(unittest.TestCase):
         endpoint = current_endpoint('rust', *captures('rust'), observed_at=stamp)
         replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
         observed = sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other,
-                                 read=lambda *_: next(replies), now=1000, clock=lambda: stamp)
+                                 network=network_fixture('rust', stamp), read=lambda *_: next(replies),
+                                 now=1000, clock=lambda: stamp)
         stale = dict(observed)
         del stale['timing']
         for field, value in (('profile', 'legacy'), ('elapsedUs', True), ('elapsedUs', -1), ('elapsedUs', 45_000_000)):

@@ -44,11 +44,12 @@ def captures():
     rust_ready = dict(ready, phase='rust', podUid=timeline['rustPodUid'], generation=storage_rust['messagesGeneration'],
                       imageRef=IMAGES['rust'], imageID=CONFIG['rust'], observedAt='2026-01-01T00:00:00Z')
     admissions = []
-    for endpoint, stamp, rechecked in ((rust_ready, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00.500Z'),
-                                       (ready, '2026-01-01T00:00:06Z', '2026-01-01T00:00:06.500Z')):
+    for endpoint, network, stamp, rechecked in ((rust_ready, net[0], '2026-01-01T00:00:00Z', '2026-01-01T00:00:00.500Z'),
+                                                (ready, net[1], '2026-01-01T00:00:06Z', '2026-01-01T00:00:06.500Z')):
         replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
         observed = admission(endpoint, endpoint['phase'], timeline['runId'], UID, fixture(PRODUCT),
-                             fixture(CONTROL_PRODUCT), read=lambda *_: next(replies), now=1000, clock=lambda: stamp)
+                             fixture(CONTROL_PRODUCT), network=network, read=lambda *_: next(replies),
+                             now=1000, clock=lambda: stamp)
         admissions.append(confirm_admission(observed, {**endpoint, 'observedAt': rechecked},
                                             endpoint['phase'], timeline['runId'], UID))
     return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net, *admissions]
@@ -129,6 +130,13 @@ class TestHandoff(unittest.TestCase):
         data[9]['serviceClusterIPs']['messages'] = ['192.0.2.14']
         self.assertEqual(data[8]['objectUids'], data[9]['objectUids'])
         with self.assertRaisesRegex(ValueError, 'Service ClusterIPs changed'):
+            handoff(*data)
+
+    def test_consistent_network_replacement_cannot_be_substituted_after_sse_admission(self):
+        data = captures()
+        for index in (8, 9):
+            data[index]['serviceClusterIPs']['messages'] = ['192.0.2.14']
+        with self.assertRaisesRegex(ValueError, 'differs from the one used before SSE admission'):
             handoff(*data)
 
     def test_rejects_network_receipts_not_from_this_run_namespace_or_phase(self):

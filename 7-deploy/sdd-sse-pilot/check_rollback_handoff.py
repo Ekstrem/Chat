@@ -9,7 +9,7 @@ from check_messages_endpoint import matches_image_id
 from check_network_objects import compare_phases as compare_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
-from check_sse_ready import check_admission
+from check_sse_ready import check_admission, network_binding
 from compare_journal import compare as compare_journal, match_initial_database
 from pilot_time import observed_utc
 from render import IMAGES, NS
@@ -77,6 +77,9 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
     require(observed_utc(admission_rust['endpointObservedAt']) <= observed_utc(network_rust['observedAt'])
             <= rust_admission_start and observed_utc(network_dotnet['observedAt']) <= dotnet_admission_start,
             'network capture must follow readiness and precede SSE admission in each phase')
+    require(admission_rust['networkWitness'] == network_binding(network_rust)
+            and admission_dotnet['networkWitness'] == network_binding(network_dotnet),
+            'network receipt differs from the one used before SSE admission')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
