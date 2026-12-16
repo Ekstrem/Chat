@@ -68,7 +68,7 @@ K scale deployment/access --replicas=1 && K rollout status deployment/access --t
 
 ## 2. Схема .NET, затем готовность Rust
 
-Сначала поставить `dotnet.json` с `replicas: 0`, проверить pin `e211…`, поднять одну реплику. Дождаться миграций и health (**без** отправки A/B, паблишеров или рабочих подписок), сохранить квитанцию готовности `.NET` и получить [read-only PASS уникального CorrelationToken](README.md#квитанция-do-p2-уникальность-correlationtoken) на том же `system_identifier`. Одного имени индекса или health недостаточно. Затем остановить Deployment Messages перед сменой шаблона:
+Сначала поставить `dotnet.json` с `replicas: 0`, проверить pin `e211…`, поднять одну реплику. Дождаться миграций и health (**без** отправки A/B, паблишеров или рабочих подписок), сохранить квитанцию готовности `.NET` и получить [read-only PASS уникального CorrelationToken](README.md#квитанция-do-p2-уникальность-correlationtoken) с исходными `system_identifier` и `messagesDatabaseOid` из `database-roles.json`. Одного имени индекса или health недостаточно. Затем остановить Deployment Messages перед сменой шаблона:
 
 ```bash
 K scale deployment/messages --replicas=0

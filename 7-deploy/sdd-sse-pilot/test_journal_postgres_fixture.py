@@ -145,6 +145,7 @@ def exercise(query):
 
     exercise_command_index(query, system_id)
     exercise_rust_history(query, system_id)
+    exercise_migration_database_identity(query, system_id)
 
 
 def exercise_database_roles(query):
@@ -210,6 +211,15 @@ def exercise_database_roles(query):
     sql('DROP ROLE access_sdd, messages_sdd;')
 
 
+def messages_database_oid(query):
+    return int(query("SELECT oid FROM pg_database WHERE datname = 'messages_sdd';", database='postgres'))
+
+
+def migration_receipt(query, probe, system_id, database_oid, *, database='messages_sdd'):
+    return json.loads(query(args=['-v', f'system_id={system_id}', '-v', f'database_oid={database_oid}',
+                                  '-f', str(probe)], database=database))
+
+
 def exercise_command_index(query, system_id):
     query('CREATE ROLE messages_sdd NOSUPERUSER; GRANT CREATE ON DATABASE messages_sdd TO messages_sdd;')
     query('''SET ROLE messages_sdd; CREATE SCHEMA "Commands";
@@ -217,9 +227,10 @@ def exercise_command_index(query, system_id):
     name = '"IX_DomainEvents_CorrelationToken"'
     table = '"Commands"."DomainEvents"'
 
+    database_oid = messages_database_oid(query)
+
     def receipt(expected_system=system_id, *, database='messages_sdd'):
-        return json.loads(query(args=['-v', f'system_id={expected_system}', '-f', str(COMMAND_PROBE)],
-                                database=database))
+        return migration_receipt(query, COMMAND_PROBE, expected_system, database_oid, database=database)
 
     assert receipt()['result'] == 'STOP', 'accepted missing index'
     for sql in (f'CREATE INDEX {name} ON {table} ("CorrelationToken")',
@@ -246,6 +257,7 @@ def exercise_command_index(query, system_id):
     checked = receipt()
     assert checked['result'] == 'PASS' and checked['scope'] == 'DO-P2/command-index-only'
     assert checked['systemId'] == system_id and checked['database'] == 'messages_sdd' and checked['indexOid'] > 0
+    assert checked['databaseOid'] == database_oid
     assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
     assert receipt(database='postgres')['result'] == 'STOP'
 
@@ -254,9 +266,10 @@ def exercise_rust_history(query, system_id):
     crlf = '1150fbfc18e858da26d1bf43fa6682865a29a89fa67b336eecdfa70bdc551b5ead798984566b7b62598a4d57c379125e'
     lf = 'ed2534a1154bffa04b8441e9cb263289c610fe5bcd018f9d0953574a984badae82edff0786b6e55545fdabeadf2cfb93'
 
+    database_oid = messages_database_oid(query)
+
     def receipt(expected_system=system_id, *, database='messages_sdd'):
-        return json.loads(query(args=['-v', f'system_id={expected_system}', '-f', str(RUST_PROBE)],
-                                database=database))
+        return migration_receipt(query, RUST_PROBE, expected_system, database_oid, database=database)
 
     assert receipt()['result'] == 'STOP', 'accepted absent SQLx table'
     query('''CREATE TABLE public._sqlx_migrations (
@@ -268,7 +281,7 @@ def exercise_rust_history(query, system_id):
     assert receipt()['result'] == 'STOP', 'accepted history with wrong owner'
     query('GRANT CREATE ON SCHEMA public TO messages_sdd; ALTER TABLE public._sqlx_migrations OWNER TO messages_sdd;')
     assert receipt() == {'result': 'PASS', 'scope': 'DO-P2/rust-read-store-history-only', 'database': 'messages_sdd',
-                         'systemId': system_id, 'version': 1, 'checksumSha384': crlf}
+                         'systemId': system_id, 'databaseOid': database_oid, 'version': 1, 'checksumSha384': crlf}
     assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
     assert receipt(database='postgres')['result'] == 'STOP'
     query(f"UPDATE public._sqlx_migrations SET checksum = decode('{lf}', 'hex');")
@@ -279,6 +292,24 @@ def exercise_rust_history(query, system_id):
              INSERT INTO public._sqlx_migrations (version,description,success,checksum,execution_time)
              SELECT 2, 'extra', true, checksum, -1 FROM public._sqlx_migrations WHERE version=1;''')
     assert receipt()['result'] == 'STOP', 'accepted unrelated SQLx migration'
+    query('DELETE FROM public._sqlx_migrations WHERE version=2;')
+    assert receipt()['result'] == 'PASS'
+
+
+def exercise_migration_database_identity(query, system_id):
+    original = messages_database_oid(query)
+    probes = (COMMAND_PROBE, RUST_PROBE)
+    before = [migration_receipt(query, probe, system_id, original) for probe in probes]
+    assert all(r['result'] == 'PASS' and r['databaseOid'] == original for r in before)
+    # Only this disposable fixture owns the database and has no other clients.
+    query('ALTER DATABASE messages_sdd RENAME TO fixture_original;', database='postgres')
+    query('CREATE DATABASE messages_sdd TEMPLATE fixture_original;', database='postgres')
+    replacement = messages_database_oid(query)
+    assert original != replacement
+    for probe, prior in zip(probes, before):
+        assert migration_receipt(query, probe, system_id, original)['result'] == 'STOP'
+        # With the clone's own OID, every other fact still matches the original.
+        assert migration_receipt(query, probe, system_id, replacement) == dict(prior, databaseOid=replacement)
 
 
 def run_fixture(bin_dir):
