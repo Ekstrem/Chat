@@ -24,6 +24,16 @@ def journal_window(order, phase, receipt):
     return start, end
 
 
+def rust_input_order(order, journal, admitted_at, first_sql_start):
+    witness = order['rustBeforeRollback']
+    require(witness['messageIdB'] == journal['messageB'], 'B send observation belongs to another journal message')
+    disconnected, sent, ack = (observed_utc(witness[field]) for field in
+                               ('sseDisconnectedAt', 'messageBSendStartedAt', 'messageBAckAt'))
+    require(admitted_at <= disconnected < sent <= ack <= first_sql_start,
+            'B send must follow the Rust SSE disconnect and finish before the first A/B read')
+    return witness
+
+
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
             network_rust, network_dotnet, admission_rust, admission_dotnet, chat_canwrite):
     require_replay_product(journal_rust, journal_dotnet)
@@ -84,6 +94,7 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
     require(admission_rust['networkWitness'] == network_binding(network_rust)
             and admission_dotnet['networkWitness'] == network_binding(network_dotnet),
             'network receipt differs from the one used before SSE admission')
+    rust_input = rust_input_order(order, journal_rust, rust_rechecked, start_before)
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
              'replayProduct': journal_rust['product'], 'chatCanWriteScope': chat_canwrite['scope'],
@@ -101,8 +112,11 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
              'pvSource': storage['volumeSource'], 'pvPathSha256': storage['volumePathSha256'],
              'postgresInitConfigMapUid': storage['configMapUid'], 'postgresInitScriptSha256': storage['scriptSha256'],
             'rustPodUid': order['rustPodUid'], 'dotnetPodUid': order['dotnetPodUid'],
-            'messagesStoppedGeneration': stopped_generation,
-            'journalRustQueryFinishedAt': order['journalWindows']['rust']['finishedAt'],
+             'messagesStoppedGeneration': stopped_generation,
+             'rustSseDisconnectedAt': rust_input['sseDisconnectedAt'],
+             'messageBSendStartedAt': rust_input['messageBSendStartedAt'],
+             'messageBAckAt': rust_input['messageBAckAt'],
+             'journalRustQueryFinishedAt': order['journalWindows']['rust']['finishedAt'],
             'journalDotnetQueryStartedAt': order['journalWindows']['dotnet']['startedAt'],
              'rustAbsentAt': stopped['observedAt'], 'dotnetReadyAt': ready['observedAt']}
 

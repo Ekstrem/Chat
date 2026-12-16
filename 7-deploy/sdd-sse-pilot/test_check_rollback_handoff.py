@@ -31,6 +31,10 @@ def captures():
         'dotnet': dict(dbReceiptUtc=journal_dotnet['utc'], startedAt='2026-01-01T00:00:05Z',
                        finishedAt='2026-01-01T00:00:06Z'),
     }
+    timeline['rustBeforeRollback'] = dict(messageIdB=journal_rust['messageB'],
+                                         sseDisconnectedAt='2026-01-01T00:00:00.600Z',
+                                         messageBSendStartedAt='2026-01-01T00:00:00.700Z',
+                                         messageBAckAt='2026-01-01T00:00:00.900Z')
     deploy, pods, slices, previous = stopped_captures()
     deploy['metadata']['uid'] = previous['deploymentUid'] = timeline['messagesDeploymentUid']
     previous['podUid'] = timeline['rustPodUid']
@@ -74,6 +78,7 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['scope'], 'DO-P3/P4-inputs-only')
         self.assertEqual(report['replayProduct'], 'Chat')
         self.assertEqual(report['chatCanWriteScope'], 'DO-P2/access-chat-pair-canwrite-only')
+        self.assertEqual(report['messageBAckAt'], data[4]['rustBeforeRollback']['messageBAckAt'])
         self.assertEqual(report['eventIdB'], data[0]['events'][1]['eventId'])
         self.assertEqual(report['messagesStoppedGeneration'], data[5]['generation'])
         self.assertEqual(report['dotnetReadyAt'], data[6]['observedAt'])
@@ -243,6 +248,30 @@ class TestHandoff(unittest.TestCase):
         data[4]['journalWindows']['rust']['finishedAt'] = '2026-01-01T00:00:03Z'
         self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
         with self.assertRaisesRegex(ValueError, 'do not bracket'):
+            handoff(*data)
+
+    def test_b_send_must_follow_disconnect_and_finish_by_first_read(self):
+        for field, stamp in (('sseDisconnectedAt', '2026-01-01T00:00:00.499999Z'),
+                             ('messageBSendStartedAt', '2026-01-01T00:00:00.599999Z'),
+                             ('messageBSendStartedAt', '2026-01-01T00:00:00.600Z'),
+                             ('messageBAckAt', '2026-01-01T00:00:00.699999Z'),
+                             ('messageBAckAt', '2026-01-01T00:00:01.000001Z')):
+            data = captures()
+            data[4]['rustBeforeRollback'][field] = stamp
+            with self.subTest(field=field, stamp=stamp), self.assertRaisesRegex(ValueError, 'B send must follow'):
+                handoff(*data)
+        data = captures()
+        data[4]['rustBeforeRollback']['messageBAckAt'] = data[4]['journalWindows']['rust']['startedAt']
+        self.assertEqual(handoff(*data)['result'], 'PASS')
+
+    def test_b_send_ack_must_refer_to_row_b_and_is_not_inferred(self):
+        data = captures()
+        data[4]['rustBeforeRollback']['messageIdB'] = data[0]['messageA']
+        with self.assertRaisesRegex(ValueError, 'another journal message'):
+            handoff(*data)
+        data = captures()
+        del data[4]['rustBeforeRollback']['messageBAckAt']
+        with self.assertRaisesRegex(KeyError, 'messageBAckAt'):
             handoff(*data)
 
     def test_postgres_clock_offset_does_not_change_phase_order(self):
