@@ -11,12 +11,14 @@ WITH requested AS MATERIALIZED (
            :'message_a'::uuid AS message_a, :'message_b'::uuid AS message_b,
            :'event_a'::uuid AS event_a
 ), allowed AS MATERIALIZED (
-    SELECT q.*, c.system_identifier::text AS system_id, seq.seqrelid::bigint AS sequence_oid
+    SELECT q.*, c.system_identifier::text AS system_id, db.oid::bigint AS database_oid,
+           col.attrelid::bigint AS journal_oid, seq.seqrelid::bigint AS sequence_oid
     FROM requested q CROSS JOIN pg_catalog.pg_control_system() c
     JOIN pg_catalog.pg_sequence seq
       ON seq.seqrelid = pg_catalog.pg_get_serial_sequence('"ReadModel"."integration_events"', 'Sequence')::regclass
     JOIN pg_catalog.pg_attribute col
       ON col.attrelid = '"ReadModel"."integration_events"'::regclass AND col.attname = 'Sequence'
+    JOIN pg_catalog.pg_database db ON db.datname = current_database()
     WHERE current_database() = 'messages_sdd'
       AND session_user = 'sdd_admin'
       AND c.system_identifier = q.expected_system
@@ -48,7 +50,8 @@ WITH requested AS MATERIALIZED (
      AND 'chat.message-addressed.v1' IN (e."Payload"->>'eventType', e."Payload"->>'EventType')
 )
 SELECT jsonb_build_object(
-    'runId', q.run_id, 'systemId', q.system_id, 'database', current_database(), 'sequenceOid', q.sequence_oid,
+    'runId', q.run_id, 'systemId', q.system_id, 'database', current_database(),
+    'databaseOid', q.database_oid, 'journalOid', q.journal_oid, 'sequenceOid', q.sequence_oid,
     'product', q.product, 'recipient', q.recipient, 'eventA', q.event_a,
     'messageA', q.message_a, 'messageB', q.message_b,
     'utc', statement_timestamp(),

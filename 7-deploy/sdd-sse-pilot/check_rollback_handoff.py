@@ -8,7 +8,7 @@ from pathlib import Path
 from check_messages_endpoint import matches_image_id
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
-from compare_journal import compare as compare_journal
+from compare_journal import compare as compare_journal, match_initial_database
 from pilot_time import observed_utc
 from render import IMAGES, NS
 
@@ -21,9 +21,10 @@ def journal_window(order, phase, receipt):
     return start, end
 
 
-def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready):
+def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles):
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
+    match_initial_database(journal_rust, database_roles)
     run_id = journal_rust['runId']
     require(run_id == storage['runId'] == order['runId'], 'different pilot run IDs')
     require(storage_rust['messagesDeploymentUid'] == order['messagesDeploymentUid']
@@ -62,7 +63,8 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'eventIdA': journal_rust['eventA'], 'eventIdB': journal['eventIdB'],
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
-            'journalSequenceOid': journal_rust['sequenceOid'],
+             'messagesDatabaseOid': journal_rust['databaseOid'], 'journalOid': journal_rust['journalOid'],
+             'journalSequenceOid': journal_rust['sequenceOid'],
             'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'],
             'postgresInitConfigMapUid': storage['configMapUid'], 'postgresInitScriptSha256': storage['scriptSha256'],
             'rustPodUid': order['rustPodUid'], 'dotnetPodUid': order['dotnetPodUid'],
@@ -74,13 +76,13 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready'):
+    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready', 'database_roles'):
         p.add_argument(name, type=Path)
     args = p.parse_args()
     try:
         payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
-            args.ready)]
+            args.ready, args.database_roles)]
         result = handoff(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')

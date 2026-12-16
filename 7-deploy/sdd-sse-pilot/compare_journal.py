@@ -13,14 +13,27 @@ def canonical_uuid(value):
     return isinstance(value, str) and str(UUID(value)) == value
 
 
+def valid_oid(value):
+    return type(value) is int and 0 < value <= 2**32 - 1
+
+
+def match_initial_database(doc, roles):
+    version = roles['serverVersionNum']
+    if ((roles['result'], roles['scope'], roles['systemId'], roles['messagesDatabaseOid'])
+            != ('PASS', 'DO-P2/database-roles-only', doc['systemId'], doc['databaseOid'])
+            or not valid_oid(roles['messagesDatabaseOid']) or type(version) is not int or not 160000 <= version < 170000):
+        raise ValueError('journal differs from the initial PostgreSQL 16 database receipt')
+
+
 def validate(doc):
     keys = ('runId', 'eventA', 'messageA', 'messageB')
     if not isinstance(doc, dict) or not all(canonical_uuid(doc[k]) for k in keys):
         raise ValueError('invalid identifiers')
     if doc['database'] != 'messages_sdd' or not re.fullmatch(r'[1-9][0-9]{0,19}', doc['systemId']):
         raise ValueError('wrong database or invalid system ID')
-    if type(doc['sequenceOid']) is not int or not 0 < doc['sequenceOid'] <= 2**32 - 1:
-        raise ValueError('invalid PostgreSQL journal sequence OID')
+    for field in ('databaseOid', 'journalOid', 'sequenceOid'):
+        if not valid_oid(doc.get(field)):
+            raise ValueError(f'invalid PostgreSQL journal identity: {field}')
     if doc['messageA'] == doc['messageB'] or not all(isinstance(doc[k], str) and doc[k]
                                                      for k in ('product', 'recipient')):
         raise ValueError('ambiguous request scope')
@@ -36,7 +49,8 @@ def validate(doc):
     if not all(isinstance(e.get('payloadSha256'), str) and re.fullmatch(r'[0-9a-f]{64}', e['payloadSha256'])
                for e in (a, b)):
         raise ValueError('missing or malformed journal payload hash')
-    scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'sequenceOid', 'product', 'recipient'))
+    scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'databaseOid', 'journalOid', 'sequenceOid',
+                                   'product', 'recipient'))
     events = tuple((e['eventId'], e['messageId'], e['sequence'], e['payloadSha256']) for e in (a, b))
     return scope, events, ts
 
@@ -53,9 +67,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('before', type=Path)
     p.add_argument('after', type=Path, nargs='?')
+    p.add_argument('--database-roles', type=Path, required=True)
     args = p.parse_args()
     try:
         before = json.loads(args.before.read_text(encoding='utf-8-sig'))
+        roles = json.loads(args.database_roles.read_text(encoding='utf-8-sig'))
+        match_initial_database(before, roles)
         if args.after is None:
             _, events, _ = validate(before)
             result = {'result': 'PASS', 'scope': 'before-only',

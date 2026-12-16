@@ -96,6 +96,8 @@ def exercise(query):
     original_B()
 
     before = witness()
+    assert before['databaseOid'] == int(query("SELECT oid FROM pg_database WHERE datname = 'messages_sdd';"))
+    assert before['journalOid'] == int(query('''SELECT '"ReadModel"."integration_events"'::regclass::oid;'''))
     query(f'''UPDATE "ReadModel"."integration_events"
               SET "Payload" = "Payload" || '{{"fixtureOnly":"synthetic-change"}}'::jsonb WHERE "Id" = '{b_event}';''')
     changed = witness()
@@ -129,6 +131,18 @@ def exercise(query):
     else:
         raise AssertionError('accepted a recreated sequence')
 
+    query('''ALTER TABLE "ReadModel"."integration_events" RENAME TO "fixture_old_journal";
+          CREATE TABLE "ReadModel"."integration_events" (LIKE "ReadModel"."fixture_old_journal" INCLUDING ALL);
+          INSERT INTO "ReadModel"."integration_events" SELECT * FROM "ReadModel"."fixture_old_journal";''')
+    copied = witness()
+    assert copied['events'] == after['events'] and copied['journalOid'] != after['journalOid']
+    try:
+        compare(after, copied)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('accepted a copied journal with a different relation identity')
+
     exercise_command_index(query, system_id)
     exercise_rust_history(query, system_id)
 
@@ -153,7 +167,8 @@ def exercise_database_roles(query):
     assert receipt()['result'] == 'STOP', 'accepted default PUBLIC CONNECT'
     sql('REVOKE CONNECT ON DATABASE messages_sdd, access_sdd FROM PUBLIC;')
     expected = dict(result='PASS', scope='DO-P2/database-roles-only', systemId=system_id,
-                    serverVersionNum=int(sql('SHOW server_version_num;')))
+                    serverVersionNum=int(sql('SHOW server_version_num;')),
+                    messagesDatabaseOid=int(sql("SELECT oid FROM pg_database WHERE datname = 'messages_sdd';")))
     assert receipt() == expected
     assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
     assert receipt(database='messages_sdd')['result'] == 'STOP'

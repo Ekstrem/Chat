@@ -31,7 +31,9 @@ def captures():
     deploy['status']['observedGeneration'] = deploy['metadata']['generation']
     pods['items'][0]['metadata']['uid'] = slices['items'][0]['endpoints'][0]['targetRef']['uid'] = timeline['dotnetPodUid']
     ready = current_endpoint('dotnet', deploy, pods, slices, observed_at=timeline['dotnetReadyAt'])
-    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready]
+    roles = dict(result='PASS', scope='DO-P2/database-roles-only', systemId=journal_rust['systemId'],
+                 messagesDatabaseOid=journal_rust['databaseOid'], serverVersionNum=160016)
+    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles]
 
 
 class TestHandoff(unittest.TestCase):
@@ -45,6 +47,8 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['dotnetReadyAt'], data[6]['observedAt'])
         self.assertEqual(report['postgresInitConfigMapUid'], data[2]['configMapUid'])
         self.assertEqual(report['postgresInitScriptSha256'], data[2]['scriptSha256'])
+        self.assertEqual(report['messagesDatabaseOid'], data[7]['messagesDatabaseOid'])
+        self.assertEqual(report['journalOid'], data[0]['journalOid'])
 
     def test_independent_pass_without_same_run_is_rejected(self):
         data = captures()
@@ -61,6 +65,21 @@ class TestHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'journal rows or observation order differ'):
             handoff(*data)
 
+    def test_two_consistent_journals_cannot_hide_a_wrong_initial_database(self):
+        for key, value in (('systemId', '7770000000000000002'), ('databaseOid', 36278)):
+            data = captures()
+            data[0][key] = data[1][key] = value
+            self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
+            with self.assertRaisesRegex(ValueError, 'initial PostgreSQL 16 database receipt'):
+                handoff(*data)
+
+    def test_rejects_unscoped_or_wrong_family_initial_database_receipt(self):
+        for field, value in (('result', 'STOP'), ('scope', 'other'), ('serverVersionNum', 170012),
+                             ('serverVersionNum', '160016'), ('messagesDatabaseOid', 12343.0)):
+            data = captures()
+            data[7][field] = value
+            with self.assertRaisesRegex(ValueError, 'initial PostgreSQL 16 database receipt'):
+                handoff(*data)
     def test_late_before_capture_does_not_pass_combined_check(self):
         data = captures()
         data[4]['journalWindows']['rust']['finishedAt'] = '2026-01-01T00:00:03Z'
