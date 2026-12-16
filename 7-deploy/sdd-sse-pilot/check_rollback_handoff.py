@@ -55,6 +55,7 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
             'journalSequenceOid': journal_rust['sequenceOid'],
             'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'],
+            'postgresInitConfigMapUid': storage['configMapUid'], 'postgresInitScriptSha256': storage['scriptSha256'],
             'rustPodUid': order['rustPodUid'], 'dotnetPodUid': order['dotnetPodUid'],
             'messagesStoppedGeneration': stopped_generation,
             'journalRustQueryFinishedAt': order['journalWindows']['rust']['finishedAt'],

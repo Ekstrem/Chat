@@ -26,27 +26,31 @@ def capture():
     return claim, volume, {'items': [pod]}
 
 
-def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None):
+def bootstrap_captures():
+    base = render.base()
+    cfg = next(x for x in base if x['kind'] == 'ConfigMap')
+    pvc = next(x for x in base if x['kind'] == 'PersistentVolumeClaim')
+    cfg['metadata']['uid'], pvc['metadata']['uid'] = 'fixture-config', 'claim-uid'
+    pvc['status'] = {'phase': 'Pending'}
+    return cfg, pvc
+
+
+def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None, configmap=None, initial=None):
     endpoint = dict(result='PASS', namespace=render.NS, phase=phase, deploymentUid='messages-deployment',
                     podUid='messages-' + phase, imageRef=render.IMAGES[phase], generation=7 if phase == 'rust' else 10)
     observed_at = observed_at or f'2026-01-01T00:00:0{1 if phase == "rust" else 2}Z'
-    return storage.snapshot(*(docs or capture()), endpoint, run_id=run_id, observed_at=observed_at)
+    cfg, pending = bootstrap_captures()
+    return storage.snapshot(*(docs or capture()), endpoint, cfg if configmap is None else configmap,
+                            storage.bootstrap(cfg, pending) if initial is None else initial,
+                            run_id=run_id, observed_at=observed_at)
 
 
 class TestStorageHandoff(unittest.TestCase):
-    def bootstrap_captures(self):
-        base = render.base()
-        cfg = next(x for x in base if x['kind'] == 'ConfigMap')
-        pvc = next(x for x in base if x['kind'] == 'PersistentVolumeClaim')
-        cfg['metadata']['uid'], pvc['metadata']['uid'] = 'fixture-config', 'fixture-claim'
-        pvc['status'] = {'phase': 'Pending'}
-        return cfg, pvc
-
     def test_bootstrap_scope_and_exact_script(self):
-        cfg, pvc = self.bootstrap_captures()
+        cfg, pvc = bootstrap_captures()
         result = storage.bootstrap(cfg, pvc)
         self.assertEqual(result['scope'], 'DO-P2/bootstrap-inputs-only')
-        self.assertEqual(result['claimUid'], 'fixture-claim')
+        self.assertEqual(result['claimUid'], 'claim-uid')
         self.assertRegex(result['scriptSha256'], r'^[0-9a-f]{64}$')
         cfg['data']['01-sdd.sh'] += '\n# changed fixture'
         with self.assertRaisesRegex(ValueError, 'ConfigMap is not the reviewed script'):
@@ -54,11 +58,11 @@ class TestStorageHandoff(unittest.TestCase):
 
     def test_bootstrap_rejects_restored_or_already_bound_pvc(self):
         for field in ('dataSource', 'dataSourceRef', 'volumeName', 'selector'):
-            cfg, pvc = self.bootstrap_captures()
+            cfg, pvc = bootstrap_captures()
             pvc['spec'][field] = 'fixture-unreviewed'
             with self.assertRaisesRegex(ValueError, 'pending claim without a data source'):
                 storage.bootstrap(cfg, pvc)
-        cfg, pvc = self.bootstrap_captures()
+        cfg, pvc = bootstrap_captures()
         pvc['status']['phase'] = 'Bound'
         with self.assertRaisesRegex(ValueError, 'pending claim without a data source'):
             storage.bootstrap(cfg, pvc)
@@ -76,9 +80,26 @@ class TestStorageHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exact pilot PVC UID'):
             receipt('rust', (c, v, p))
 
+    def test_requires_the_pre_start_uid_even_if_the_replacement_pv_matches(self):
+        c, v, p = capture()
+        c['metadata']['uid'] = v['spec']['claimRef']['uid'] = 'recreated-claim'
+        with self.assertRaisesRegex(ValueError, 'does not match the pre-start bootstrap receipt'):
+            receipt('rust', (c, v, p))
+
+    def test_configmap_uid_and_contents_match_pre_start(self):
+        cfg, pending = bootstrap_captures()
+        initial = storage.bootstrap(cfg, pending)
+        cfg['metadata']['uid'] = 'recreated-init'
+        with self.assertRaisesRegex(ValueError, 'does not match the pre-start bootstrap receipt'):
+            receipt('dotnet', configmap=cfg, initial=initial)
+        cfg['metadata']['uid'] = initial['configMapUid']
+        cfg['data']['01-sdd.sh'] += '\n# changed fixture'
+        with self.assertRaisesRegex(ValueError, 'ConfigMap is not the reviewed script'):
+            receipt('dotnet', configmap=cfg, initial=initial)
+
     def test_rejects_mismatched_volume_or_container_across_phases(self):
         before, after = receipt('rust'), receipt('dotnet')
-        for field in ('volumeUid', 'claimUid', 'postgresPodUid', 'postgresContainerId'):
+        for field in ('volumeUid', 'claimUid', 'postgresPodUid', 'postgresContainerId', 'configMapUid', 'scriptSha256'):
             changed = {**after, field: 'replacement'}
             with self.assertRaisesRegex(ValueError, 'identity changed'):
                 storage.compare(before, changed)

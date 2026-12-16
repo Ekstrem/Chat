@@ -15,8 +15,10 @@ CLAIM = 'postgres'
 CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
 MOUNT = '/var/lib/postgresql/data'
 INIT_MOUNT = '/docker-entrypoint-initdb.d'
+BOOT_SCOPE = 'DO-P2/bootstrap-inputs-only'
+SCRIPT_SHA256 = hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest()
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
-          'postgresPodUid', 'postgresContainerId', 'imageRef')
+           'postgresPodUid', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
 
 
 def require(condition, reason):
@@ -24,13 +26,18 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def bootstrap(configmap, claim):
-    cm, pm = configmap['metadata'], claim['metadata']
+def reviewed_init_uid(configmap):
+    cm = configmap['metadata']
     require(configmap['kind'] == 'ConfigMap' and cm['name'] == 'postgres-init' and cm['namespace'] == NS
-            and not cm.get('deletionTimestamp') and cm.get('uid')
+            and not cm.get('deletionTimestamp') and isinstance(cm.get('uid'), str) and cm['uid']
             and configmap['data'] == {'01-sdd.sh': DB_INIT} and not configmap.get('binaryData'),
             'bootstrap ConfigMap is not the reviewed script')
-    spec = claim['spec']
+    return cm['uid']
+
+
+def bootstrap(configmap, claim):
+    init_uid = reviewed_init_uid(configmap)
+    pm, spec = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and pm['name'] == CLAIM and pm['namespace'] == NS
             and not pm.get('deletionTimestamp') and pm.get('uid')
             and claim['status']['phase'] == 'Pending' and spec['storageClassName'] == 'local-path'
@@ -38,12 +45,12 @@ def bootstrap(configmap, claim):
             and spec['resources']['requests']['storage'] == '2Gi'
             and not any(spec.get(k) for k in ('volumeName', 'dataSource', 'dataSourceRef', 'selector')),
             'PVC is not the reviewed pending claim without a data source')
-    return {'result': 'PASS', 'scope': 'DO-P2/bootstrap-inputs-only', 'namespace': NS,
-            'configMapUid': cm['uid'], 'scriptSha256': hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest(),
+    return {'result': 'PASS', 'scope': BOOT_SCOPE, 'namespace': NS,
+            'configMapUid': init_uid, 'scriptSha256': SCRIPT_SHA256,
             'claimUid': pm['uid']}
 
 
-def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
+def snapshot(claim, volume, pods, endpoint, configmap, initial, *, run_id, observed_at):
     require(str(UUID(run_id)) == run_id, 'run ID must be a canonical UUID')
     observed_utc(observed_at)
     phase = endpoint['phase']
@@ -62,6 +69,11 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
             and vs['storageClassName'] == 'local-path'
             and (bound['namespace'], bound['name'], bound['uid']) == (NS, CLAIM, cm['uid']),
             'PV is not bound to the exact pilot PVC UID')
+    init_uid = reviewed_init_uid(configmap)
+    require((initial['result'], initial['scope'], initial['namespace'], initial['configMapUid'],
+             initial['claimUid'], initial['scriptSha256'])
+            == ('PASS', BOOT_SCOPE, NS, init_uid, cm['uid'], SCRIPT_SHA256),
+            'bound PVC or ConfigMap does not match the pre-start bootstrap receipt')
 
     require(len(pods['items']) == 1, 'old, missing or extra PostgreSQL pod')
     pod = pods['items'][0]
@@ -99,7 +111,8 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
             'PostgreSQL bootstrap mount or source changed')
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodUid=pm['uid'],
-                  postgresContainerId=live['containerID'], imageRef=expected)
+                  postgresContainerId=live['containerID'], imageRef=expected,
+                  configMapUid=init_uid, scriptSha256=SCRIPT_SHA256)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
     return {'result': 'PASS', 'phase': phase, 'runId': run_id, 'observedAt': observed_at,
             'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'],
@@ -109,7 +122,8 @@ def snapshot(claim, volume, pods, endpoint, *, run_id, observed_at):
 def compare(before, after):
     require(before['result'] == after['result'] == 'PASS', 'an input is not a PASS receipt')
     require(before['namespace'] == NS and before['node'] == NODE and before['claimName'] == CLAIM
-            and before['imageRef'] == IMAGES['postgres'], 'receipt outside expected pilot scope')
+             and before['imageRef'] == IMAGES['postgres'] and before['scriptSha256'] == SCRIPT_SHA256,
+             'receipt outside expected pilot scope')
     require(before['phase'] == 'rust' and after['phase'] == 'dotnet'
             and str(UUID(before['runId'])) == before['runId'] == after['runId']
             and before['messagesDeploymentUid'] == after['messagesDeploymentUid'] and before['messagesDeploymentUid']
@@ -131,7 +145,7 @@ def main():
     boot = modes.add_parser('bootstrap')
     boot.add_argument('paths', nargs=2, type=Path, metavar='JSON')
     snap = modes.add_parser('snapshot')
-    snap.add_argument('paths', nargs=4, type=Path, metavar='JSON')
+    snap.add_argument('paths', nargs=6, type=Path, metavar='JSON')
     snap.add_argument('--run-id', required=True)
     snap.add_argument('--observed-at', required=True)
     comp = modes.add_parser('compare')

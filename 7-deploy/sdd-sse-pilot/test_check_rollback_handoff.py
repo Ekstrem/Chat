@@ -37,6 +37,8 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['scope'], 'DO-P3/P4-inputs-only')
         self.assertEqual(report['eventIdB'], data[0]['events'][1]['eventId'])
         self.assertEqual(report['messagesStoppedGeneration'], data[-1]['generation'])
+        self.assertEqual(report['postgresInitConfigMapUid'], data[2]['configMapUid'])
+        self.assertEqual(report['postgresInitScriptSha256'], data[2]['scriptSha256'])
 
     def test_independent_pass_without_same_run_is_rejected(self):
         data = captures()
