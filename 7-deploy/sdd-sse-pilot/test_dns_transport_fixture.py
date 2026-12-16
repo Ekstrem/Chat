@@ -8,6 +8,8 @@ import struct
 import subprocess
 import threading
 
+from check_dns_reply import verify
+
 NAME = 'messages.chat-sdd-pilot.svc.cluster.local.'
 HOST = '127.0.0.1'
 ADDRESS = '192.0.2.7'
@@ -57,22 +59,35 @@ def exercise(dig):
         try:
             def lookup(transport):
                 cmd = [str(dig), '-r', '@' + HOST, '-p', str(tcp.server_address[1]), '-q', NAME, '-t', 'A',
-                       '+noall', '+comments', '+answer', '+stats', '+tries=1', '+time=2', *transport]
+                       '+noall', '+comments', '+question', '+answer', '+stats', '+tries=1', '+time=2', *transport]
                 return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=5).stdout
+
+            def validate(output, protocol, expected):
+                try:
+                    result = verify(output, service_name=NAME, service_ip=ADDRESS, dns_ip=HOST, protocol=protocol,
+                                    port=tcp.server_address[1])
+                except ValueError:
+                    assert not expected, 'valid fixture was rejected'
+                else:
+                    assert expected and result['transport'] == protocol, 'invalid fixture was accepted'
 
             udp_result = lookup(('+notcp', '+ignore'))
             assert seen == ['UDP'] and 'status: NOERROR' in udp_result and ADDRESS in udp_result
+            validate(udp_result, 'UDP', True)
             seen.clear()
             tcp_result = lookup(('+tcp',))
             assert seen == ['TCP'] and 'status: NOERROR' in tcp_result and ADDRESS in tcp_result
+            validate(tcp_result, 'TCP', True)
             controls['truncate'] = True
             seen.clear()
             truncated = lookup(('+notcp', '+ignore'))
             assert seen == ['UDP'] and ' tc ' in truncated and ADDRESS not in truncated
+            validate(truncated, 'UDP', False)
             # Positive fallback control proves the fake TCP endpoint was able to answer.
             seen.clear()
             fallback = lookup(('+notcp', '+noignore'))
             assert seen == ['UDP', 'TCP'] and ADDRESS in fallback
+            validate(fallback, 'UDP', False)
         finally:
             for server in (tcp, udp):
                 server.shutdown()

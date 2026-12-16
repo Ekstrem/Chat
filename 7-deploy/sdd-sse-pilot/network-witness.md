@@ -24,13 +24,21 @@
 Из выбранного сетевого контекста — один запрос UDP и один TCP на проверенный DNS-адрес этого pod (`53`), только для полного имени пилотного ClusterIP Service с завершающей точкой и фактическим cluster domain. Отдельно сверить имя и ожидаемый `A`/`AAAA` с Service, не подставлять внешнее имя или произвольный резолвер. Параметры запроса, проверенные на loopback:
 
 ```text
-dig -r @<согласованный-DNS-IP> -p 53 -q <полное-пилотное-имя> -t A +noall +comments +answer +stats +tries=1 +time=2 +notcp +ignore
-dig -r @<согласованный-DNS-IP> -p 53 -q <полное-пилотное-имя> -t A +noall +comments +answer +stats +tries=1 +time=2 +tcp
+dig -r @<согласованный-DNS-IP> -p 53 -q <полное-пилотное-имя> -t A +noall +comments +question +answer +stats +tries=1 +time=2 +notcp +ignore
+dig -r @<согласованный-DNS-IP> -p 53 -q <полное-пилотное-имя> -t A +noall +comments +question +answer +stats +tries=1 +time=2 +tcp
 ```
 
 Для IPv6-адреса пилотного Service заменить `A` на `AAAA` в обеих пробах. `-r` исключает влияние пользовательского `.digrc`; [пара `+notcp +ignore` отключает повтор по TCP при усечённом UDP](https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility). Считать успешным только `NOERROR` без флага `tc`, с ожидаемым ответом на заданный вопрос, IP DNS-назначения и нужным транспортом. Код `dig=0`, пустой ответ, усечённый UDP или успех TCP после него не подтверждают UDP. Зафиксировать отдельно протокол/time/pod UID/DNS IP/результат; этот опыт не доказывает, что приложение использовало тот же путь или что DNS ограничения действуют для иных имён.
 
 `python -B test_dns_transport_fixture.py --dig /usr/bin/dig` — отдельная офлайн-регрессия. Она запускает только одноразовый loopback-резолвер с синтетическим ответом. Проверены UDP-only, TCP-only, отсутствие fallback при `+ignore` и отдельный контроль, где fallback без `+ignore` действительно происходит. Это не результат NET-04 из сети pod.
+
+После ревью сохранять stdout каждой отдельно успешной команды, не смешивать UDP и TCP в одном файле. Сверить содержание локально:
+
+```text
+python3 -B check_dns_reply.py probe.txt --service-name <полное-пилотное-имя> --service-ip <ClusterIP-из-Service> --dns-ip <согласованный-DNS-IP> --protocol UDP
+```
+
+Для TCP передать отдельный файл и `--protocol TCP`. Проверка требует ровно один вопрос и ответ нужного семейства, `NOERROR` без `tc` и сообщения о повторе, точный DNS IP/53 и фактический транспорт из строки `SERVER`. Пустой, лишний, усечённый ответ или ответ от другого резолвера — `STOP` независимо от кода завершения `dig`. Сохранять `PASS` отдельно для двух протоколов из каждого проверенного pod. Scope `DO-P2/dig-output-only` проверяет файл, не происхождение файла: namespace UID, pod UID, способ входа в сеть и связь IP с живым Service/DNS фиксирует оператор. Без этого или без живых четырёх проб NET-04 остаётся `NOT VERIFIED`.
 
 ## Квитанция и STOP
 
