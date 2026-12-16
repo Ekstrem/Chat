@@ -67,6 +67,14 @@ python3 -B check_dns_matrix.py dns-receipt.json --rust-ready rust-ready.json --a
 
 Для NET-01/02 выполнить [read-only SQL](tcp_sql_witness.sql) по согласованному TCP-маршруту к проверенному PostgreSQL pod, из сети соответствующего pod и под его собственной LOGIN-ролью. Пример для согласованного `psql`: `psql -X -qAt -v ON_ERROR_STOP=1 -f tcp_sql_witness.sql` с заранее проверенными параметрами TCP-подключения к пилоту; не передавать DSN с паролем аргументом. SQL отдаёт только сведения о текущей сессии из `pg_catalog`, не читает данные приложения и не требует `sdd_admin` или новых grants. Если клиент из сети pod недоступен или адрес преобразован и не совпадает с проверенным, оставить `NOT VERIFIED`, не подставлять IP вручную и не заменять пробу запуском из узла или PostgreSQL pod.
 
+Для NET-03 после допуска выполнить команду **из проверенного Rust pod**. Вместо `ACCESS_POD_IP` подставить канонический IP pod из `access-ready.json` (`[IPv6]` для IPv6), не имя Service и не адрес port-forward. `-q` первым аргументом отключает пользовательский конфиг curl; прокси и переход по redirect не используются; тело и заголовки не сохраняются. JWT не передаётся.
+
+```text
+curl -q --noproxy '*' --globoff --silent --show-error --connect-timeout 2 --max-time 5 --output /dev/null --write-out 'net03|%{local_ip}|%{remote_ip}|%{remote_port}|%{http_code}|%{num_redirects}|%{num_connects}|%{url_effective}\n' 'http://ACCESS_POD_IP:8092/hc'
+```
+
+Сохранить код завершения и единственную строку stdout как `httpWitness: {exitCode, summary}` в NET-03. Требуются код завершения `0`, финальный HTTP `200`–`599`, одно соединение без переходов, исходящий IP Rust pod и фактический IP/порт AccessControl. Например, `403` подтверждает достижимость, а не авторизацию или `CanWrite`. Если метаданные curl отсутствуют или не сходятся с адресами, не считать NET-03 положительным контролем для NET-06.
+
 ```text
 python -B check_network_pairs.py tcp-receipt.json --namespace-uid <UID-из-create-namespace> --postgres-ready postgres-ready.json --messages-ready rust-ready.json --access-ready access-ready.json --database-roles database-roles.json --synthetic-pod synthetic-pod.json --synthetic-uid <UID-из-create-pod> --synthetic-image <согласованный-ref-по-digest> --synthetic-observed-at <UTC-снимка> --max-gap-seconds <согласованный-интервал>
 ```

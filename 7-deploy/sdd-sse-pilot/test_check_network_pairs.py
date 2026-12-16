@@ -60,6 +60,7 @@ def sample():
         row['sqlWitness'] = dict(result='PASS', scope='DO-P2/tcp-sql-session-only', database=row['database'],
                                  role=row['role'], databaseOid=oid, clientIp=client, serverIp=row['targetIp'],
                                   serverPort=row['port'])
+    checks[2]['httpWitness'] = dict(exitCode=0, summary='net03|192.0.2.4|192.0.2.2|8092|200|0|1|http://192.0.2.2:8092/hc\n')
     for row in checks[-2:]:
         row.update(sourceUid=SYNTHETIC_UID, sourceIp=SYNTHETIC_IP)
     checks[-1]['observedAt'] = '2026-01-01T00:00:09Z'
@@ -152,6 +153,26 @@ class TestPairs(unittest.TestCase):
         self.assertEqual(after['pairs'], {'NET-05': 'NET-02', 'NET-06': 'NET-03'})
         self.assertEqual(after['syntheticPodUid'], SYNTHETIC_UID)
 
+    def test_net03_uses_exact_direct_receipt_not_an_application_auth_verdict(self):
+        for code in ('200', '302', '403', '503'):
+            doc = sample()
+            witness = doc['checks'][2]['httpWitness']
+            witness['summary'] = witness['summary'].replace('|200|', f'|{code}|')
+            self.assertEqual(check(doc, 2)['pairs']['NET-06'], 'NET-03')
+
+    def test_net03_rejects_replayed_or_misdirected_http_receipt(self):
+        substitutions = (('192.0.2.4', '192.0.2.100'), ('192.0.2.2', '192.0.2.101'), ('|8092|', '|8080|'),
+                         ('|200|', '|000|'), ('|0|1|', '|1|2|'), ('|0|1|', '|0|0|'), ('/hc', '/another'),
+                         ('\n', '\nnet03|extra\n'))
+        for old, new in substitutions:
+            doc = sample(); witness = doc['checks'][2]['httpWitness']
+            witness['summary'] = witness['summary'].replace(old, new)
+            with self.subTest(new=new), self.assertRaisesRegex(ValueError, 'HTTP receipt'):
+                check(doc, 2)
+        doc = sample(); doc['checks'][2]['httpWitness']['exitCode'] = 28
+        with self.assertRaisesRegex(ValueError, 'did not complete'):
+            check(doc, 2)
+
     def test_wrong_address_port_or_uid_fails_despite_reported_timeout(self):
         for field, value in (('targetIp', '192.0.2.17'), ('port', 8080),
                              ('targetUid', 'fixture-replaced'), ('sourceUid', 'fixture-other')):
@@ -189,9 +210,13 @@ class TestPairs(unittest.TestCase):
             role_field = 'source' if field == 'sourceUid' else 'target'
             for row in doc['checks']:
                 if row[role_field] == role:
+                    before = row[field]
                     row[field] = value
                     if field == 'targetIp' and 'sqlWitness' in row:
                         row['sqlWitness']['serverIp'] = value
+                    if field == 'targetIp' and 'httpWitness' in row:
+                        report = row['httpWitness']
+                        report['summary'] = report['summary'].replace(before, value)
             with self.assertRaisesRegex(ValueError, 'differs from the checked pod'):
                 check(doc, 2)
 

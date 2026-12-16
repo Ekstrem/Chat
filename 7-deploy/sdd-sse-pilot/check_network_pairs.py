@@ -46,6 +46,19 @@ def pilot_ip(value):
     return ip
 
 
+def http_control(row, source_ip, target_ip):
+    witness = row['httpWitness']
+    require(type(witness['exitCode']) is int and witness['exitCode'] == 0, 'HTTP probe did not complete')
+    record = witness['summary']
+    fields = re.fullmatch(r'net03\|([^|\s]+)\|([^|\s]+)\|8092\|([2-5][0-9]{2})\|0\|1\|([^|\s]+)\n?', record)
+    require(fields is not None, 'wrong HTTP receipt, response or connection count')
+    client, server, _, url = fields.groups()
+    expected_host = str(target_ip) if target_ip.version == 4 else f'[{target_ip}]'
+    require(url == f'http://{expected_host}:8092/hc'
+            and pilot_ip(client) == source_ip and pilot_ip(server) == target_ip,
+            'HTTP receipt does not match the direct checked route')
+
+
 def reviewed_dotnet_idle(spec, app):
     context = app.get('securityContext') or {}
     caps = context.get('capabilities') or {}
@@ -150,6 +163,8 @@ def pairs(doc, max_gap, namespace_uid, postgres, messages, access, database_role
                     and pilot_ip(witness['serverIp']) == pilot_ip(row['targetIp'])
                     and type(witness['serverPort']) is int and witness['serverPort'] == port,
                     'SQL TCP session addresses differ from the checked route')
+        if name == 'NET-03':
+            http_control(row, pilot_ip(messages['podIp']), pilot_ip(row['targetIp']))
         remember(source, row['sourceUid'])
         remember(target, row['targetUid'])
         ip = pilot_ip(row['targetIp'])
