@@ -87,7 +87,9 @@ def pilot_endpoints(slices, component='messages', port=8080):
         sm = es['metadata']
         require(sm['namespace'] == NS and sm['labels'].get('kubernetes.io/service-name') == component,
                 'endpoint slice belongs to another service or namespace')
-        members = es['endpoints']
+        # A slice with no endpoints serializes as "endpoints": null or omits
+        # the key; both mean no members and must not be invalid evidence.
+        members = es.get('endpoints') or []
         require(isinstance(members, list), 'invalid endpoint list')
         if members:
             require(len(es['ports']) == 1 and es['ports'][0]['port'] == port
