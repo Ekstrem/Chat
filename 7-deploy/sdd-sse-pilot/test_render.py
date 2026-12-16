@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 import render
 
@@ -40,6 +42,42 @@ class TestDraft(unittest.TestCase):
             self.assertLess(names.index("PG_PASSWORD"), names.index(read))
             self.assertEqual(e["AuthMode"]["value"], "required")
             self.assertNotIn("CHAT_ALLOW_ANONYMOUS", e)
+
+    def test_expanded_runtime_connections_stay_in_pilot(self):
+        fixtures = {("sdd-db", "messages"): "fixture-messages_1", ("sdd-db", "access"): "fixture-access_2",
+                    ("sdd-auth", "signing-key"): "fixture-key", ("sdd-auth", "access-service"): "fixture-token"}
+
+        def expanded(spec):
+            result = {}
+            for name, entry in envmap(spec).items():
+                if "valueFrom" in entry:
+                    ref = entry["valueFrom"]["secretKeyRef"]
+                    result[name] = fixtures[(ref["name"], ref["key"])]
+                else:
+                    # Mirror the ordered $(NAME) substitutions this render uses.
+                    result[name] = re.sub(r"\$\((\w+)\)", lambda m: result[m[1]], entry["value"])
+            return result
+
+        access, = [o["spec"] for o in render.base() if o["kind"] == "Deployment" and o["metadata"]["name"] == "access"]
+        access, dotnet, rust = map(expanded, (access, render.messages("dotnet")["spec"], render.messages("rust")["spec"]))
+        for config, database, key in ((access, "access_sdd", "access"), (dotnet, "messages_sdd", "messages")):
+            for field in ("ConnectionStrings__ReadDb", "ConnectionStrings__CommandDb"):
+                self.assertEqual(dict(x.split("=", 1) for x in config[field].split(";")),
+                                 dict(Host="postgres", Database=database, Username=database,
+                                      Password=fixtures[("sdd-db", key)]))
+        for field in ("CHAT_POSTGRES_URL", "CHAT_READ_POSTGRES_URL"):
+            url = urlsplit(rust[field])
+            self.assertEqual((url.scheme, url.hostname, url.port, url.path, url.username, url.password),
+                             ("postgresql", "postgres", 5432, "/messages_sdd", "messages_sdd",
+                              fixtures[("sdd-db", "messages")]))
+            self.assertEqual(parse_qs(url.query), {"sslmode": ["disable"]})
+        for config in (dotnet, rust):
+            self.assertEqual(config["Services__AccessControl"], "http://access:8092/")
+            self.assertEqual(config["Services__AccessControlToken"], fixtures[("sdd-auth", "access-service")])
+            self.assertNotIn("CHAT_ACCESS_CONTROL_URL", config)
+            self.assertNotIn("CHAT_ACCESS_CONTROL_TOKEN", config)
+        self.assertTrue(all(c["Jwt__SigningKey"] == fixtures[("sdd-auth", "signing-key")]
+                            for c in (access, dotnet, rust)))
 
     def test_pins_auth_and_postgres_volume(self):
         configs = render.base() + [render.messages(v) for v in ("dotnet", "rust")]
