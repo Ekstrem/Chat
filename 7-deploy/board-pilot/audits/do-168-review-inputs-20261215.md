@@ -9,7 +9,7 @@
 | Общее основание | [Критерий @AR `dc969bc`](https://github.com/Ekstrem/Chat/blob/dc969bcac39251096f47374152056de9fd4a01a6/5-tech-backlog/arch/sdd-sse-rollback-acceptance.md): одна подписка, известный `eventId(A)`, исходный `eventId(B)`, A×0/B×1 в согласованном окне, один эффект при повторном кадре. |
 | Артефакты и staging | [План staging `fe923b9`](https://github.com/Ekstrem/Chat/blob/fe923b90bb8acb30844a89089cfd229c34efaf1c/7-deploy/sdd-sse-pilot/image-staging.md) и [машиночитаемый lock OCI-набора](do-168-image-review-lock.json). Все четыре архива находятся в одном локальном кэше, сверены SHA tar, manifest, config и все слои, ссылки совпали с рендером. Ссылки по digest ещё не проверены как готовые к запуску в CRI. |
 | Источники .NET | [Прежний `e211…`](do-168-dotnet-return-source.md): 102/102 документов из семи пар DLL/PDB соответствуют `ddc4fd9`; метки Git-ревизии OCI и аттестации всей сборки нет. [Запасной `2bf8158a…`](do-168-dotnet-rebuild-candidate.md) исключён из выбранной пары, требует отдельного решения. |
-| Предзапусковые проверки | [Черновик и ранбук `d5af795`](https://github.com/Ekstrem/Chat/tree/d5af795f97e4aff3f9468ff865e7bd4a326f288b/7-deploy/sdd-sse-pilot): 0 реплик, только `chat-sdd-pilot`, исходные UID ConfigMap/PVC, сверка точных ссылок и парных TCP-квитанций, проверка `CorrelationToken` до Rust и checksum SQLx перед A/B, авторизация через туннели к проверенным pod. DO-P3/P4 требуют тех же A/B и identity-последовательности. На Python 3.10 целевого узла 84/84 офлайн-теста из автономного архива, SQL отдельно. |
+| Предзапусковые проверки | [Черновик и ранбук `7b1c873`](https://github.com/Ekstrem/Chat/tree/7b1c873f8859b9d5feef650db6fadf25154749b1/7-deploy/sdd-sse-pilot): 0 реплик, только `chat-sdd-pilot`, исходные UID ConfigMap/PVC, учёт места по ФС, сверка ссылок и парных TCP-квитанций, `CorrelationToken` до Rust и checksum SQLx перед A/B, авторизация через туннели к проверенным pod. На целевом Python 3.10 89/89 офлайн-тестов из автономного архива. |
 
 **На стыке:** сверить точные авторские SHA, одну подписку, идентификаторы A/B, момент фиксации durable B, интервал подсчёта кадров и измеримый отдельный эффект. Решить, достаточно ли сверки .NET-образа с исходниками; если нужен новый контроль истории/inbox/курсоров, определить его отдельно от SSE и только на синтетических данных. Прошлая репетиция AR-002 не переносится на новый опыт. [Офлайн-риск camelCase](do-168-legacy-json-case-20261215.md) не является наблюдением потери B; исходная пара сохранена для выяснения результата на ревью.
 
@@ -153,7 +153,7 @@ git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 2bc36e308958da
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 2bc36e308958dacec44b7cea7fb185ececfd9b95 do168-operator-review-2aed512-2bc36e3.zip
 ```
 
-**Актуальный review-only снимок `d5af795`:** `do168-operator-review-2aed512-d5af795.zip`, 350 034 байта, SHA-256 `b69f54d14130c09b5398e0fe1e494ade5b9d2d43b50704a29aff4a8b491a7fe3`. Совпали две сборки и 45 контрольных сумм; четыре рендера, план DO и OCI-lock не менялись. На целевом Linux/Python 3.10 **84/84 PASS**. Отдельная SQL-регрессия из ZIP на одноразовой PostgreSQL прошла: checksum CRLF, найденный в закреплённом ELF, принят; LF, грязная или лишняя запись истории не приняты. Это синтетические записи, не результат EF/sqlx на пилоте и не допуск живого SSE.
+**Проверенный review-only снимок `d5af795`:** `do168-operator-review-2aed512-d5af795.zip`, 350 034 байта, SHA-256 `b69f54d14130c09b5398e0fe1e494ade5b9d2d43b50704a29aff4a8b491a7fe3`. Совпали две сборки и 45 контрольных сумм; четыре рендера, план DO и OCI-lock не менялись. На целевом Linux/Python 3.10 **84/84 PASS**. Отдельная SQL-регрессия из ZIP на одноразовой PostgreSQL прошла: checksum CRLF, найденный в закреплённом ELF, принят; LF, грязная или лишняя запись истории не приняты. Это синтетические записи, не результат EF/sqlx на пилоте и не допуск живого SSE.
 
 ```text
 git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git d5af795f97e4aff3f9468ff865e7bd4a326f288b
@@ -167,6 +167,13 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e
 ```text
 git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 00d6770f77b3bb9746ee261ae9884e87f4deb3c3
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e4aff3f9468ff865e7bd4a326f288b --include-replay-fixture do168-operator-review-2aed512-d5af795-replay00d6770.zip
+```
+
+**Актуальный review-only снимок `7b1c873` с приложением `00d6770`:** `do168-operator-review-2aed512-7b1c873-replay00d6770.zip`, 433 147 байт, SHA-256 `114b52856dbf8d32f97cfa24c13f880010631685b2874c39b51a8886e4ee62d9`. Повторная сборка побайтово совпала. В сравнении с предыдущим вариантом с приложением изменились только инструкция staging и два файла его проверки. На целевом Linux/Python 3.10 **89/89 PASS**, совпали 54 контрольные суммы и четыре рендера. План, OCI-lock и .NET-фикстура прежние. Синтетические проверки объёма не доказывают свободное место перед импортом; замер узла показал `STOP` на `/tmp` (tmpfs) и `NOT VERIFIED` для containerd.
+
+```text
+git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 7b1c873f8859b9d5feef650db6fadf25154749b1
+python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 7b1c873f8859b9d5feef650db6fadf25154749b1 --include-replay-fixture do168-operator-review-2aed512-7b1c873-replay00d6770.zip
 ```
 
 [Порядок `ff516e7`](https://github.com/Ekstrem/Chat/blob/ff516e7064649ec7cb6f13622bdbdff141aed89e/7-deploy/sdd-sse-pilot/operator-sequence.md) не допускает `create -f base.json`. `Namespace` создаётся одним запросом, UID берётся из его успешного ответа, затем применяются namespaced объекты `bootstrap` с проверкой UID. На заглушке `AlreadyExists`, пустой и несовпадающий UID не допускают `create` ресурсов; живых API-вызовов не было. Это исключает продолжение после коллизии в пакетном `create`, но не делает проверку UID и следующий запрос атомарными.
