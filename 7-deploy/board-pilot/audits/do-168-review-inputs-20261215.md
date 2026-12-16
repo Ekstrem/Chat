@@ -319,6 +319,12 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 9df97a76e60
 
 Это совпадает с предпосылками [проверки профиля тома](https://github.com/Ekstrem/Chat/blob/9df97a76e607d7e9532151592583ac6ca925ce47/7-deploy/sdd-sse-pilot/README.md#квитанция-готового-postgresql-pod-до-accesscontrol), но ничего не говорит о конфигурации или текущей работе provisioner, созданном PV, выбранном каталоге, квоте или очистке. После ревью повторить сверку класса до bootstrap, затем проверять фактический PV/PVC отдельно. В этом чтении не запрашивали другие классы, pod, тома или Secrets и не меняли Kubernetes, образы или Board.
 
+### Read-only сверка настроенного каталога local-path
+
+`2026-12-16T04:53:10.551860Z` по часам `k3s-server`: через локальный API прочитаны только `Deployment local-path-provisioner` и поля `uid`, `resourceVersion`, `deletionTimestamp`, `data.config.json` у `ConfigMap local-path-config` в `kube-system`. У Deployment UID `fa649fdd-f84f-4b72-8f37-c441ec1e580b`, `observedGeneration=1` соответствует шаблону, одна реплика Ready. Путь аргумента `--config` в шаблоне связан с полным монтированием этого ConfigMap (UID `c1fb4575-4a1a-44cd-98e4-517527b7a731`, `resourceVersion=309`). В `nodePathMap` нет отдельной записи `k3s-server`: для него предусмотрен один путь по умолчанию, `/var/lib/rancher/k3s/storage`; альтернативная общая ФС и переопределение по StorageClass не заданы. Скрипты helper и полные объекты не сохранялись.
+
+Для **этого существующего каталога** `statvfs` и `findmnt` показали ext4, **152 920 571 904 байта** и **14 330 342 inode** свободно. Это измерение ФС под настроенным путём, не квота PVC и не разрешение на импорт; каталог containerd по-прежнему требует отдельного замера. Шаблон и ConfigMap не доказывают, что процесс уже загрузил эту версию или что создание/удаление тома сработает. После ревью повторить сверку и отдельно проверить привязку фактического PV к пилотному PVC. Pod, PVC/PV и Secrets не запрашивали; ресурсы, образы и Board не меняли.
+
 ### Повторная read-only сверка площадки
 
 Снимок `2026-12-16T01:42:03.771879Z` по часам `k3s-server`, [скрипт `d5af795`](https://github.com/Ekstrem/Chat/blob/d5af795f97e4aff3f9468ff865e7bd4a326f288b/7-deploy/sdd-sse-pilot/check_local_images.py). Namespace `chat-sdd-pilot` отсутствовал; узел `linux/arm64`, `Ready`, без taints и Memory/Disk/PIDPressure, hostname совпал с селектором. `local-path`: `rancher.io/local-path`, `WaitForFirstConsumer`, `Delete`. Allocatable `8 CPU / 32 547 988 KiB / 232 243 404 004 byte ephemeral-storage` не равен незанятым ресурсам.
