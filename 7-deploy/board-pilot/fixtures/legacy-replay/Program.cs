@@ -85,10 +85,16 @@ static class ReplayFixture
         var log = new IntegrationEventLog(read, null!, null!, new IntegrationEventHub(), NullLogger<IntegrationEventLog>.Instance);
         var replay = await log.ReplayAfterAsync(a.ToString(), Product, ct);
         if (replay.Count != 0) throw new InvalidOperationException("expected no camelCase B in replay result");
+#if INCLUDE_SSE_HANDLER
+        await EndpointFixture.Check(log, a, b, null);
+#endif
         await Insert(control, false);
         replay = await log.ReplayAfterAsync(a.ToString(), Product, ct);
         if (replay.Count != 1 || replay[0].Id != control || replay[0].Payload.EventId != control)
             throw new InvalidOperationException("PascalCase positive control did not survive replay");
+#if INCLUDE_SSE_HANDLER
+        await EndpointFixture.Check(log, a, b, control);
+#endif
         if ((await log.ReplayAfterAsync(null, Product, ct)).Count != 0)
             throw new InvalidOperationException("no cursor yielded history");
         try

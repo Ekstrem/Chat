@@ -17,6 +17,9 @@ import tempfile
 
 ARCHIVE_SHA256 = '9ff1277e7d204a7ffa6053322ed6b98d5a30e18aa2693062aaf51c2b64047f8a'
 MANIFEST_SHA256 = 'e211e8a2a7ca2b36c348b2a646db70f9bec65cdbdfad566c71753795ac27e6fb'
+ENDPOINT_REV = 'ddc4fd96cf363fabf574dfa49287597e6698b17a'
+ENDPOINT_PATH = 'src/Messages.Api/Notifications/NotificationStreamEndpoint.cs'
+ENDPOINT_PDB_SHA256 = 'aa25da2761dfd1267a0f12c34a34f0ad1b5b6b77e309c1d2872e3ac333c9e07b'
 KEY_DLLS = {
     'Messages.Storage.dll': '4203b8cc23b564eb9eb4aa6588604bdca6bd8f6a0ef8c37c94604c5827731af2',
     'Messages.InternalContracts.dll': '6a4855c8b6ec7c38ed28a5c931bd8277729efaba008c72593cd07b4a24c4c92e',
@@ -24,6 +27,7 @@ KEY_DLLS = {
     'Npgsql.EntityFrameworkCore.PostgreSQL.dll': 'e0a329c94ca198007947d38e89b38fa7f332e65b8a63a2035d06143e759b7d3c',
     'Microsoft.EntityFrameworkCore.dll': 'a54a559c5b4c5569e6c6bf8a6e6cb3001651e188eb0feae6f3b73a281dde1b0f',
     'Microsoft.EntityFrameworkCore.Relational.dll': 'ef8c53753b7853b37054a7ff5855cc7b3d36692810ac303bb0639bd063c80bb0',
+    'Chat.Shared.dll': 'f7d753f8f891821894b553c0792752665bd0c18608c0a408cd90e0132252f7e8',
 }
 PREFIX = 'do168-replay-sql-'
 
@@ -74,7 +78,19 @@ def dlls(archive_path, destination):
     return {name: hashlib.sha256(binary).hexdigest() for name, binary in files.items()}
 
 
-def execute(archive, pg_bin, dotnet):
+def endpoint_source(repo):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1')
+    blob = subprocess.check_output(['git', '-C', str(repo), 'cat-file', 'blob', f'{ENDPOINT_REV}:{ENDPOINT_PATH}'],
+                                   env=env, timeout=15)
+    lf = blob.replace(b'\r\n', b'\n')
+    matching = [b for b in {blob, lf, lf.replace(b'\n', b'\r\n')}
+                if hashlib.sha256(b).hexdigest() == ENDPOINT_PDB_SHA256]
+    require(len(matching) == 1, 'legacy SSE source does not match the archived PDB document')
+    return matching[0]
+
+
+def execute(archive, pg_bin, dotnet, *, sse_repo=None):
+    sse = endpoint_source(sse_repo) if sse_repo is not None else None
     suffix = '.exe' if os.name == 'nt' else ''
     pg_tools = {name: (pg_bin / (name + suffix)).resolve(strict=True)
                 for name in ('initdb', 'pg_ctl', 'psql', 'postgres')}
@@ -93,10 +109,15 @@ def execute(archive, pg_bin, dotnet):
     try:
         for name in ('Probe.csproj', 'Program.cs'):
             shutil.copyfile(sources / name, root / name)
+        build_args = []
+        if sse is not None:
+            shutil.copyfile(sources / 'EndpointFixture.cs', root / 'EndpointFixture.cs')
+            (root / 'NotificationStreamEndpoint.cs').write_bytes(sse)
+            build_args.append('-p:IncludeSseHandler=true')
         hashes = dlls(archive, root / 'lib')
         nuget = root / 'NuGet.Config'
         nuget.write_text('<configuration><packageSources><clear /></packageSources></configuration>\n', encoding='utf-8')
-        subprocess.run([str(dotnet), 'build', 'Probe.csproj', '--nologo', '-v:q', '--configfile', str(nuget)],
+        subprocess.run([str(dotnet), 'build', 'Probe.csproj', '--nologo', '-v:q', '--configfile', str(nuget), *build_args],
                        cwd=root, env=env, check=True, timeout=45)
         build = root / 'bin' / 'Debug' / 'net8.0'
         # Check both locations available to the loader; no recompiled storage DLLs.
@@ -143,5 +164,7 @@ if __name__ == '__main__':
     p.add_argument('--archive', type=Path, required=True, help='local verified e211... OCI archive')
     p.add_argument('--pg-bin', type=Path, required=True, help='trusted local PostgreSQL binaries')
     p.add_argument('--dotnet', type=Path, required=True, help='trusted local .NET SDK executable')
+    p.add_argument('--sse-repo', type=Path, help='also test the SSE handler from the fixed PDB-matched local Git blob')
     a = p.parse_args()
-    execute(a.archive.resolve(strict=True), a.pg_bin.resolve(strict=True), a.dotnet.resolve(strict=True))
+    execute(a.archive.resolve(strict=True), a.pg_bin.resolve(strict=True), a.dotnet.resolve(strict=True),
+            sse_repo=a.sse_repo.resolve(strict=True) if a.sse_repo is not None else None)

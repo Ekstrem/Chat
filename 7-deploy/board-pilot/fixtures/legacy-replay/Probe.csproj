@@ -19,4 +19,17 @@
     <Reference Include="Npgsql.EntityFrameworkCore.PostgreSQL" HintPath="lib/Npgsql.EntityFrameworkCore.PostgreSQL.dll" />
     <None Include="lib/*.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeSseHandler)' == 'true'">
+    <DefineConstants>$(DefineConstants);INCLUDE_SSE_HANDLER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeSseHandler)' == 'true'">
+    <Reference Include="Chat.Shared" HintPath="lib/Chat.Shared.dll" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IncludeSseHandler)' != 'true'">
+    <Compile Remove="EndpointFixture.cs;NotificationStreamEndpoint.cs" />
+  </ItemGroup>
 </Project>
