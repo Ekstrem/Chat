@@ -40,6 +40,16 @@ python3 -B check_dns_reply.py probe.txt --service-name <полное-пилот�
 
 Для TCP передать отдельный файл и `--protocol TCP`. Проверка требует ровно один вопрос и ответ нужного семейства, `NOERROR` без `tc` и сообщения о повторе, точный DNS IP/53 и фактический транспорт из строки `SERVER`. Пустой, лишний, усечённый ответ или ответ от другого резолвера — `STOP` независимо от кода завершения `dig`. Сохранять `PASS` отдельно для двух протоколов из каждого проверенного pod. Scope `DO-P2/dig-output-only` проверяет файл, не происхождение файла: namespace UID, pod UID, способ входа в сеть и связь IP с живым Service/DNS фиксирует оператор. Без этого или без живых четырёх проб NET-04 остаётся `NOT VERIFIED`.
 
+#### Сверка четырёх наблюдений одного прогона
+
+Только для согласованных проб собрать `dns-receipt.json`: `runId`, `namespace=chat-sdd-pilot`, `namespaceUid` и `checks` из четырёх записей. В каждой записи `source` (`messages` или `access`), `podUid` подтверждённого источника, `protocol` (`UDP` / `TCP`), `observedAt` в UTC, `exitCode` исходной команды и ровно один `stdout` из сохранённого вывода `dig`. Не добавлять kubeconfig, Secret или сырой Pod spec. Оператор берёт ожидаемые UID, адреса DNS каждого pod и проверенный ClusterIP из независимых квитанций, не из самого файла DNS.
+
+```text
+python3 -B check_dns_matrix.py dns-receipt.json --rust-ready rust-ready.json --access-ready access-ready.json --run-id <UUID-опыта> --namespace-uid <UID-из-create> --service-name <полное-пилотное-имя> --service-ip <ClusterIP-из-Service> --messages-dns-ip <DNS-IP-Rust> --access-dns-ip <DNS-IP-AccessControl> --max-span-seconds <согласованный-интервал>
+```
+
+Утилита повторяет сверку stdout, связывает оба протокола с точным UID каждого готового pod, отклоняет повтор одного и того же stdout, нуждается в нулевом коде всех команд и проверяет порядок относительно готовности endpoint и общий интервал наблюдений. `PASS` с `dnsLiveVerified: false` означает только согласованность переданных материалов. Подлинность, свежесть, способ получения сетевого контекста и результат именно NET-04 подтверждает оператор по согласованному плану. Не использовать синтетику из тестов как квитанцию пилота.
+
 ## Квитанция и STOP
 
 - Сохранить только ID пробы, время UTC, namespace/UID, источник и получателя, протокол/порт, класс результата (`connected`, `no TCP response`, `auth rejected`, `inconclusive`) и ID парного контроля. Не архивировать raw Pod spec или дампы.
