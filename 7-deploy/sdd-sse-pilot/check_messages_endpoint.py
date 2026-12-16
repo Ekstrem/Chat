@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Validate local Kubernetes captures for a ready or stopped pilot Messages deployment."""
+"""Validate a ready pilot Messages/AccessControl endpoint or a stopped Messages deployment."""
 
 import argparse
 import json
 from pathlib import Path
 
-from render import IMAGES, NODE, NS, labels, messages
+from render import IMAGES, NODE, NS, base, labels, messages
 
 CONFIG = {
     'rust': 'sha256:0f47eaec00664ebb10c0ae886d1cfdbb8ce5857deb71109b30f4a15094d913b9',
     'dotnet': 'sha256:d8a76b2b09932124c94ebe6971f328b93116315dce35ac06ce5afbad5f17edfb',
+    'access': 'sha256:8439fd0caedaba81ed383e3deced6f535d23d6c0aa0ab0f3c430fc7bdce34ddd',
 }
 
 
@@ -36,22 +37,24 @@ def reviewed_environment(container, expected):
             and not container.get('command') and not container.get('args'))
 
 
-def pilot_endpoints(slices):
+def pilot_endpoints(slices, component='messages', port=8080):
     endpoints = []
     for es in slices['items']:
         sm = es['metadata']
-        require(sm['namespace'] == NS and sm['labels'].get('kubernetes.io/service-name') == 'messages',
+        require(sm['namespace'] == NS and sm['labels'].get('kubernetes.io/service-name') == component,
                 'endpoint slice belongs to another service or namespace')
         members = es['endpoints']
         require(isinstance(members, list), 'invalid endpoint list')
         if members:
-            require(any(p['port'] == 8080 and p.get('protocol', 'TCP') == 'TCP' for p in es['ports']),
+            require(len(es['ports']) == 1 and es['ports'][0]['port'] == port
+                    and es['ports'][0].get('protocol', 'TCP') == 'TCP',
                     'unexpected Service endpoint port')
         endpoints.extend(members)
     return endpoints
 
 
 def stopped_endpoint(implementation, deployment, pods, slices, previous):
+    require(implementation in ('rust', 'dotnet'), 'stop evidence is only for a Messages phase')
     meta = deployment['metadata']
     spec, status = deployment['spec'], deployment['status']
     require(deployment['kind'] == 'Deployment' and meta['namespace'] == NS and meta['name'] == 'messages'
@@ -78,26 +81,35 @@ def stopped_endpoint(implementation, deployment, pods, slices, previous):
             'imageRef': expected}
 
 
+def reviewed_deployment(implementation):
+    if implementation == 'access':
+        deployment, = [o for o in base() if o['kind'] == 'Deployment' and o['metadata']['name'] == 'access']
+        return deployment
+    return messages(implementation)
+
+
 def current_endpoint(implementation, deployment, pods, slices):
     expected = IMAGES[implementation]
     manifest = expected.rsplit('@', 1)[1]
+    reviewed = reviewed_deployment(implementation)['spec']['template']['spec']['containers'][0]
+    component, port = reviewed['name'], reviewed['ports'][0]['containerPort']
+    service_name = 'Messages' if component == 'messages' else 'AccessControl'
     meta = deployment['metadata']
     spec, status = deployment['spec'], deployment['status']
-    require(deployment['kind'] == 'Deployment' and meta['namespace'] == NS and meta['name'] == 'messages',
+    require(deployment['kind'] == 'Deployment' and meta['namespace'] == NS and meta['name'] == component,
             'wrong deployment')
     require(spec['replicas'] == 1 and status['observedGeneration'] == meta['generation']
             and all(status.get(field) == 1 for field in ('replicas', 'updatedReplicas', 'readyReplicas', 'availableReplicas')),
             'deployment is not one current ready replica')
-    wanted_labels = labels('messages')
-    require(spec['selector']['matchLabels'] == wanted_labels, 'wrong deployment selector')
+    wanted_labels = labels(component)
+    require(spec['selector'] == {'matchLabels': wanted_labels}, 'wrong deployment selector')
     template = spec['template']['spec']['containers']
-    require(len(template) == 1 and template[0]['name'] == 'messages' and template[0]['image'] == expected,
+    require(len(template) == 1 and template[0]['name'] == component and template[0]['image'] == expected,
             'wrong deployment image pin')
     require(required_auth(template[0]), 'deployment does not specify only the reviewed required JWT configuration')
-    reviewed = messages(implementation)['spec']['template']['spec']['containers'][0]
     require(reviewed_environment(template[0], reviewed), 'deployment environment or start command changed')
 
-    require(len(pods['items']) == 1, 'old, missing or extra Messages pod')
+    require(len(pods['items']) == 1, f'old, missing or extra {service_name} pod')
     pod = pods['items'][0]
     pm, ps = pod['metadata'], pod['status']
     require(pm['namespace'] == NS and all(pm['labels'].get(k) == v for k, v in wanted_labels.items())
@@ -107,7 +119,7 @@ def current_endpoint(implementation, deployment, pods, slices):
                                              for x in ps['conditions']), 'pod is not Ready')
     container, = pod['spec']['containers']
     live, = ps['containerStatuses']
-    require(live['name'] == container['name'] == 'messages' and container['image'] == expected
+    require(live['name'] == container['name'] == component and container['image'] == expected
             and live['ready'] is True and 'running' in live['state'], 'container or pod pin mismatch')
     require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
     require(reviewed_environment(container, reviewed), 'live pod environment or start command changed')
@@ -115,7 +127,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
     require(actual in (expected, manifest, CONFIG[implementation]), 'runtime image ID does not match the pin')
 
-    endpoints = pilot_endpoints(slices)
+    endpoints = pilot_endpoints(slices, component, port)
     require(len(endpoints) == 1, 'old, missing or extra Service endpoint')
     e = endpoints[0]
     ref = e.get('targetRef') or {}
@@ -123,10 +135,10 @@ def current_endpoint(implementation, deployment, pods, slices):
     require((ref.get('kind'), ref.get('namespace'), ref.get('uid'), ref.get('name')) == (
             'Pod', NS, pm['uid'], pm['name']) and conditions.get('ready') is True
             and conditions.get('terminating') is not True and e['addresses'] == [ps['podIP']],
-            'Service endpoint is not the current ready Messages pod')
+             f'Service endpoint is not the current ready {service_name} pod')
     return {'result': 'PASS', 'phase': implementation, 'namespace': NS, 'deploymentUid': meta['uid'],
             'generation': meta['generation'], 'podUid': pm['uid'], 'pod': pm['name'],
-            'imageRef': expected, 'imageID': image_id, 'port': 8080}
+             'imageRef': expected, 'imageID': image_id, 'port': port}
 
 
 def main():

@@ -6,23 +6,25 @@ import render
 
 
 def captures(phase):
-    dep = render.messages(phase)
+    dep = check.reviewed_deployment(phase)
+    component = dep['metadata']['name']
+    port = dep['spec']['template']['spec']['containers'][0]['ports'][0]['containerPort']
     spec = dep['spec']
     spec['replicas'] = 1
     dep['metadata'].update(generation=7, uid='deployment-uid')
     dep['status'] = dict(observedGeneration=7, replicas=1, updatedReplicas=1, readyReplicas=1, availableReplicas=1)
     pod = {
-        'metadata': dict(namespace=check.NS, name='messages-current', uid='pod-current', labels=render.labels('messages')),
+        'metadata': dict(namespace=check.NS, name=component + '-current', uid='pod-current', labels=render.labels(component)),
         'spec': dict(nodeName=render.NODE, containers=deepcopy(spec['template']['spec']['containers'])),
         'status': dict(phase='Running', podIP='10.244.0.41', conditions=[{'type': 'Ready', 'status': 'True'}],
-                       containerStatuses=[dict(name='messages', ready=True, state={'running': {}},
+                        containerStatuses=[dict(name=component, ready=True, state={'running': {}},
                                                imageID=check.CONFIG[phase])]),
     }
     eps = {
-        'metadata': dict(namespace=check.NS, labels={'kubernetes.io/service-name': 'messages'}),
-        'ports': [{'port': 8080, 'protocol': 'TCP'}],
+        'metadata': dict(namespace=check.NS, labels={'kubernetes.io/service-name': component}),
+        'ports': [{'port': port, 'protocol': 'TCP'}],
         'endpoints': [dict(addresses=['10.244.0.41'], conditions={'ready': True, 'terminating': False},
-                           targetRef=dict(kind='Pod', namespace=check.NS, uid='pod-current', name='messages-current'))],
+                           targetRef=dict(kind='Pod', namespace=check.NS, uid='pod-current', name=component + '-current'))],
     }
     return dep, {'items': [pod]}, {'items': [eps]}
 
@@ -106,6 +108,22 @@ class TestEndpointHandoff(unittest.TestCase):
                 tpl['env'].append(tpl['env'].pop(0))
             with self.assertRaisesRegex(ValueError, 'deployment environment or start command changed'):
                 check.current_endpoint('rust', d, p, e)
+
+    def test_access_witness_is_bound_to_access_db_and_service(self):
+        d, p, e = captures('access')
+        self.assertEqual(check.current_endpoint('access', d, p, e)['port'], 8092)
+        live = p['items'][0]['spec']['containers'][0]
+        next(x for x in live['env'] if x['name'] == 'ConnectionStrings__ReadDb')['value'] += '-fixture'
+        with self.assertRaisesRegex(ValueError, 'live pod environment'):
+            check.current_endpoint('access', d, p, e)
+        d, p, e = captures('access')
+        e['items'][0]['metadata']['labels']['kubernetes.io/service-name'] = 'messages'
+        with self.assertRaisesRegex(ValueError, 'belongs to another service'):
+            check.current_endpoint('access', d, p, e)
+        d, p, e = captures('access')
+        e['items'][0]['ports'][0]['port'] = 8080
+        with self.assertRaisesRegex(ValueError, 'unexpected Service endpoint port'):
+            check.current_endpoint('access', d, p, e)
 
 
 def stopped_captures():
