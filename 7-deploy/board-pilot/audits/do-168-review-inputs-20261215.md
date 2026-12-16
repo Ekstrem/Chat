@@ -364,6 +364,12 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 48a32044427
 
 В четырёх вариантах Deployment из проверенного review ZIP `3cf7b6a` нет `runtimeClassName`, у всех `replicas: 0`; это только проверка рендера, не API после admission. Однозначно связать путь с активной конфигурацией containerd через доступные аргументы процесса не удалось. До запуска после ревью оператору нужно подтвердить фактический snapshotter для выбранного runtime handler, отдельно измерить свободное место и получить четыре квитанции `snapshotterReadiness: ready`. Флаги CRI `RuntimeReady` / `NetworkReady` не заменяют эти проверки и не подтверждают NET-04. `images check`, импорт, `unpack`, обращения к Kubernetes и изменения Board не выполнялись.
 
+### Read-only отрицательный контроль точных имён containerd
+
+`2026-12-16T05:18:42.768993Z`, `k3s-server`, namespace containerd `k8s.io`: `ctr plugins ls type==io.containerd.snapshotter.v1,id==overlayfs` вернул одну строку `overlayfs` со статусом `ok`. `ctr images ls --quiet name==<точный-ref>` для каждой из четырёх ссылок из OCI-lock не вернул ни одной строки — **0/4**. Другие ссылки не перечислялись, blobs не перечитывались.
+
+`2026-12-16T05:19:03.664330Z`: для тех же отдельных фильтров `ctr images check --snapshotter overlayfs --quiet name==<точный-ref>` во всех четырёх случаях завершился кодом `0` и пустым stdout. Это живой **отрицательный** контроль формата: по правилу [предзапусковой проверки](https://github.com/Ekstrem/Chat/blob/48a32044427ec21493e690ec2fa241adb3472062/7-deploy/sdd-sse-pilot/check_local_images.py#L105-L117) пустой набор точных готовых ссылок означает `STOP`, а не `PASS`. `overlayfs` задан лишь как кандидат; регистрация плагина не подтверждает выбор CRI для pod. Свободное место и успешный результат проверки распакованного образа остаются `NOT VERIFIED`. Импорт, alias и `unpack` не выполнялись; к Kubernetes и Board не обращались.
+
 ### Наличие закреплённых слоёв в кэше
 
 Снимок `2026-12-16T02:09:30.223960Z` по часам узла: сравнили только digest слоёв четырёх manifest из локальных OCI-архивов, сверенных с lock, со списком `ctr content ls -q`. В списке нашлись: **Rust 1/3**, **.NET 7/7**, **AccessControl 7/7**, **PostgreSQL 13/13**. Записи по точным ссылкам в image store по-прежнему отсутствуют: **0/4, STOP**. Это наличие записей о blobs, не перепроверка байтов слоёв на узле, не `unpack`, не готовность CRI; полный список кэша не публиковался. Импорт и изменение alias не выполнялись.
