@@ -64,21 +64,24 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'journal and storage captures do not bracket the recorded rollback')
     compare_network(network_rust, network_dotnet, run_id=run_id, namespace_uid=order['namespaceUid'],
                     rust_absent=old_absent, dotnet_ready=dotnet_ready)
-    _, rust_admitted = check_admission(admission_rust, phase='rust', run_id=run_id, namespace_uid=order['namespaceUid'],
+    _, rust_rechecked = check_admission(admission_rust, phase='rust', run_id=run_id, namespace_uid=order['namespaceUid'],
                                        deployment_uid=order['messagesDeploymentUid'], generation=prior_generation,
                                        pod_uid=order['rustPodUid'])
     dotnet_admission_start, _ = check_admission(admission_dotnet, phase='dotnet', run_id=run_id,
                                                 namespace_uid=order['namespaceUid'], deployment_uid=ready['deploymentUid'],
                                                 generation=ready['generation'], pod_uid=ready['podUid'])
-    require(rust_admitted <= start_before and dotnet_ready <= dotnet_admission_start
-            and observed_utc(admission_dotnet['endpointObservedAt']) == dotnet_ready
-            and admission_dotnet['imageID'] == ready['imageID'], 'admission captures do not match the recorded phases')
+    require(rust_rechecked <= start_before and dotnet_ready <= dotnet_admission_start
+             and observed_utc(admission_dotnet['endpointObservedAt']) == dotnet_ready
+             and all(admission_dotnet[k] == ready[k] for k in ('imageID', 'pod', 'podIp')),
+             'admission captures do not match the recorded phases')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
             'networkDotnetObservedAt': network_dotnet['observedAt'],
-            'rustAdmissionFinishedAt': admission_rust['finishedAt'],
-            'dotnetAdmissionFinishedAt': admission_dotnet['finishedAt'],
+             'rustAdmissionFinishedAt': admission_rust['finishedAt'],
+             'dotnetAdmissionFinishedAt': admission_dotnet['finishedAt'],
+             'rustEndpointRecheckedAt': admission_rust['endpointRecheckedAt'],
+             'dotnetEndpointRecheckedAt': admission_dotnet['endpointRecheckedAt'],
             'eventIdA': journal_rust['eventA'], 'eventIdB': journal['eventIdB'],
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
              'messagesDatabaseOid': journal_rust['databaseOid'], 'journalOid': journal_rust['journalOid'],

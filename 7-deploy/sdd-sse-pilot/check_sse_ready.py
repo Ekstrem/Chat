@@ -5,6 +5,7 @@ import argparse
 import base64
 from datetime import datetime, timezone
 import http.client
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -27,12 +28,14 @@ ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
 MAX_ADMISSION_SECONDS = 45  # Four request budgets total 40 s, plus observation overhead.
+MAX_RECHECK_SECONDS = 30
 PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
 PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
+OBSERVED_SCOPE = 'DO-P2/sse-headers-observation-only'
 SCOPE = 'DO-P2/sse-admission-only'
 CHECKS = [{'check': 'health', 'status': 200}, {'check': 'no-token', 'status': 401},
           {'check': 'other-product', 'status': 403}, {'check': 'own-product', 'status': 200, 'eventStream': True}]
-ENDPOINT_FIELDS = ('phase', 'deploymentUid', 'generation', 'podUid', 'imageRef', 'imageID', 'port')
+ENDPOINT_FIELDS = ('phase', 'deploymentUid', 'generation', 'podUid', 'pod', 'podIp', 'imageRef', 'imageID', 'port')
 
 
 def canonical_segment(part):
@@ -157,8 +160,11 @@ def endpoint_identity(endpoint, phase):
                                            endpoint['imageRef'], endpoint['port'])
             != ('PASS', phase, NS, IMAGES[phase], 8080) or not matches_image_id(phase, endpoint['imageID'])
             or type(endpoint['generation']) is not int or endpoint['generation'] <= 0
-            or not all(isinstance(endpoint[k], str) and endpoint[k] for k in ('deploymentUid', 'podUid'))):
+             or not all(isinstance(endpoint[k], str) and endpoint[k] for k in ('deploymentUid', 'podUid', 'pod', 'podIp'))):
         raise ValueError('invalid ready Messages endpoint')
+    ip = ip_address(endpoint['podIp'])
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or getattr(ip, 'scope_id', None):
+        raise ValueError('invalid pilot Messages pod IP')
     return {key: endpoint[key] for key in ENDPOINT_FIELDS}
 
 
@@ -178,14 +184,14 @@ def admission(endpoint, phase, run_id, namespace_uid, own, control, *, read=head
     finish = clock()
     if not 0 <= (observed_utc(finish)-start_time).total_seconds() <= MAX_ADMISSION_SECONDS:
         raise ValueError('invalid admission duration')
-    return {**result, **identity, 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
-            'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish}
+    return {**result, **identity, 'scope': OBSERVED_SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
+             'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish}
 
 
-def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
+def header_interval(receipt, *, scope, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
     if ((receipt['result'], receipt['scope'], receipt['runId'], receipt['namespaceUid'], receipt['phase'],
          receipt['deploymentUid'], receipt['generation'], receipt['podUid'], receipt['imageRef'], receipt['port'])
-            != ('PASS', SCOPE, run_id, namespace_uid, phase, deployment_uid, generation, pod_uid, IMAGES[phase], 8080)
+             != ('PASS', scope, run_id, namespace_uid, phase, deployment_uid, generation, pod_uid, IMAGES[phase], 8080)
             or type(receipt['generation']) is not int or not matches_image_id(phase, receipt['imageID'])
             or receipt['checks'] != CHECKS or receipt['checks'][-1]['eventStream'] is not True):
         raise ValueError('admission receipt is for another endpoint or not a complete PASS')
@@ -196,17 +202,54 @@ def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, ge
     return start, finish
 
 
+def checked_recheck_time(finish, value):
+    rechecked = observed_utc(value)
+    if not 0 <= (rechecked - finish).total_seconds() <= MAX_RECHECK_SECONDS:
+        raise ValueError('endpoint recheck did not follow the probe within its budget')
+    return rechecked
+
+
+def confirm_admission(observed, endpoint, phase, run_id, namespace_uid):
+    if not canonical_uid(run_id) or not canonical_uid(namespace_uid):
+        raise ValueError('invalid pilot run or namespace UID')
+    identity = endpoint_identity(endpoint, phase)
+    _, finish = header_interval(observed, scope=OBSERVED_SCOPE, phase=phase, run_id=run_id,
+                                namespace_uid=namespace_uid, deployment_uid=identity['deploymentUid'],
+                                generation=identity['generation'], pod_uid=identity['podUid'])
+    if any(observed[k] != expected for k, expected in identity.items()):
+        raise ValueError('endpoint identity changed after the probe')
+    checked_recheck_time(finish, endpoint['observedAt'])
+    return {**identity, 'result': 'PASS', 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
+            'checks': observed['checks'], 'endpointObservedAt': observed['endpointObservedAt'],
+            'startedAt': observed['startedAt'], 'finishedAt': observed['finishedAt'],
+            'endpointRecheckedAt': endpoint['observedAt']}
+
+
+def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
+    start, finish = header_interval(receipt, scope=SCOPE, phase=phase, run_id=run_id, namespace_uid=namespace_uid,
+                                    deployment_uid=deployment_uid, generation=generation, pod_uid=pod_uid)
+    if 'endpointRecheckedAt' not in receipt or not receipt.get('pod') or not receipt.get('podIp'):
+        raise ValueError('endpoint recheck evidence is missing')
+    return start, checked_recheck_time(finish, receipt['endpointRecheckedAt'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('phase', choices=('rust', 'dotnet'))
     parser.add_argument('endpoint', type=Path)
     parser.add_argument('--run-id', required=True)
     parser.add_argument('--namespace-uid', required=True)
+    parser.add_argument('--confirm-after', type=Path, metavar='HEADERS_JSON',
+                        help='offline: confirm earlier headers using a fresh ready endpoint snapshot')
     args = parser.parse_args()
     try:
         endpoint = json.loads(args.endpoint.read_text(encoding='utf-8-sig'))
-        result = admission(endpoint, args.phase, args.run_id, args.namespace_uid,
-                           os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'))
+        if args.confirm_after:
+            observed = json.loads(args.confirm_after.read_text(encoding='utf-8-sig'))
+            result = confirm_admission(observed, endpoint, args.phase, args.run_id, args.namespace_uid)
+        else:
+            result = admission(endpoint, args.phase, args.run_id, args.namespace_uid,
+                                os.environ.get('SDD_PROBE_JWT'), os.environ.get('SDD_OTHER_PRODUCT_JWT'))
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         result = {'result': 'STOP', 'scope': SCOPE, 'reason': 'invalid endpoint or admission observation'}
     print(json.dumps(result, separators=(",", ":")))

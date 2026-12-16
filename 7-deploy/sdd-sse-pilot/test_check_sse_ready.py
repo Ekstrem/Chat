@@ -43,7 +43,7 @@ class TestReadiness(unittest.TestCase):
                                read=lambda *_: next(replies), now=1000, clock=lambda: now)
         self.assertEqual(result['checks'], sse.CHECKS)
         self.assertEqual((result['runId'], result['namespaceUid'], result['podUid'], result['scope']),
-                         (RUN_ID, UID, endpoint['podUid'], sse.SCOPE))
+                          (RUN_ID, UID, endpoint['podUid'], sse.OBSERVED_SCOPE))
         self.assertNotIn(self.own, json.dumps(result))
         self.assertNotIn(self.other, json.dumps(result))
 
@@ -58,7 +58,8 @@ class TestReadiness(unittest.TestCase):
                 return sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other,
                                      read=lambda *_: next(replies), now=1000, clock=lambda: next(stamps))
             if finish.endswith('45Z'):
-                valid = execute()
+                result = execute()
+                valid = sse.confirm_admission(result, {**endpoint, 'observedAt': finish}, 'rust', RUN_ID, UID)
                 args = dict(phase='rust', run_id=RUN_ID, namespace_uid=UID, deployment_uid=endpoint['deploymentUid'],
                             generation=endpoint['generation'], pod_uid=endpoint['podUid'])
                 sse.check_admission(valid, **args)
@@ -67,6 +68,25 @@ class TestReadiness(unittest.TestCase):
             else:
                 with self.assertRaisesRegex(ValueError, 'duration'):
                     execute()
+
+    def test_confirmation_requires_same_endpoint_after_headers_within_30_seconds(self):
+        from check_messages_endpoint import current_endpoint
+        now = '2026-01-01T00:00:10Z'
+        endpoint = current_endpoint('dotnet', *captures('dotnet'), observed_at=now)
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        observed = sse.admission(endpoint, 'dotnet', RUN_ID, UID, self.own, self.other,
+                                 read=lambda *_: next(replies), now=1000, clock=lambda: now)
+        for field, value in (('podUid', 'other'), ('generation', 8), ('podIp', '192.0.2.44'),
+                             ('pod', 'another-name'), ('imageID', endpoint['imageRef']),
+                             ('observedAt', '2026-01-01T00:00:09.999999Z'),
+                             ('observedAt', '2026-01-01T00:00:40.000001Z')):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                sse.confirm_admission(observed, {**endpoint, 'observedAt': '2026-01-01T00:00:40Z', field: value},
+                                      'dotnet', RUN_ID, UID)
+        final = sse.confirm_admission(observed, {**endpoint, 'observedAt': '2026-01-01T00:00:40Z'},
+                                      'dotnet', RUN_ID, UID)
+        self.assertEqual(final['scope'], sse.SCOPE)
+        self.assertEqual(final['endpointRecheckedAt'], '2026-01-01T00:00:40Z')
 
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),
