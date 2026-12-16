@@ -2,6 +2,7 @@ import base64
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import threading
+import time
 import unittest
 
 import check_sse_ready as sse
@@ -45,6 +46,27 @@ class TestReadiness(unittest.TestCase):
                          (RUN_ID, UID, endpoint['podUid'], sse.SCOPE))
         self.assertNotIn(self.own, json.dumps(result))
         self.assertNotIn(self.other, json.dumps(result))
+
+    def test_completed_checks_cannot_admit_an_overlong_receipt(self):
+        from check_messages_endpoint import current_endpoint
+        start = '2026-01-01T00:00:00Z'
+        endpoint = current_endpoint('rust', *captures('rust'), observed_at=start)
+        for finish in ('2026-01-01T00:00:45Z', '2026-01-01T00:00:45.000001Z'):
+            stamps = iter((start, finish))
+            replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+            def execute():
+                return sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other,
+                                     read=lambda *_: next(replies), now=1000, clock=lambda: next(stamps))
+            if finish.endswith('45Z'):
+                valid = execute()
+                args = dict(phase='rust', run_id=RUN_ID, namespace_uid=UID, deployment_uid=endpoint['deploymentUid'],
+                            generation=endpoint['generation'], pod_uid=endpoint['podUid'])
+                sse.check_admission(valid, **args)
+                with self.assertRaisesRegex(ValueError, 'duration'):
+                    sse.check_admission({**valid, 'finishedAt': '2026-01-01T00:00:46Z'}, **args)
+            else:
+                with self.assertRaisesRegex(ValueError, 'duration'):
+                    execute()
 
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),
@@ -182,6 +204,38 @@ class TestReadiness(unittest.TestCase):
                 close_stream.set()
                 handler.join(5)
                 client.join(5)
+
+    def test_header_trickle_cannot_reset_absolute_deadline(self):
+        response_finished = threading.Event()
+        cancel = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                try:
+                    handler.connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n')
+                    for _ in range(60):
+                        if cancel.wait(0.015):
+                            return
+                        handler.connection.sendall(b'X-Fixture-Tick: 1\r\n')
+                    handler.connection.sendall(b'\r\n')
+                    response_finished.set()
+                except OSError:
+                    pass  # Client closed after hitting the deadline.
+
+        with HTTPServer((sse.HOST, 0), Handler) as server:
+            server.timeout = 3
+            worker = threading.Thread(target=server.handle_request, daemon=True)
+            worker.start()
+            try:
+                start = time.monotonic()
+                with self.assertRaises(TimeoutError):
+                    sse.headers_only(sse.STREAM, self.own, 0.2, port=server.server_port)
+                self.assertLess(time.monotonic()-start, 1.5)
+                self.assertFalse(response_finished.is_set())
+            finally:
+                cancel.set()
+                worker.join(4)
+            self.assertFalse(worker.is_alive())
 
     def test_rejects_duplicate_or_combined_content_types(self):
         class Handler(BaseHTTPRequestHandler):

@@ -9,7 +9,9 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sys
+from threading import Event, Timer
 import time
 
 from check_messages_endpoint import matches_image_id
@@ -24,6 +26,7 @@ CONTROL_PRODUCT = "SddReplayControl"
 ROLE = "@SDDProbe"
 STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
+MAX_ADMISSION_SECONDS = 45  # Four request budgets total 40 s, plus observation overhead.
 PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
 PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
 SCOPE = 'DO-P2/sse-admission-only'
@@ -80,16 +83,48 @@ def headers_only(path, token, timeout, *, port=PORT):
         headers["Authorization"] = "Bearer " + token
     # No redirect following or proxy lookup; status and media type only.
     conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    deadline = time.monotonic() + timeout
+    timer = None
+    expired = Event()
     try:
+        conn.connect()
+        sock = conn.sock
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('HTTP header deadline exceeded during connect')
+        sock.settimeout(remaining)
+
+        def interrupt_read():
+            # A socket timeout alone is per operation: partial headers can keep
+            # resetting it. Shutdown also interrupts http.client's file reader.
+            expired.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # The connection may already have closed.
+
+        timer = Timer(remaining, interrupt_read)
+        timer.daemon = True
+        timer.start()
         conn.request("GET", path, headers=headers)
         with conn.getresponse() as r:
+            if expired.is_set() or time.monotonic() >= deadline:
+                raise TimeoutError('HTTP header deadline exceeded')
             content_types = r.headers.get_all("Content-Type", [])
             # A combined header can hide a second type after charset=... .
             # Require one unambiguous media type for the positive SSE check.
             media = (content_types[0].split(";", 1)[0].strip().lower()
-                     if len(content_types) == 1 and ',' not in content_types[0] else "")
+                      if len(content_types) == 1 and ',' not in content_types[0] else "")
             return r.status, media
+    except (OSError, http.client.HTTPException) as exc:
+        # Windows can report an aborted connection instead of EOF when the
+        # watchdog interrupts recv. Both are a deadline failure in this case.
+        if expired.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError('HTTP header deadline exceeded') from exc
+        raise
     finally:
+        if timer is not None:
+            timer.cancel()
         conn.close()
 
 
@@ -136,12 +171,13 @@ def admission(endpoint, phase, run_id, namespace_uid, own, control, *, read=head
         raise ValueError('invalid pilot run or namespace UID')
     identity = endpoint_identity(endpoint, phase)
     start = clock()
-    if observed_utc(start) < observed_utc(endpoint['observedAt']):
+    start_time = observed_utc(start)
+    if start_time < observed_utc(endpoint['observedAt']):
         raise ValueError('admission starts before confirmed endpoint readiness')
     result = preflight(own, control, read=read, now=now)
     finish = clock()
-    if observed_utc(finish) < observed_utc(start):
-        raise ValueError('operator clock moved backwards during admission')
+    if not 0 <= (observed_utc(finish)-start_time).total_seconds() <= MAX_ADMISSION_SECONDS:
+        raise ValueError('invalid admission duration')
     return {**result, **identity, 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
             'endpointObservedAt': endpoint['observedAt'], 'startedAt': start, 'finishedAt': finish}
 
@@ -154,8 +190,9 @@ def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, ge
             or receipt['checks'] != CHECKS or receipt['checks'][-1]['eventStream'] is not True):
         raise ValueError('admission receipt is for another endpoint or not a complete PASS')
     start, finish = observed_utc(receipt['startedAt']), observed_utc(receipt['finishedAt'])
-    if not observed_utc(receipt['endpointObservedAt']) <= start <= finish:
-        raise ValueError('admission interval does not follow endpoint readiness')
+    if (observed_utc(receipt['endpointObservedAt']) > start
+            or not 0 <= (finish-start).total_seconds() <= MAX_ADMISSION_SECONDS):
+        raise ValueError('invalid admission interval or duration')
     return start, finish
 
 
