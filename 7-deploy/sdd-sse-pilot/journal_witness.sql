@@ -10,12 +10,18 @@ WITH requested AS MATERIALIZED (
            :'message_a'::uuid AS message_a, :'message_b'::uuid AS message_b,
            :'event_a'::uuid AS event_a
 ), allowed AS MATERIALIZED (
-    SELECT q.*, c.system_identifier::text AS system_id
+    SELECT q.*, c.system_identifier::text AS system_id, seq.seqrelid::bigint AS sequence_oid
     FROM requested q CROSS JOIN pg_catalog.pg_control_system() c
+    JOIN pg_catalog.pg_sequence seq
+      ON seq.seqrelid = pg_catalog.pg_get_serial_sequence('"ReadModel"."integration_events"', 'Sequence')::regclass
+    JOIN pg_catalog.pg_attribute col
+      ON col.attrelid = '"ReadModel"."integration_events"'::regclass AND col.attname = 'Sequence'
     WHERE current_database() = 'messages_sdd'
       AND session_user = 'sdd_admin'
       AND c.system_identifier = q.expected_system
       AND q.message_a <> q.message_b
+      AND col.attidentity = 'd' AND NOT col.attisdropped
+      AND seq.seqcache = 1 AND seq.seqincrement = 1 AND NOT seq.seqcycle
 ), matches AS MATERIALIZED (
     -- Find the scope by either spelling before rejecting contradictions. A
     -- COALESCE filter here could conceal a second, conflicting scoped row.
@@ -39,7 +45,7 @@ WITH requested AS MATERIALIZED (
      AND 'chat.message-addressed.v1' IN (e."Payload"->>'eventType', e."Payload"->>'EventType')
 )
 SELECT jsonb_build_object(
-    'runId', q.run_id, 'systemId', q.system_id, 'database', current_database(),
+    'runId', q.run_id, 'systemId', q.system_id, 'database', current_database(), 'sequenceOid', q.sequence_oid,
     'product', q.product, 'recipient', q.recipient, 'eventA', q.event_a,
     'messageA', q.message_a, 'messageB', q.message_b,
     'utc', statement_timestamp(),

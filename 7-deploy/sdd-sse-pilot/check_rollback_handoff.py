@@ -53,6 +53,7 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
             'eventIdA': journal_rust['eventA'], 'eventIdB': journal['eventIdB'],
             'sequenceB': journal['sequenceB'], 'dbSystemId': journal_rust['systemId'],
+            'journalSequenceOid': journal_rust['sequenceOid'],
             'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'],
             'rustPodUid': order['rustPodUid'], 'dotnetPodUid': order['dotnetPodUid'],
             'messagesStoppedGeneration': stopped_generation,

@@ -14,6 +14,7 @@ def sample(second):
         'runId': ident(1), 'product': 'TestPilot', 'recipient': '@Test@TestPilot',
         'eventA': ident(4), 'messageA': ident(2), 'messageB': ident(3),
         'systemId': '7770000000000000001', 'database': 'messages_sdd',
+        'sequenceOid': 12345,
         'utc': f'2026-01-01T00:00:{second:02d}+00:00',
         'events': [
             {'slot': 'A', 'eventId': ident(4), 'messageId': ident(2), 'sequence': 11},
@@ -48,6 +49,16 @@ class TestJournalWitness(unittest.TestCase):
             after[key] = value
             with self.assertRaises(ValueError):
                 compare(sample(1), after)
+
+    def test_existing_rows_do_not_hide_a_recreated_sequence(self):
+        after = sample(2)
+        after['sequenceOid'] = sample(1)['sequenceOid'] + 1
+        with self.assertRaisesRegex(ValueError, 'scope, journal rows or observation order differ'):
+            compare(sample(1), after)
+        for invalid in (False, '12345', 0, 2**32):
+            after['sequenceOid'] = invalid
+            with self.assertRaisesRegex(ValueError, 'invalid PostgreSQL journal sequence OID'):
+                validate(after)
 
     def test_stop_on_wrong_a_cursor_or_receipt_order(self):
         before = sample(1)

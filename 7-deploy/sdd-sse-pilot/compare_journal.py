@@ -19,6 +19,8 @@ def validate(doc):
         raise ValueError('invalid identifiers')
     if doc['database'] != 'messages_sdd' or not re.fullmatch(r'[1-9][0-9]{0,19}', doc['systemId']):
         raise ValueError('wrong database or invalid system ID')
+    if type(doc['sequenceOid']) is not int or not 0 < doc['sequenceOid'] <= 2**32 - 1:
+        raise ValueError('invalid PostgreSQL journal sequence OID')
     if doc['messageA'] == doc['messageB'] or not all(isinstance(doc[k], str) and doc[k]
                                                      for k in ('product', 'recipient')):
         raise ValueError('ambiguous request scope')
@@ -31,7 +33,7 @@ def validate(doc):
             or type(a['sequence']) is not int or type(b['sequence']) is not int
             or not 0 < a['sequence'] < b['sequence']):
         raise ValueError('invalid B identity or journal order')
-    scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'product', 'recipient'))
+    scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'sequenceOid', 'product', 'recipient'))
     events = tuple((e['eventId'], e['messageId'], e['sequence']) for e in (a, b))
     return scope, events, ts
 
