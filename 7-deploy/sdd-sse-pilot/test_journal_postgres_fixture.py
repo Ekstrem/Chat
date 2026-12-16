@@ -17,6 +17,7 @@ from compare_journal import compare, validate
 
 PROBE = Path(__file__).with_name('journal_witness.sql').resolve()
 COMMAND_PROBE = PROBE.with_name('command_schema_witness.sql')
+RUST_PROBE = PROBE.with_name('rust_migration_witness.sql')
 PREFIX = 'do168-synthetic-postgres-'
 
 
@@ -110,6 +111,7 @@ def exercise(query):
         raise AssertionError('accepted a recreated sequence')
 
     exercise_command_index(query, system_id)
+    exercise_rust_history(query, system_id)
 
 
 def exercise_command_index(query, system_id):
@@ -152,8 +154,39 @@ def exercise_command_index(query, system_id):
     assert receipt(database='postgres')['result'] == 'STOP'
 
 
+def exercise_rust_history(query, system_id):
+    crlf = '1150fbfc18e858da26d1bf43fa6682865a29a89fa67b336eecdfa70bdc551b5ead798984566b7b62598a4d57c379125e'
+    lf = 'ed2534a1154bffa04b8441e9cb263289c610fe5bcd018f9d0953574a984badae82edff0786b6e55545fdabeadf2cfb93'
+
+    def receipt(expected_system=system_id, *, database='messages_sdd'):
+        return json.loads(query(args=['-v', f'system_id={expected_system}', '-f', str(RUST_PROBE)],
+                                database=database))
+
+    assert receipt()['result'] == 'STOP', 'accepted absent SQLx table'
+    query('''CREATE TABLE public._sqlx_migrations (
+               version bigint PRIMARY KEY, description text NOT NULL,
+               installed_on timestamptz NOT NULL DEFAULT now(), success boolean NOT NULL,
+               checksum bytea NOT NULL, execution_time bigint NOT NULL);''')
+    query(f'''INSERT INTO public._sqlx_migrations (version,description,success,checksum,execution_time)
+              VALUES (1,'read store',true,decode('{crlf}','hex'),-1);''')
+    assert receipt()['result'] == 'STOP', 'accepted history with wrong owner'
+    query('GRANT CREATE ON SCHEMA public TO messages_sdd; ALTER TABLE public._sqlx_migrations OWNER TO messages_sdd;')
+    assert receipt() == {'result': 'PASS', 'scope': 'DO-P2/rust-read-store-history-only', 'database': 'messages_sdd',
+                         'systemId': system_id, 'version': 1, 'checksumSha384': crlf}
+    assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
+    assert receipt(database='postgres')['result'] == 'STOP'
+    query(f"UPDATE public._sqlx_migrations SET checksum = decode('{lf}', 'hex');")
+    assert receipt()['result'] == 'STOP', 'accepted LF checksum for pinned CRLF migration'
+    query(f"UPDATE public._sqlx_migrations SET checksum = decode('{crlf}', 'hex'), success = false;")
+    assert receipt()['result'] == 'STOP', 'accepted dirty SQLx history'
+    query('''UPDATE public._sqlx_migrations SET success = true;
+             INSERT INTO public._sqlx_migrations (version,description,success,checksum,execution_time)
+             SELECT 2, 'extra', true, checksum, -1 FROM public._sqlx_migrations WHERE version=1;''')
+    assert receipt()['result'] == 'STOP', 'accepted unrelated SQLx migration'
+
+
 def run_fixture(bin_dir):
-    for probe in (PROBE, COMMAND_PROBE):
+    for probe in (PROBE, COMMAND_PROBE, RUST_PROBE):
         if not probe.is_file():
             raise FileNotFoundError(probe)
     suffix = '.exe' if os.name == 'nt' else ''
@@ -214,7 +247,7 @@ def main():
     if not __debug__:
         p.error('run the fixture with assertions enabled')
     run_fixture(args.pg_bin)
-    print('PASS: isolated command-index and journal witnesses, database stopped; no pilot or Kubernetes access')
+    print('PASS: isolated command index, SQLx history and journal witnesses; database stopped')
 
 
 if __name__ == '__main__':
