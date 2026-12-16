@@ -102,6 +102,17 @@ class TestHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'recheck evidence is missing'):
             handoff(*legacy)
 
+    def test_requires_current_monotonic_admission_timing_in_both_phases(self):
+        for index in (10, 11):
+            for value in (None, 45000000):
+                data = captures()
+                if value is None:
+                    del data[index]['timing']
+                else:
+                    data[index]['timing']['elapsedUs'] = value
+                with self.subTest(index=index, value=value), self.assertRaisesRegex(ValueError, 'monotonic timing evidence'):
+                    handoff(*data)
+
     def test_unchanged_specs_do_not_hide_a_recreated_service_or_policy(self):
         for inventory in (1, 2):
             data = captures()

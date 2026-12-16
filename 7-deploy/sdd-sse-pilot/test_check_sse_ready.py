@@ -87,6 +87,23 @@ class TestReadiness(unittest.TestCase):
                                       'dotnet', RUN_ID, UID)
         self.assertEqual(final['scope'], sse.SCOPE)
         self.assertEqual(final['endpointRecheckedAt'], '2026-01-01T00:00:40Z')
+        self.assertEqual(final['timing'], observed['timing'])
+
+    def test_headers_confirmation_rejects_old_or_inconsistent_timing(self):
+        from check_messages_endpoint import current_endpoint
+        stamp = '2026-01-01T00:00:10Z'
+        endpoint = current_endpoint('rust', *captures('rust'), observed_at=stamp)
+        replies = iter([(200, ''), (401, ''), (403, ''), (200, 'text/event-stream')])
+        observed = sse.admission(endpoint, 'rust', RUN_ID, UID, self.own, self.other,
+                                 read=lambda *_: next(replies), now=1000, clock=lambda: stamp)
+        stale = dict(observed)
+        del stale['timing']
+        for field, value in (('profile', 'legacy'), ('elapsedUs', True), ('elapsedUs', -1), ('elapsedUs', 45_000_000)):
+            altered = {**observed, 'timing': dict(observed['timing'], **{field: value})}
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'monotonic timing evidence'):
+                sse.confirm_admission(altered, endpoint, 'rust', RUN_ID, UID)
+        with self.assertRaisesRegex(ValueError, 'monotonic timing evidence'):
+            sse.confirm_admission(stale, endpoint, 'rust', RUN_ID, UID)
 
     def test_strict_scope_before_network(self):
         bad = [None, "not-a-token", fixture("Chat"), fixture(sse.PRODUCT, role="@LM"),
@@ -149,6 +166,9 @@ class TestReadiness(unittest.TestCase):
             if expected == 'STOP':
                 self.assertIn('overall SSE admission deadline', result['checks'][-1]['error'])
                 self.assertNotIn('status', result['checks'][-1])
+                self.assertNotIn('timing', result)
+            else:
+                self.assertEqual(result['timing'], {'profile': sse.ADMISSION_TIME_PROFILE, 'elapsedUs': 44_999_000})
 
     def test_wall_clock_rollback_cannot_restore_expiry_reserve(self):
         ticks = iter((0, 0, 4, 4, 8, 8, 13, 16))

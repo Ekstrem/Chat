@@ -29,6 +29,8 @@ STREAM = "/notifications/stream?product=" + PRODUCT
 MAX_ISSUER_CLOCK_AHEAD_SECONDS = 5
 MAX_ADMISSION_SECONDS = 45  # Four request budgets total 40 s, plus observation overhead.
 TOKEN_EXPIRY_MARGIN_SECONDS = 5
+ADMISSION_TIME_PROFILE = 'monotonic-jwt-reserve-v1'
+MICROSECONDS_PER_SECOND = 1_000_000
 MAX_RECHECK_SECONDS = 30
 PILOT_HEADER = {"alg": "HS256", "typ": "JWT"}
 PILOT_CLAIMS = {"iss", "aud", "product", "role", "kind", "iat", "exp"}
@@ -183,7 +185,8 @@ def preflight(own, control, *, read=headers_only, now=None, token_clock=time.tim
             entry["eventStream"] = media == "text/event-stream"
         if status != expect or (label == "own-product" and not entry["eventStream"]):
             return {"result": "STOP", "checks": checks}
-    return {"result": "PASS", "checks": checks}
+    return {"result": "PASS", "checks": checks,
+            "timing": {"profile": ADMISSION_TIME_PROFILE, "elapsedUs": int(elapsed * MICROSECONDS_PER_SECOND)}}
 
 
 def endpoint_identity(endpoint, phase):
@@ -226,6 +229,11 @@ def header_interval(receipt, *, scope, phase, run_id, namespace_uid, deployment_
             or type(receipt['generation']) is not int or not matches_image_id(phase, receipt['imageID'])
             or receipt['checks'] != CHECKS or receipt['checks'][-1]['eventStream'] is not True):
         raise ValueError('admission receipt is for another endpoint or not a complete PASS')
+    timing = receipt.get('timing')
+    if (not isinstance(timing, dict) or timing.keys() != {'profile', 'elapsedUs'}
+            or timing['profile'] != ADMISSION_TIME_PROFILE or type(timing['elapsedUs']) is not int
+            or not 0 <= timing['elapsedUs'] < MAX_ADMISSION_SECONDS * MICROSECONDS_PER_SECOND):
+        raise ValueError('admission receipt lacks current monotonic timing evidence')
     start, finish = observed_utc(receipt['startedAt']), observed_utc(receipt['finishedAt'])
     if (observed_utc(receipt['endpointObservedAt']) > start
             or not 0 <= (finish-start).total_seconds() <= MAX_ADMISSION_SECONDS):
@@ -251,9 +259,9 @@ def confirm_admission(observed, endpoint, phase, run_id, namespace_uid):
         raise ValueError('endpoint identity changed after the probe')
     checked_recheck_time(finish, endpoint['observedAt'])
     return {**identity, 'result': 'PASS', 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
-            'checks': observed['checks'], 'endpointObservedAt': observed['endpointObservedAt'],
-            'startedAt': observed['startedAt'], 'finishedAt': observed['finishedAt'],
-            'endpointRecheckedAt': endpoint['observedAt']}
+             'checks': observed['checks'], 'endpointObservedAt': observed['endpointObservedAt'],
+             'startedAt': observed['startedAt'], 'finishedAt': observed['finishedAt'],
+             'endpointRecheckedAt': endpoint['observedAt'], 'timing': dict(observed['timing'])}
 
 
 def check_admission(receipt, *, phase, run_id, namespace_uid, deployment_uid, generation, pod_uid):
