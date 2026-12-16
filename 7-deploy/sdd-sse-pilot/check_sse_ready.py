@@ -132,8 +132,9 @@ def headers_only(path, token, timeout, *, port=PORT):
         conn.close()
 
 
-def preflight(own, control, *, read=headers_only, now=None, token_clock=time.time):
+def preflight(own, control, *, read=headers_only, now=None, token_clock=time.time, elapsed_clock=time.monotonic):
     utc_seconds = token_clock if now is None else lambda: now
+    origin = elapsed_clock()
     begin = utc_seconds()
     claims = {'own-product': pilot_claims(own, PRODUCT, begin),
               'other-product': pilot_claims(control, CONTROL_PRODUCT, begin)}
@@ -141,22 +142,39 @@ def preflight(own, control, *, read=headers_only, now=None, token_clock=time.tim
         return {"result": "STOP", "reason": "invalid or missing short-lived synthetic probe tokens"}
     if any(value['exp'] - begin < MAX_ADMISSION_SECONDS + TOKEN_EXPIRY_MARGIN_SECONDS for value in claims.values()):
         return {"result": "STOP", "reason": "insufficient synthetic JWT reserve for the admission window"}
+    utc_origin = begin
+
+    def conservative_utc(elapsed):
+        # A wall-clock correction must not give a previously observed JWT more remaining time.
+        nonlocal utc_origin
+        utc_origin = max(utc_origin, utc_seconds() - elapsed)
+        return utc_origin + elapsed
+
     checks = []
     for label, path, token, timeout, expect in (
             ("health", "/hc", None, 5, 200),
             ("no-token", STREAM, None, 5, 401),
             ("other-product", STREAM, control, 5, 403),
             ("own-product", STREAM, own, 25, 200)):
+        elapsed = elapsed_clock() - origin
+        if not 0 <= elapsed < MAX_ADMISSION_SECONDS:
+            checks.append({"check": label, "error": "overall SSE admission deadline exceeded before request"})
+            return {"result": "STOP", "checks": checks}
+        budget = min(timeout, MAX_ADMISSION_SECONDS - elapsed)
         exp = claims[label]['exp'] if token else None
-        if exp is not None and exp - utc_seconds() <= timeout + TOKEN_EXPIRY_MARGIN_SECONDS:
+        if exp is not None and exp - conservative_utc(elapsed) <= budget + TOKEN_EXPIRY_MARGIN_SECONDS:
             checks.append({"check": label, "error": "insufficient synthetic JWT reserve before request"})
             return {"result": "STOP", "checks": checks}
         try:
-            status, media = read(path, token, timeout)
+            status, media = read(path, token, budget)
         except (OSError, ValueError, http.client.HTTPException):
             checks.append({"check": label, "error": "transport or header failure"})
             return {"result": "STOP", "checks": checks}
-        if exp is not None and exp - utc_seconds() <= TOKEN_EXPIRY_MARGIN_SECONDS:
+        elapsed = elapsed_clock() - origin
+        if not 0 <= elapsed < MAX_ADMISSION_SECONDS:
+            checks.append({"check": label, "error": "overall SSE admission deadline exceeded before headers"})
+            return {"result": "STOP", "checks": checks}
+        if exp is not None and exp - conservative_utc(elapsed) <= TOKEN_EXPIRY_MARGIN_SECONDS:
             checks.append({"check": label, "error": "synthetic JWT reserve exhausted before headers"})
             return {"result": "STOP", "checks": checks}
         entry = {"check": label, "status": status}

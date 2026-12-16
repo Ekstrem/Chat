@@ -132,6 +132,41 @@ class TestReadiness(unittest.TestCase):
             self.assertNotIn('status', result['checks'][-1])
             self.assertNotIn(self.other, json.dumps(result))
 
+    def test_overall_deadline_caps_last_request_and_rejects_headers_at_limit(self):
+        for finish, expected in ((44.999, 'PASS'), (45.0, 'STOP')):
+            ticks = iter((0, 0, 4, 4, 8, 8, 13, 30, finish))
+            replies = iter(((200, ''), (401, ''), (403, ''), (200, 'text/event-stream')))
+            budgets = []
+
+            def read(_, __, budget):
+                budgets.append(budget)
+                return next(replies)
+
+            result = sse.preflight(fixture(sse.PRODUCT, exp=1060), self.other, read=read, now=1000,
+                                   elapsed_clock=lambda: next(ticks))
+            self.assertEqual(budgets, [5, 5, 5, 15])
+            self.assertEqual(result['result'], expected)
+            if expected == 'STOP':
+                self.assertIn('overall SSE admission deadline', result['checks'][-1]['error'])
+                self.assertNotIn('status', result['checks'][-1])
+
+    def test_wall_clock_rollback_cannot_restore_expiry_reserve(self):
+        ticks = iter((0, 0, 4, 4, 8, 8, 13, 16))
+        utc = iter((1000, 1022, 980, 982))
+        replies = iter(((200, ''), (401, ''), (403, '')))
+        seen = []
+
+        def read(_, token, __):
+            seen.append(token)
+            return next(replies)
+
+        result = sse.preflight(self.own, self.other, read=read,
+                               token_clock=lambda: next(utc), elapsed_clock=lambda: next(ticks))
+        self.assertEqual(result['result'], 'STOP')
+        self.assertEqual(seen, [None, None, self.other])
+        self.assertEqual(result['checks'][-1]['check'], 'own-product')
+        self.assertIn('insufficient synthetic JWT reserve', result['checks'][-1]['error'])
+
     def test_nonfixture_jwt_profiles_stop_before_network(self):
         header, payload, signature = self.own.split('.')
         claims = sse.canonical_segment(payload)
