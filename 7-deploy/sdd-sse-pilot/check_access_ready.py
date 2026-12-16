@@ -19,6 +19,10 @@ MAX_JSON = 4096
 SCOPE = 'DO-P2/access-canwrite-only'
 REPLAY_SCOPE = 'DO-P2/access-chat-pair-canwrite-only'
 SYNTHETIC_ROLE = re.compile(r'@SDD[A-Za-z0-9_-]{1,28}')
+PROBE_CHECKS = (('no-token', 401, None), ('other-product-agent', 403, None),
+                ('service-same-product', 200, True), ('service-cross-product', 200, False))
+CHAT_CHECKS = (('chat-no-token', 401, None), ('chat-other-product-agent', 403, None),
+               ('chat-service-verdict', 200, True))
 
 
 def verdict_path(target_product):
@@ -33,6 +37,26 @@ def replay_verdict_path(sender, recipient):
         raise ValueError('Chat sender and recipient must be distinct')
     return '/access/can-write?' + urlencode(dict(
         product=REPLAY_PRODUCT, role=sender, target=f'{recipient}@{REPLAY_PRODUCT}'))
+
+
+def require_chat_canwrite(receipt, *, run_id, sender, recipient):
+    role, separator, product = recipient.rpartition('@')
+    if not separator or product != REPLAY_PRODUCT:
+        raise ValueError('journal recipient is not an explicit Chat agent')
+    replay_verdict_path(sender, role)
+    if (receipt['result'], receipt['scope'], receipt['runId'], receipt['replayProduct'],
+        receipt['senderRole'], receipt['recipient']) != ('PASS', REPLAY_SCOPE, run_id, REPLAY_PRODUCT, sender, recipient):
+        raise ValueError('CanWrite receipt is for another run or Chat pair')
+    checks = receipt['checks']
+    expected = (*PROBE_CHECKS, *CHAT_CHECKS)
+    if (not isinstance(checks, list) or len(checks) != len(expected)
+            or any(not isinstance(item, dict) or item.keys() != {'check', 'status', 'allowed'}
+                   or item['check'] != name or type(item['status']) is not int or item['status'] != status
+                   or item['allowed'] is not allowed for item, (name, status, allowed) in zip(checks, expected))):
+        raise ValueError('incomplete Chat CanWrite controls')
+    required, remaining = receipt['requiredServiceSeconds'], receipt['remainingServiceSeconds']
+    if type(required) is not int or type(remaining) is not int or not 1 <= required <= remaining <= SERVICE_TTL:
+        raise ValueError('invalid Chat CanWrite service JWT reserve')
 
 
 def get_verdict(path, token, *, port=PORT):
@@ -78,18 +102,14 @@ def preflight(service, control, *, min_service_seconds=1, run_id=None, chat_send
         return {**stop, 'reason': 'invalid or missing synthetic JWTs'}
     if claims['exp'] - start < min_service_seconds:
         return {**stop, 'reason': 'insufficient remaining service JWT lifetime'}
-    queries = [
-        ('no-token', None, verdict_path(PRODUCT), 401, None),
-        ('other-product-agent', control, verdict_path(PRODUCT), 403, None),
-        ('service-same-product', service, verdict_path(PRODUCT), 200, True),
-        ('service-cross-product', service, verdict_path(CONTROL_PRODUCT), 200, False),
-    ]
+    expected = PROBE_CHECKS
+    requests = [(None, verdict_path(PRODUCT)), (control, verdict_path(PRODUCT)),
+                (service, verdict_path(PRODUCT)), (service, verdict_path(CONTROL_PRODUCT))]
     if replay:
-        queries += [('chat-no-token', None, chat_path, 401, None),
-                    ('chat-other-product-agent', control, chat_path, 403, None),
-                    ('chat-service-verdict', service, chat_path, 200, True)]
+        expected += CHAT_CHECKS
+        requests += [(None, chat_path), (control, chat_path), (service, chat_path)]
     checks = []
-    for label, token, path, status_expected, allowed_expected in queries:
+    for (label, status_expected, allowed_expected), (token, path) in zip(expected, requests):
         try:
             status, allowed = read(path, token)
         except (OSError, ValueError, http.client.HTTPException, RecursionError):

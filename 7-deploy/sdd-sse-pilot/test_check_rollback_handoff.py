@@ -1,5 +1,6 @@
 import unittest
 
+from check_access_ready import preflight as canwrite_preflight
 from check_messages_endpoint import CONFIG, current_endpoint, stopped_endpoint
 from check_network_objects import check as check_network
 from check_rollback_handoff import handoff
@@ -17,12 +18,13 @@ from test_check_sse_ready import fixture
 def captures():
     journal_rust, journal_dotnet = sample(1), sample(5)
     for journal in (journal_rust, journal_dotnet):
-        journal.update(product='Chat', recipient='@SyntheticRecipient@Chat')
+        journal.update(product='Chat', recipient='@SDDSyntheticRecipient@Chat')
     storage_rust = receipt('rust', observed_at='2026-01-01T00:00:02Z')
     storage_dotnet = receipt('dotnet', observed_at='2026-01-01T00:00:06Z')
     timeline = dict(runId=storage_rust['runId'], namespaceUid=UID, messagesDeploymentUid=storage_rust['messagesDeploymentUid'],
                     rustPodUid=storage_rust['messagesPodUid'], dotnetPodUid=storage_dotnet['messagesPodUid'],
-                    rustAbsentAt='2026-01-01T00:00:03Z', dotnetReadyAt='2026-01-01T00:00:04Z')
+                     rustAbsentAt='2026-01-01T00:00:03Z', dotnetReadyAt='2026-01-01T00:00:04Z',
+                     chatSenderRole='@SDDSyntheticSender')
     timeline['journalWindows'] = {
         'rust': dict(dbReceiptUtc=journal_rust['utc'], startedAt='2026-01-01T00:00:01Z',
                      finishedAt='2026-01-01T00:00:02Z'),
@@ -54,7 +56,14 @@ def captures():
                              now=1000, clock=lambda: stamp)
         admissions.append(confirm_admission(observed, {**endpoint, 'observedAt': rechecked},
                                             endpoint['phase'], timeline['runId'], UID, network=network))
-    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles, *net, *admissions]
+    access_replies = iter([(401, None), (403, None), (200, True), (200, False),
+                           (401, None), (403, None), (200, True)])
+    chat_canwrite = canwrite_preflight(fixture(PRODUCT, role='@service', kind='service', exp=4600),
+                                       fixture(CONTROL_PRODUCT), now=1000, read=lambda *_: next(access_replies),
+                                       run_id=timeline['runId'], chat_sender=timeline['chatSenderRole'],
+                                       chat_recipient='@SDDSyntheticRecipient')
+    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles,
+            *net, *admissions, chat_canwrite]
 
 
 class TestHandoff(unittest.TestCase):
@@ -64,6 +73,7 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['result'], 'PASS')
         self.assertEqual(report['scope'], 'DO-P3/P4-inputs-only')
         self.assertEqual(report['replayProduct'], 'Chat')
+        self.assertEqual(report['chatCanWriteScope'], 'DO-P2/access-chat-pair-canwrite-only')
         self.assertEqual(report['eventIdB'], data[0]['events'][1]['eventId'])
         self.assertEqual(report['messagesStoppedGeneration'], data[5]['generation'])
         self.assertEqual(report['dotnetReadyAt'], data[6]['observedAt'])
@@ -84,6 +94,30 @@ class TestHandoff(unittest.TestCase):
             doc.update(product=PRODUCT, recipient=f'@SyntheticRecipient@{PRODUCT}')
         self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
         with self.assertRaisesRegex(ValueError, 'synthetic Chat experiment'):
+            handoff(*data)
+
+    def test_chat_canwrite_must_match_run_and_actual_journal_pair(self):
+        for field, value in (('scope', 'DO-P2/access-canwrite-only'), ('runId', OTHER_UID),
+                             ('senderRole', '@SDDOther'), ('recipient', '@SDDOther@Chat')):
+            data = captures()
+            data[12][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'another run or Chat pair'):
+                handoff(*data)
+        data = captures()
+        for doc in data[:2]:
+            doc['recipient'] = '@SDDOther@Chat'
+        self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
+        with self.assertRaisesRegex(ValueError, 'another run or Chat pair'):
+            handoff(*data)
+
+    def test_chat_canwrite_rejects_claimed_pass_without_controls_or_reserve(self):
+        data = captures()
+        data[12]['checks'][-1]['allowed'] = 1
+        with self.assertRaisesRegex(ValueError, 'incomplete Chat CanWrite controls'):
+            handoff(*data)
+        data = captures()
+        data[12]['requiredServiceSeconds'] = data[12]['remainingServiceSeconds'] + 1
+        with self.assertRaisesRegex(ValueError, 'invalid Chat CanWrite service JWT reserve'):
             handoff(*data)
 
     def test_rejects_complete_admission_from_another_pod_run_or_generation(self):

@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from check_access_ready import require_chat_canwrite
 from check_messages_endpoint import matches_image_id
 from check_network_objects import compare_phases as compare_network
 from check_postgres_storage import compare as compare_storage
@@ -24,13 +25,15 @@ def journal_window(order, phase, receipt):
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
-            network_rust, network_dotnet, admission_rust, admission_dotnet):
+            network_rust, network_dotnet, admission_rust, admission_dotnet, chat_canwrite):
     require_replay_product(journal_rust, journal_dotnet)
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
     match_initial_database(journal_rust, database_roles)
     run_id = journal_rust['runId']
     require(run_id == storage['runId'] == order['runId'], 'different pilot run IDs')
+    require_chat_canwrite(chat_canwrite, run_id=run_id, sender=order['chatSenderRole'],
+                          recipient=journal_rust['recipient'])
     require(storage_rust['messagesDeploymentUid'] == order['messagesDeploymentUid']
             and storage_rust['messagesPodUid'] == order['rustPodUid']
             and storage_dotnet['messagesPodUid'] == order['dotnetPodUid'],
@@ -83,7 +86,7 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'network receipt differs from the one used before SSE admission')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
-             'replayProduct': journal_rust['product'],
+             'replayProduct': journal_rust['product'], 'chatCanWriteScope': chat_canwrite['scope'],
              'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
             'networkDotnetObservedAt': network_dotnet['observedAt'],
              'rustAdmissionFinishedAt': admission_rust['finishedAt'],
@@ -107,14 +110,15 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
-                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet'):
+                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet',
+                 'chat_canwrite'):
         p.add_argument(name, type=Path)
     args = p.parse_args()
     try:
         payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
-            args.ready, args.database_roles, args.network_rust, args.network_dotnet, args.admission_rust,
-            args.admission_dotnet)]
+             args.ready, args.database_roles, args.network_rust, args.network_dotnet, args.admission_rust,
+             args.admission_dotnet, args.chat_canwrite)]
         result = handoff(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')
