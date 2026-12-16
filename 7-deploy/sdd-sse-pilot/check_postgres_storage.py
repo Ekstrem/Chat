@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 from uuid import UUID
 
 from check_messages_endpoint import reviewed_environment
@@ -16,9 +17,10 @@ CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f805993
 MOUNT = '/var/lib/postgresql/data'
 INIT_MOUNT = '/docker-entrypoint-initdb.d'
 BOOT_SCOPE = 'DO-P2/bootstrap-inputs-only'
+READY_SCOPE = 'DO-P2/postgres-pod-and-storage-only'
 SCRIPT_SHA256 = hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest()
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
-           'postgresPodUid', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
+           'postgresPodName', 'postgresPodUid', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
 
 
 def require(condition, reason):
@@ -50,14 +52,7 @@ def bootstrap(configmap, claim):
             'claimUid': pm['uid']}
 
 
-def snapshot(claim, volume, pods, endpoint, configmap, initial, *, run_id, observed_at):
-    require(str(UUID(run_id)) == run_id, 'run ID must be a canonical UUID')
-    observed_utc(observed_at)
-    phase = endpoint['phase']
-    require(phase in ('rust', 'dotnet') and endpoint['result'] == 'PASS' and endpoint['namespace'] == NS
-            and endpoint['imageRef'] == IMAGES[phase] and endpoint['deploymentUid'] and endpoint['podUid']
-            and type(endpoint['generation']) is int and endpoint['generation'] > 0,
-            'expected a checked Messages endpoint for this phase')
+def postgres_binding(claim, volume, pods, configmap, initial):
     cm, cs = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
             and not cm.get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
@@ -78,6 +73,9 @@ def snapshot(claim, volume, pods, endpoint, configmap, initial, *, run_id, obser
     require(len(pods['items']) == 1, 'old, missing or extra PostgreSQL pod')
     pod = pods['items'][0]
     pm, ps, state = pod['metadata'], pod['spec'], pod['status']
+    require(pod.get('kind', 'Pod') == 'Pod' and len(pm['name']) <= 253
+            and re.fullmatch(r'postgres-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?', pm['name']),
+            'not an expected PostgreSQL pod name')
     require(pm['namespace'] == NS and all(pm['labels'].get(k) == v for k, v in labels('postgres').items())
             and not pm.get('deletionTimestamp') and ps['nodeName'] == NODE and state['phase'] == 'Running'
             and any(c['type'] == 'Ready' and c['status'] == 'True' for c in state['conditions']),
@@ -110,10 +108,33 @@ def snapshot(claim, volume, pods, endpoint, configmap, initial, *, run_id, obser
             and not init_source.get('items') and init_source.get('defaultMode', 0o644) == 0o644,
             'PostgreSQL bootstrap mount or source changed')
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
-                  volumeName=vm['name'], volumeUid=vm['uid'], postgresPodUid=pm['uid'],
+                  volumeName=vm['name'], volumeUid=vm['uid'], postgresPodName=pm['name'], postgresPodUid=pm['uid'],
                   postgresContainerId=live['containerID'], imageRef=expected,
                   configMapUid=init_uid, scriptSha256=SCRIPT_SHA256)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
+    return result
+
+
+def ready(claim, volume, pods, configmap, initial, *, run_id, observed_at):
+    require(str(UUID(run_id)) == run_id, 'run ID must be a canonical UUID')
+    observed_utc(observed_at)
+    result = postgres_binding(claim, volume, pods, configmap, initial)
+    return {'result': 'PASS', 'scope': READY_SCOPE, 'runId': run_id, 'observedAt': observed_at, **result}
+
+
+def snapshot(claim, volume, pods, endpoint, configmap, initial, postgres_ready, *, run_id, observed_at):
+    require(str(UUID(run_id)) == run_id, 'run ID must be a canonical UUID')
+    capture_at = observed_utc(observed_at)
+    phase = endpoint['phase']
+    require(phase in ('rust', 'dotnet') and endpoint['result'] == 'PASS' and endpoint['namespace'] == NS
+            and endpoint['imageRef'] == IMAGES[phase] and endpoint['deploymentUid'] and endpoint['podUid']
+            and type(endpoint['generation']) is int and endpoint['generation'] > 0,
+            'expected a checked Messages endpoint for this phase')
+    result = postgres_binding(claim, volume, pods, configmap, initial)
+    require((postgres_ready['result'], postgres_ready['scope'], postgres_ready['runId']) == ('PASS', READY_SCOPE, run_id)
+            and observed_utc(postgres_ready['observedAt']) <= capture_at
+            and all(postgres_ready[k] == result[k] for k in FIELDS),
+            'storage or PostgreSQL container differs from the original ready receipt')
     return {'result': 'PASS', 'phase': phase, 'runId': run_id, 'observedAt': observed_at,
             'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'],
             'messagesGeneration': endpoint['generation'], **result}
@@ -144,10 +165,11 @@ def main():
     modes = parser.add_subparsers(dest='operation', required=True)
     boot = modes.add_parser('bootstrap')
     boot.add_argument('paths', nargs=2, type=Path, metavar='JSON')
-    snap = modes.add_parser('snapshot')
-    snap.add_argument('paths', nargs=6, type=Path, metavar='JSON')
-    snap.add_argument('--run-id', required=True)
-    snap.add_argument('--observed-at', required=True)
+    for mode, count in (('ready', 5), ('snapshot', 7)):
+        scoped = modes.add_parser(mode)
+        scoped.add_argument('paths', nargs=count, type=Path, metavar='JSON')
+        scoped.add_argument('--run-id', required=True)
+        scoped.add_argument('--observed-at', required=True)
     comp = modes.add_parser('compare')
     comp.add_argument('paths', nargs=2, type=Path, metavar='JSON')
     args = parser.parse_args()
@@ -155,8 +177,9 @@ def main():
         docs = [json.loads(p.read_text(encoding='utf-8-sig')) for p in args.paths]
         if args.operation == 'bootstrap':
             result = bootstrap(*docs)
-        elif args.operation == 'snapshot':
-            result = snapshot(*docs, run_id=args.run_id, observed_at=args.observed_at)
+        elif args.operation in ('ready', 'snapshot'):
+            operation = ready if args.operation == 'ready' else snapshot
+            result = operation(*docs, run_id=args.run_id, observed_at=args.observed_at)
         else:
             result = compare(*docs)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):

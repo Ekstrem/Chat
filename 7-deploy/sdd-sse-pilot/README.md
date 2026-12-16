@@ -88,6 +88,16 @@ python -B render.py rust
 
 После ревью, при PostgreSQL в нуле реплик, снять в `chat-sdd-pilot` только `ConfigMap postgres-init` и `PVC postgres`. `python -B check_postgres_storage.py bootstrap init.json claim.json` сверяет точный bootstrap-скрипт с рендером и требует ожидаемый `local-path` PVC в `Pending`, без привязки, селектора и источника данных. Сохранить выданную квитанцию (UID и SHA-256 скрипта) как `bootstrap-pass.json` для обеих фаз. Это проверка API-снимков, не доказательство пустого каталога или работы provisioner: после запуска снова сверить тот же UID, его привязку и SCRAM. При расхождении остановиться до запуска, не удалять автоматически новый или занятый том.
 
+### Квитанция готового PostgreSQL pod до AccessControl
+
+После запуска только PostgreSQL через проверенный `K` снять свежие `PVC postgres`, указанный в нём PV, pods с labels `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=postgres` и `ConfigMap postgres-init`. Использовать `bootstrap-pass.json`, снятый до запуска, и сохранить `PASS` в `postgres-ready.json`:
+
+```text
+python -B check_postgres_storage.py ready claim.json volume.json postgres-pods.json init-current.json bootstrap-pass.json --run-id <UUID-опыта> --observed-at <ISO-8601-UTC>
+```
+
+Эта квитанция не требует работающего Messages. Проверяются точный binding PV/PVC, исходный bootstrap, один готовый PostgreSQL pod, закреплённый образ, окружение и монтирование. Для SCRAM и SQL использовать только `postgresPodName` из этой квитанции и сверить `postgresPodUid` перед `exec`, а не `deployment/postgres` или Service. При замене pod, изменении UID или сомнении в свежести — STOP. Проверка UID отдельно от вызова `exec` не атомарна; параллельный rollout исключён. Сохранять квитанцию, не raw API-снимки.
+
 ## Квитанция DO-P2: разделение баз и ролей
 
 После запуска только PostgreSQL на утверждённом пилоте, до старта AccessControl, запустить [read-only SQL](database_roles_witness.sql) через уже сверенный точный PostgreSQL pod, в базе `postgres` от `sdd_admin`: `psql -X -qAt -v ON_ERROR_STOP=1 -v system_id=<зафиксированный-system_identifier> -f database_roles_witness.sql`. Пароль передаётся только штатным приватным способом, не аргументом. Требовать единственную JSON-квитанцию `PASS`, совпавший system ID и `serverVersionNum` PostgreSQL 16 (`160000`–`169999`). `STOP`, пустой вывод, SQL-ошибка или иное семейство версии не пропускают следующий шаг. Код завершения `psql=0` сам по себе не означает `PASS`.
@@ -128,7 +138,7 @@ fi
 
 ## Квитанция DO-P2/P4: тот же том PostgreSQL
 
-После ревью, в сверенном kube-context, снять `PVC postgres`, `ConfigMap postgres-init` и pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=postgres` строго в `chat-sdd-pilot`, а также только тот `PV`, который назван в `PVC.spec.volumeName`. Перед остановкой Rust и после запуска .NET сохранить отдельные результаты `python -B check_postgres_storage.py snapshot claim.json volume.json postgres-pods.json messages-endpoint.json init-current.json bootstrap-pass.json --run-id <UUID> --observed-at <ISO-8601-UTC>`. `init-current.json` снимается заново для каждой фазы; `bootstrap-pass.json` — одна и та же квитанция, сохранённая до первого запуска. UID PVC и ConfigMap должны совпасть с исходными, а содержимое ConfigMap — с рендером. Это не доказывает непрерывную неизменность между снимками или какие байты прочитал entrypoint. Остальные входы — свежий результат проверки endpoint своей фазы, один UUID опыта и фактическое время UTC наблюдения. Проверяются привязка PVC/PV по `claimRef.uid`, образ, `PGDATA`, параметры SCRAM, ссылки на тестовые Secret, штатная команда запуска, readiness двух ролей и read-only bootstrap-монтирование. Сохранять вывод проверки, не raw Pod spec.
+После ревью, в сверенном kube-context, снять свежие снимки так же, как при проверке готового PostgreSQL pod. Перед остановкой Rust и после запуска .NET сохранить отдельные результаты `python -B check_postgres_storage.py snapshot claim.json volume.json postgres-pods.json messages-endpoint.json init-current.json bootstrap-pass.json postgres-ready.json --run-id <UUID> --observed-at <ISO-8601-UTC>`. `init-current.json` снимается заново для каждой фазы; `bootstrap-pass.json` и `postgres-ready.json` — одни и те же исходные квитанции. Проверяются UID PVC/PV, ConfigMap, PostgreSQL pod и ID контейнера с момента `ready`, а также свежая квитанция endpoint Messages своей фазы и время UTC. Это не доказывает непрерывную неизменность между снимками или какие байты прочитал entrypoint. Сохранять вывод проверки, не raw Pod spec.
 
 `python -B check_postgres_storage.py compare storage-before.json storage-after.json` — STOP при повторном использовании одной квитанции, несовпадении опыта, времени или Messages-версий, пересоздании PVC/PV даже с теми же именами, смене PostgreSQL pod или перезапуске контейнера. Квитанции не подписаны, свежесть исходных захватов фиксирует оператор. Это проверка двух Kubernetes-снимков; она не заменяет `system_identifier` и точные записи A/B из БД и не проверяет работу SSE.
 

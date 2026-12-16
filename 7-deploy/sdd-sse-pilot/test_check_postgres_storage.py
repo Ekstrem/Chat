@@ -18,7 +18,8 @@ def capture():
               'status': dict(phase='Bound')}
     d = next(x for x in base if x['kind'] == 'Deployment' and x['metadata']['name'] == 'postgres')
     podspec = deepcopy(d['spec']['template']['spec']); podspec['nodeName'] = render.NODE
-    pod = {'metadata': dict(namespace=render.NS, uid='postgres-pod', labels=render.labels('postgres')),
+    pod = {'metadata': dict(namespace=render.NS, name='postgres-656fff8759-vrbpw', uid='postgres-pod',
+                            labels=render.labels('postgres')),
            'spec': podspec,
            'status': dict(phase='Running', conditions=[{'type': 'Ready', 'status': 'True'}],
                           containerStatuses=[dict(name='postgres', ready=True, state={'running': {}},
@@ -35,14 +36,21 @@ def bootstrap_captures():
     return cfg, pvc
 
 
-def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None, configmap=None, initial=None):
+def ready_receipt(docs=None, *, run_id=RUN_ID, observed_at='2026-01-01T00:00:00Z'):
+    cfg, pending = bootstrap_captures()
+    return storage.ready(*(docs or capture()), cfg, storage.bootstrap(cfg, pending),
+                         run_id=run_id, observed_at=observed_at)
+
+
+def receipt(phase, docs=None, *, run_id=RUN_ID, observed_at=None, configmap=None, initial=None, first_ready=None):
     endpoint = dict(result='PASS', namespace=render.NS, phase=phase, deploymentUid='messages-deployment',
                     podUid='messages-' + phase, imageRef=render.IMAGES[phase], generation=7 if phase == 'rust' else 10)
     observed_at = observed_at or f'2026-01-01T00:00:0{1 if phase == "rust" else 2}Z'
     cfg, pending = bootstrap_captures()
     return storage.snapshot(*(docs or capture()), endpoint, cfg if configmap is None else configmap,
-                            storage.bootstrap(cfg, pending) if initial is None else initial,
-                            run_id=run_id, observed_at=observed_at)
+                             storage.bootstrap(cfg, pending) if initial is None else initial,
+                             ready_receipt(run_id=run_id) if first_ready is None else first_ready,
+                             run_id=run_id, observed_at=observed_at)
 
 
 class TestStorageHandoff(unittest.TestCase):
@@ -73,6 +81,37 @@ class TestStorageHandoff(unittest.TestCase):
         self.assertEqual(before['volumeUid'], 'volume-uid')
         self.assertEqual(before['messagesGeneration'], 7)
         self.assertEqual(storage.compare(before, after)['result'], 'PASS')
+
+    def test_pre_access_ready_returns_the_exact_pod_without_messages(self):
+        result = ready_receipt()
+        self.assertEqual(result['scope'], 'DO-P2/postgres-pod-and-storage-only')
+        self.assertEqual(result['postgresPodName'], 'postgres-656fff8759-vrbpw')
+        self.assertEqual(result['postgresPodUid'], 'postgres-pod')
+        self.assertEqual(result['claimUid'], 'claim-uid')
+        self.assertNotIn('messagesPodUid', result)
+        self.assertNotIn('env', result)
+
+    def test_pre_access_ready_rejects_bad_pod_name_or_extra_pod(self):
+        c, v, p = capture()
+        p['items'][0]['metadata']['name'] = 'another-postgres'
+        with self.assertRaisesRegex(ValueError, 'expected PostgreSQL pod name'):
+            ready_receipt((c, v, p))
+        c, v, p = capture()
+        p['items'].append(deepcopy(p['items'][0]))
+        with self.assertRaisesRegex(ValueError, 'extra PostgreSQL pod'):
+            ready_receipt((c, v, p))
+
+    def test_both_rollback_phases_are_bound_to_the_initial_ready_postgres(self):
+        c, v, p = capture()
+        p['items'][0]['status']['containerStatuses'][0]['containerID'] = 'containerd://other'
+        for phase in ('rust', 'dotnet'):
+            with self.assertRaisesRegex(ValueError, 'differs from the original ready receipt'):
+                receipt(phase, (c, v, p))
+        for invalid in (ready_receipt(run_id='00000000-0000-0000-0000-000000000022'),
+                        ready_receipt(observed_at='2026-01-01T00:00:03Z'),
+                        {**ready_receipt(), 'scope': storage.BOOT_SCOPE}):
+            with self.assertRaisesRegex(ValueError, 'differs from the original ready receipt'):
+                receipt('rust', first_ready=invalid)
 
     def test_rejects_reused_pvc_name_with_different_uid(self):
         c, v, p = capture()
