@@ -55,6 +55,12 @@
 
 Это проверка запроса и его проверяющего на синтетических строках, **не** запуск пилотной PostgreSQL 16, не проверка миграций Rust/.NET, не A/B-опыт и не SSE. Ресурсы k3s и активный Board не менялись.
 
+## DDL общего журнала и identity
+
+Только `CREATE TABLE` / `CREATE UNIQUE INDEX` для `ReadModel.integration_events` совпали после удаления отступов в [.NET `ddc4fd9`](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/Migrations/IntegrationEventLog.cs#L19-L26) и [Rust `1ee47b2`](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-storage/migrations/0001_read_store.sql#L56-L63). SHA-256 файла .NET `c36a25b22012e66aebab596a5b3c45303dbaa443d779fda52b8ee570de8e38c8` совпал с [документом PDB прежнего образа](do-168-dotnet-return-source.json#L347-L350), что не распространяется на всю сборку.
+
+На одноразовой PostgreSQL 17.12 повторно применили **только этот DDL** в порядке .NET → Rust → .NET. Между шагами вставили синтетические строки без явной позиции: получены `1, 2, 3`, прежние `Id/Sequence` сохранились, OID identity-последовательности не изменился, `CACHE=1`. Фикстура остановлена. Это проверка структуры общего журнала и повторного применения его двух операторов, не выполнение полных миграций, не тест конкурентной записи и не доказательство чтения JSONB приложением или SSE replay. [Риск десериализации](do-168-legacy-json-case-20261215.md) остаётся отдельным.
+
 ## Выполнение bootstrap БД и отрицательные контроли
 
 `DB_INIT` и `DB_READY` из рендера `ff516e7` выполнены на отдельной одноразовой PostgreSQL **17.12** с SCRAM. У `psql` перенаправлен только порт: новый локальный listener `127.0.0.1`, а не рабочая БД. Две роли успешно подключились каждая к своей БД; оба перекрёстных подключения отклонены с `permission denied for database`, оба неверных пароля — с `password authentication failed`. Штатная readiness прошла с корректными паролями и вернула отказ при неверном пароле AccessControl. Фикстура остановлена, локальный порт закрыт; секреты не сохранялись в Git. Проверены SQL начальной настройки и право подключения, **не** entrypoint закреплённого PG16, NetworkPolicy или миграции приложений.
