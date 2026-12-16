@@ -94,6 +94,38 @@ python -B render.py rust
 
 Проверка читает настройки и каталоги без паролей и записей: владельцы `messages_sdd`/`access_sdd` совпадают со своими двумя LOGIN-ролями, обе базы принимают подключения, между ними нет эффективного `CONNECT`, нет `PUBLIC CONNECT`, членства сервисных ролей в других ролях или привилегий администрирования. `password_encryption=scram-sha-256` проверяется как настройка, не как доказательство фактического HBA-правила или формата уже сохранённого пароля. Успешные TCP-подключения обеих ролей и проверка отказа при неверном пароле остаются обязательными. Это не сверка содержимого БД или доступности SSE.
 
+### TCP SCRAM: отдельная проверка обеих ролей
+
+Только после ревью, внутри **точно сверенного PostgreSQL pod**, через `K exec -i pod/<проверенный-postgres-pod> -- sh -s` подать этот блок на stdin. Фиксированный loopback не использует Service или сеть приложений. `require_auth=scram-sha-256` [требует успешного обмена SCRAM у libpq](https://www.postgresql.org/docs/16/libpq-connect.html#LIBPQ-CONNECT-REQUIRE-AUTH), в отличие от `SELECT 1` без этого параметра. В закреплённом OCI `d0205a11…` метаданные указывают PostgreSQL `16.16-1.pgdg13+1`; строка `require_auth` есть в ARM64 ELF `libpq.so.5.19` (`452320ae…`). Это статическая сверка, не запуск бинарника. Если клиент не принимает опцию или обмен не подтверждён, не ослаблять проверку.
+
+```sh
+set +x
+set -eu
+export LC_ALL=C
+unset PGSERVICE PGSERVICEFILE PGOPTIONS
+login() {
+    PGPASSWORD="$2" psql -X -qAtw -v ON_ERROR_STOP=1 \
+        -d "host=127.0.0.1 hostaddr=127.0.0.1 port=5432 dbname=$1 user=$1 connect_timeout=2 require_auth=scram-sha-256 passfile=/dev/null" \
+        -c 'SELECT current_user, pg_catalog.current_database();'
+}
+probe_role() {
+    wrong='do168-deliberately-wrong-test-password'
+    [ -n "$2" ] && [ "$2" != "$wrong" ] || return 1
+    before=$(login "$1" "$2" 2>/dev/null) && [ "$before" = "$1|$1" ] || return 1
+    if denied=$(login "$1" "$wrong" 2>&1); then return 1; fi
+    case "$denied" in *"password authentication failed for user \"$1\""*) ;; *) return 1 ;; esac
+    after=$(login "$1" "$2" 2>/dev/null) && [ "$after" = "$1|$1" ]
+}
+if probe_role messages_sdd "${MESSAGES_PASSWORD:-}" && probe_role access_sdd "${ACCESS_PASSWORD:-}"; then
+    printf '%s\n' '{"result":"PASS","scope":"DO-P2/loopback-scram-only","roles":2}'
+else
+    printf '%s\n' '{"result":"STOP","scope":"DO-P2/loopback-scram-only"}'
+    exit 1
+fi
+```
+
+Сохранять только результат. При сетевой ошибке, непонятной или локализованной диагностике отрицательной пробы результат `STOP`, а не «пароль отклонён». Проба не проверяет HBA для других адресов, шифрование транспорта, приложение или SSE; она дополняет SQL-квитанцию выше и сетевую матрицу.
+
 ## Квитанция DO-P2/P4: тот же том PostgreSQL
 
 После ревью, в сверенном kube-context, снять `PVC postgres`, `ConfigMap postgres-init` и pods `app.kubernetes.io/part-of=chat-sdd-pilot,app.kubernetes.io/component=postgres` строго в `chat-sdd-pilot`, а также только тот `PV`, который назван в `PVC.spec.volumeName`. Перед остановкой Rust и после запуска .NET сохранить отдельные результаты `python -B check_postgres_storage.py snapshot claim.json volume.json postgres-pods.json messages-endpoint.json init-current.json bootstrap-pass.json --run-id <UUID> --observed-at <ISO-8601-UTC>`. `init-current.json` снимается заново для каждой фазы; `bootstrap-pass.json` — одна и та же квитанция, сохранённая до первого запуска. UID PVC и ConfigMap должны совпасть с исходными, а содержимое ConfigMap — с рендером. Это не доказывает непрерывную неизменность между снимками или какие байты прочитал entrypoint. Остальные входы — свежий результат проверки endpoint своей фазы, один UUID опыта и фактическое время UTC наблюдения. Проверяются привязка PVC/PV по `claimRef.uid`, образ, `PGDATA`, параметры SCRAM, ссылки на тестовые Secret, штатная команда запуска, readiness двух ролей и read-only bootstrap-монтирование. Сохранять вывод проверки, не raw Pod spec.

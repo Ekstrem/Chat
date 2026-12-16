@@ -127,8 +127,10 @@ def exercise_database_roles(query):
                                 database=database))
 
     assert receipt()['result'] == 'STOP', 'accepted absent service databases'
-    sql('CREATE ROLE messages_sdd LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; '
-        'CREATE ROLE access_sdd LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;')
+    passwords = {role: secrets.token_hex(24) for role in ('messages_sdd', 'access_sdd')}
+    for role, password in passwords.items():
+        # Fixed role names and hex-only synthetic passwords; SQL goes via stdin.
+        sql(f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '{password}';")
     sql('CREATE DATABASE messages_sdd OWNER messages_sdd;')
     sql('CREATE DATABASE access_sdd OWNER access_sdd;')
     assert receipt()['result'] == 'STOP', 'accepted default PUBLIC CONNECT'
@@ -138,6 +140,23 @@ def exercise_database_roles(query):
     assert receipt() == expected
     assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
     assert receipt(database='messages_sdd')['result'] == 'STOP'
+    select_login = 'SELECT current_user, pg_catalog.current_database();'
+    for role, password in passwords.items():
+        def login(secret, method='scram-sha-256'):
+            return query(select_login, database=role, user=role, password=secret, require_auth=method)
+
+        assert login(password) == f'{role}|{role}'
+        for secret, method, diagnostics in (
+            ('fixture-incorrect-password', 'scram-sha-256', ('password authentication failed',)),
+            (password, 'none', ('"none"', 'SASL')),
+        ):
+            try:
+                login(secret, method)
+            except subprocess.CalledProcessError as exc:
+                assert exc.returncode == 2 and all(part in exc.stderr for part in diagnostics), 'unverified login refusal'
+            else:
+                raise AssertionError('unexpected successful login in negative SCRAM control')
+        assert login(password) == f'{role}|{role}'
     for changed, undo in (
         ('GRANT CONNECT ON DATABASE messages_sdd TO access_sdd;',
          'REVOKE CONNECT ON DATABASE messages_sdd FROM access_sdd;'),
@@ -253,11 +272,15 @@ def run_fixture(bin_dir):
             subprocess.run([str(executables['pg_ctl']), '-D', str(data), *args], env=env,
                            stdout=log, stderr=log, check=True, timeout=18)
 
-    def query(text=None, *, database='messages_sdd', args=()):
+    def query(text=None, *, database='messages_sdd', args=(), user='sdd_admin', password=None, require_auth=None):
+        if require_auth is not None:
+            database = (f'host=127.0.0.1 hostaddr=127.0.0.1 port={port} dbname={database} user={user} '
+                        f'connect_timeout=2 require_auth={require_auth}')
         cmd = [str(executables['psql']), '-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
-               '-p', str(port), '-U', 'sdd_admin', '-d', database, *args]
+                '-p', str(port), '-U', user, '-d', database, *args]
+        call_env = env if password is None else dict(env, PGPASSWORD=password)
         result = subprocess.run(cmd, input=text, capture_output=True, check=True,
-                                env=env, encoding='utf-8', errors='replace', timeout=10)
+                                env=call_env, encoding='utf-8', errors='replace', timeout=10)
         return result.stdout.strip()
 
     try:
@@ -292,7 +315,7 @@ def main():
     if not __debug__:
         p.error('run the fixture with assertions enabled')
     run_fixture(args.pg_bin)
-    print('PASS: isolated database roles, command index, SQLx history and journal witnesses; database stopped')
+    print('PASS: isolated SCRAM handshake, database roles, command index, SQLx history and journal witnesses; database stopped')
 
 
 if __name__ == '__main__':
