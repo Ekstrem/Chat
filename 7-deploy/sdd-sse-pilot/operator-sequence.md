@@ -9,9 +9,10 @@
 
 ```bash
 K_api() { kubectl --context "${PILOT_CONTEXT:?reviewed dev context is required}" "$@"; }
+K_pilot_uid_valid() { [[ "$1" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; }
 K() {
     local actual_uid
-    if [ -z "${PILOT_NAMESPACE_UID:-}" ] ||
+    if ! K_pilot_uid_valid "${PILOT_NAMESPACE_UID:-}" ||
         ! actual_uid=$(K_api get namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') ||
         [ "$actual_uid" != "$PILOT_NAMESPACE_UID" ]; then
         printf '%s\n' 'STOP: chat-sdd-pilot namespace UID not verified' >&2
@@ -28,17 +29,24 @@ K() {
 1. Создать namespace **отдельным запросом** и использовать UID из его ответа. При `AlreadyExists`, таймауте или пустом UID не применять `bootstrap.json` и не подхватывать найденный namespace по имени. Создание Namespace внутри списка подвержено частичному выполнению: ошибка одного объекта не защищает последующие.
 
 ```bash
-unset PILOT_NAMESPACE_UID
-if PILOT_NAMESPACE_UID=$(K_api create namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') &&
-    [ -n "$PILOT_NAMESPACE_UID" ]; then
+K_bootstrap_pilot() {
+    if [ -n "${PILOT_NAMESPACE_UID:-}" ]; then
+        printf '%s\n' 'STOP: a namespace UID is already recorded; do not retry bootstrap' >&2
+        return 1
+    fi
+    local created_uid
+    if ! created_uid=$(K_api create namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') ||
+        ! K_pilot_uid_valid "$created_uid"; then
+        printf '%s\n' 'STOP: namespace creation did not return a confirmed UID' >&2
+        return 1
+    fi
+    PILOT_NAMESPACE_UID=$created_uid
     K create -f bootstrap.json
-else
-    unset PILOT_NAMESPACE_UID
-    printf '%s\n' 'STOP: namespace creation did not return a confirmed UID' >&2
-fi
+}
+K_bootstrap_pilot
 ```
 
-Сохранить UID созданного namespace для следующей фазы и уборки. Если `bootstrap` завершился частично, остановиться и перечислить созданные точные ресурсы; не повторять весь блок вслепую. В новом локальном каталоге квитанций получить полные, нефильтрованные списки **только** NetworkPolicy и Services пилота. Отдельная NetworkPolicy может добавить разрешённые потоки, поэтому выборка только по именам или меткам недостаточна:
+Продолжать только при коде `0`. Сохранить UID созданного namespace для следующей фазы и уборки: он сохраняется в shell и при ошибке пакетного `create`, если первоначальный ответ о создании namespace был однозначным. При частичном bootstrap остановиться и перечислить созданные точные ресурсы; не сбрасывать UID ради повторного запуска. Если ответ о создании namespace был неопределённым, не брать UID из последующего поиска по имени. В новом локальном каталоге квитанций получить полные, нефильтрованные списки **только** NetworkPolicy и Services пилота. Отдельная NetworkPolicy может добавить разрешённые потоки, поэтому выборка только по именам или меткам недостаточна:
 
 ```bash
 K get networkpolicy -o json > policies.json &&
@@ -97,7 +105,7 @@ K get endpointslices -l kubernetes.io/service-name=messages -o json
 ```bash
 K_delete_pilot() {
     local uid=${PILOT_NAMESPACE_UID:-} current
-    if ! [[ "$uid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+    if ! K_pilot_uid_valid "$uid" ||
         ! current=$(K_api get namespace chat-sdd-pilot -o 'jsonpath={.metadata.uid}') ||
         [ "$current" != "$uid" ]; then
         printf '%s\n' 'STOP: cleanup UID not verified' >&2
