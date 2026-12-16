@@ -26,8 +26,14 @@
 
 ### Офлайн-сверка парных TCP-квитанций
 
-`python -B check_network_pairs.py tcp-receipt.json --max-gap-seconds <согласованный-интервал>` проверяет только согласованность уже записанных наблюдений. Ни одна сетевая операция не выполняется. Интервал между парными пробами фиксируется до выполнения по часам оператора, не по часам pod; положительный контроль допустим непосредственно до или после отрицательного.
+До TCP-проб сохранить `postgres-ready.json` из [проверки PostgreSQL и тома](README.md#квитанция-готового-postgresql-pod-до-accesscontrol) и свежие `rust-ready.json`, `access-ready.json` из [проверки endpoint](README.md#квитанция-do-p2p4-версия-единственного-endpoint-messages) с фактическим `--observed-at` для каждой. Использовать один UUID опыта и UID namespace, полученный при его создании, не брать его из самой TCP-квитанции.
+
+```text
+python -B check_network_pairs.py tcp-receipt.json --namespace-uid <UID-из-create-namespace> --postgres-ready postgres-ready.json --messages-ready rust-ready.json --access-ready access-ready.json --max-gap-seconds <согласованный-интервал>
+```
+
+Скрипт сверяет готовые квитанции до времени первой TCP-пробы. Интервал между парными пробами фиксируется заранее по тем же часам оператора, не по часам pod; положительный контроль допустим непосредственно до или после отрицательного. Ни одной сетевой операции скрипт не выполняет.
 
 - Один объект JSON: `runId` (канонический UUID опыта), `namespace` (`chat-sdd-pilot`), `namespaceUid` и `checks` (по одной строке для NET-01/02/03/05/06). Снимать ровно один экземпляр каждого источника/получателя, в том числе один синтетический pod на две отрицательные пробы.
 - В строке: `id`, `source` (`messages`, `access` или `synthetic`), `sourceUid`, `target` (`postgres` или `access`), `targetUid`, `targetIp` (проверенный IP pod), `port`, `protocol` (`TCP`), `observedAt` (в UTC) и `result`. Для NET-01/02 — `sql-read` и поля `database`, `role` (`messages_sdd` или `access_sdd` соответственно); для NET-03 — `http-response`; для NET-05/06 — только `no-tcp-response` и `pairedWith` с ID подходящего положительного контроля. Не вкладывать запросы, ответы, DSN, токены или raw Pod spec.
-- Скрипт отклонит несовпадающий IP/UID, неправильную роль БД, ответ приложения на отрицательную пробу или просроченную пару. `PASS` имеет scope `DO-P2/tcp-pair-consistency-only`; `dns` остаётся `NOT VERIFIED`. Вывод не подтверждает подлинность/свежесть снимков, метки синтетического pod, успешный маршрут через Service, фактическое решение AccessControl или допуск A/B. NET-04 и живые проверки не заменяются этой сверкой.
+- Скрипт отклонит замену даже всех согласованных записей на посторонний IP/UID: цели PostgreSQL/AccessControl связаны с UID и IP проверенных pod, источники Rust/AccessControl — с UID. Также отклоняются неправильная роль БД, ответ приложения на отрицательную пробу или просроченная пара. `PASS` имеет scope `DO-P2/tcp-pair-consistency-only`; `dns` остаётся `NOT VERIFIED`. Вывод не подтверждает подлинность или непрерывную неизменность снимков, метки синтетического pod, успешный маршрут через Service, фактическое решение AccessControl или допуск A/B. NET-04 и живые проверки не заменяются этой сверкой.

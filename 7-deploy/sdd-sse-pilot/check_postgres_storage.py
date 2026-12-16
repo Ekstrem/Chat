@@ -20,7 +20,7 @@ BOOT_SCOPE = 'DO-P2/bootstrap-inputs-only'
 READY_SCOPE = 'DO-P2/postgres-pod-and-storage-only'
 SCRIPT_SHA256 = hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest()
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
-           'postgresPodName', 'postgresPodUid', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
+           'postgresPodName', 'postgresPodUid', 'postgresPodIp', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
 
 
 def require(condition, reason):
@@ -109,7 +109,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
             'PostgreSQL bootstrap mount or source changed')
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodName=pm['name'], postgresPodUid=pm['uid'],
-                  postgresContainerId=live['containerID'], imageRef=expected,
+                  postgresPodIp=state['podIP'], postgresContainerId=live['containerID'], imageRef=expected,
                   configMapUid=init_uid, scriptSha256=SCRIPT_SHA256)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
     return result

@@ -21,7 +21,7 @@ def capture():
     pod = {'metadata': dict(namespace=render.NS, name='postgres-656fff8759-vrbpw', uid='postgres-pod',
                             labels=render.labels('postgres')),
            'spec': podspec,
-           'status': dict(phase='Running', conditions=[{'type': 'Ready', 'status': 'True'}],
+           'status': dict(phase='Running', podIP='192.0.2.3', conditions=[{'type': 'Ready', 'status': 'True'}],
                           containerStatuses=[dict(name='postgres', ready=True, state={'running': {}},
                                                   imageID=storage.CONFIG, containerID='containerd://db')])}
     return claim, volume, {'items': [pod]}

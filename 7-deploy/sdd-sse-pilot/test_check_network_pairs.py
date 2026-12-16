@@ -6,6 +6,8 @@ import tempfile
 import unittest
 
 from check_network_pairs import pairs
+from check_postgres_storage import READY_SCOPE
+from render import IMAGES, NS
 
 
 def sample():
@@ -23,12 +25,25 @@ def sample():
     checks[1].update(database='access_sdd', role='access_sdd')
     checks[-1]['observedAt'] = '2026-01-01T00:00:09Z'
     return dict(namespace='chat-sdd-pilot', namespaceUid='fixture-ns', checks=checks,
-                runId='00000000-0000-0000-0000-000000000001')
+                 runId='00000000-0000-0000-0000-000000000001')
+
+
+def ready_inputs():
+    common = dict(result='PASS', namespace=NS, observedAt='2026-01-01T00:00:08Z')
+    pg = dict(common, scope=READY_SCOPE, runId='00000000-0000-0000-0000-000000000001',
+              imageRef=IMAGES['postgres'], postgresPodUid='fixture-postgres', postgresPodIp='192.0.2.3')
+    rust = dict(common, phase='rust', imageRef=IMAGES['rust'], podUid='fixture-messages', port=8080)
+    access = dict(common, phase='access', imageRef=IMAGES['access'], podUid='fixture-access', podIp='192.0.2.2', port=8092)
+    return 'fixture-ns', pg, rust, access
+
+
+def check(doc, gap):
+    return pairs(doc, gap, *ready_inputs())
 
 
 class TestPairs(unittest.TestCase):
     def test_pairs_allow_positive_on_either_side_and_do_not_claim_dns(self):
-        after = pairs(sample(), 1)
+        after = check(sample(), 1)
         self.assertEqual(after['result'], 'PASS')
         self.assertEqual(after['dns'], 'NOT VERIFIED')
         self.assertEqual(after['pairs'], {'NET-05': 'NET-02', 'NET-06': 'NET-03'})
@@ -39,34 +54,70 @@ class TestPairs(unittest.TestCase):
             doc = sample()
             doc['checks'][-1][field] = value
             with self.assertRaises(ValueError):
-                pairs(doc, 2)
+                check(doc, 2)
 
     def test_only_recent_matching_positives_count(self):
         for field, value in (('pairedWith', 'NET-01'), ('observedAt', '2026-01-01T00:00:14Z')):
             doc = sample()
             doc['checks'][-1][field] = value
             with self.assertRaisesRegex(ValueError, 'within agreed gap'):
-                pairs(doc, 2)
+                check(doc, 2)
 
     def test_auth_failure_and_connect_only_do_not_prove_required_outcomes(self):
         for index, value in ((0, 'connected'), (1, 'auth-rejected'), (3, 'auth-rejected'), (4, 'http-response')):
             doc = sample()
             doc['checks'][index]['result'] = value
             with self.assertRaisesRegex(ValueError, 'wrong route or result class'):
-                pairs(doc, 2)
+                check(doc, 2)
 
     def test_sql_read_with_role_from_another_pilot_database_is_rejected(self):
         doc = sample()
         doc['checks'][1]['role'] = 'messages_sdd'
         with self.assertRaisesRegex(ValueError, 'wrong database or SQL role'):
-            pairs(doc, 2)
+            check(doc, 2)
+
+    def test_self_consistent_target_substitution_cannot_pass(self):
+        for role, field, value in (('postgres', 'targetIp', '192.0.2.17'),
+                                   ('postgres', 'targetUid', 'fixture-other-postgres'),
+                                   ('access', 'targetIp', '192.0.2.19'),
+                                   ('messages', 'sourceUid', 'fixture-other-messages')):
+            doc = sample()
+            role_field = 'source' if field == 'sourceUid' else 'target'
+            for row in doc['checks']:
+                if row[role_field] == role:
+                    row[field] = value
+            with self.assertRaisesRegex(ValueError, 'differs from the checked pod'):
+                check(doc, 2)
+
+    def test_namespace_and_pg_run_cannot_be_substituted(self):
+        ns, pg, rust, access = ready_inputs()
+        with self.assertRaisesRegex(ValueError, 'wrong pilot namespace or run'):
+            pairs(sample(), 2, 'replacement-ns', pg, rust, access)
+        pg['runId'] = '00000000-0000-0000-0000-000000000010'
+        with self.assertRaisesRegex(ValueError, 'PostgreSQL target differs'):
+            pairs(sample(), 2, ns, pg, rust, access)
+
+    def test_network_checks_cannot_precede_ready_receipts(self):
+        ns, pg, rust, access = ready_inputs()
+        for receipt in (pg, rust, access):
+            original = receipt['observedAt']
+            receipt['observedAt'] = '2026-01-01T00:00:10Z'
+            with self.assertRaisesRegex(ValueError, 'predate the checked endpoints'):
+                pairs(sample(), 2, ns, pg, rust, access)
+            receipt['observedAt'] = original
 
     def test_cli_returns_sanitized_stop_on_wrong_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'fixture.json'
             doc = sample()
             cmd = [sys.executable, '-B', str(Path(__file__).with_name('check_network_pairs.py')),
-                   str(p), '--max-gap-seconds', '2']
+                    str(p), '--max-gap-seconds', '2']
+            ns, pg, rust, access = ready_inputs()
+            cmd += ['--namespace-uid', ns]
+            for name, value in (('postgres-ready', pg), ('messages-ready', rust), ('access-ready', access)):
+                target = Path(tmp) / (name + '.json')
+                target.write_text(json.dumps(value), encoding='utf-8')
+                cmd += ['--' + name, str(target)]
             p.write_text(json.dumps(doc), encoding='utf-8')
             ok = subprocess.run(cmd, capture_output=True, check=True, timeout=5)
             self.assertEqual(json.loads(ok.stdout)['scope'], 'DO-P2/tcp-pair-consistency-only')

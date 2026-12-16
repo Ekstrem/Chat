@@ -149,7 +149,7 @@ def current_endpoint(implementation, deployment, pods, slices, *, observed_at=No
             and conditions.get('terminating') is not True and e['addresses'] == [ps['podIP']],
              f'Service endpoint is not the current ready {service_name} pod')
     return with_observed_at({'result': 'PASS', 'phase': implementation, 'namespace': NS, 'deploymentUid': meta['uid'],
-                             'generation': meta['generation'], 'podUid': pm['uid'], 'pod': pm['name'],
+                             'generation': meta['generation'], 'podUid': pm['uid'], 'pod': pm['name'], 'podIp': ps['podIP'],
                              'imageRef': expected, 'imageID': image_id, 'port': port}, observed_at)
 
 
