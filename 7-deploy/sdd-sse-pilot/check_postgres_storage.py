@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from uuid import UUID
 
-from check_messages_endpoint import reviewed_environment, reviewed_isolation
+from check_messages_endpoint import reviewed_environment, reviewed_isolation, reviewed_probes
 from pilot_time import observed_utc
 from render import DB_INIT, IMAGES, NODE, NS, base, labels
 
@@ -136,8 +136,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
     reviewed, = [o['spec']['template']['spec']['containers'][0] for o in base()
                  if o['kind'] == 'Deployment' and o['metadata']['name'] == 'postgres']
     require(reviewed_environment(container, reviewed), 'PostgreSQL environment or start command changed')
-    require(container.get('readinessProbe', {}).get('exec') == reviewed['readinessProbe']['exec'],
-            'PostgreSQL readiness no longer checks both isolated database roles')
+    require(reviewed_probes(container, reviewed), 'PostgreSQL probes or lifecycle differ from the reviewed scope')
     init, = [v for v in container['volumeMounts'] if v['mountPath'] == INIT_MOUNT]
     init_source, = [v['configMap'] for v in ps['volumes'] if v['name'] == init['name']]
     require(init.get('readOnly') is True and not init.get('subPath') and not init.get('subPathExpr')

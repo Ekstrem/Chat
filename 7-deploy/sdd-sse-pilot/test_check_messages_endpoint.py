@@ -34,8 +34,11 @@ class TestEndpointHandoff(unittest.TestCase):
         for phase in check.CONFIG:
             for template in (True, False):
                 for field, value in (('hostNetwork', True), ('hostPID', True), ('hostIPC', True),
-                                     ('automountServiceAccountToken', True), ('enableServiceLinks', True),
-                                     ('ephemeralContainers', [{'name': 'diagnostic'}]),
+                                      ('automountServiceAccountToken', True), ('enableServiceLinks', True),
+                                      ('dnsPolicy', 'Default'), ('dnsConfig', {'nameservers': ['192.0.2.53']}),
+                                      ('hostAliases', [{'ip': '192.0.2.10', 'hostnames': ['postgres']}]),
+                                      ('runtimeClassName', 'other'), ('nodeSelector', {'kubernetes.io/hostname': 'other'}),
+                                      ('ephemeralContainers', [{'name': 'diagnostic'}]),
                                      ('volumes', [{'name': 'token'}]), ('securityContext', {})):
                     with self.subTest(phase=phase, template=template, field=field):
                         d, p, e = captures(phase)
@@ -66,6 +69,34 @@ class TestEndpointHandoff(unittest.TestCase):
             live = data[1]['items'][0]['status']['containerStatuses'][0]
             live['imageID'] = 'docker-pullable://' + render.IMAGES[phase]
             self.assertEqual(check.current_endpoint(phase, *data)['result'], 'PASS')
+
+    def test_api_defaulted_http_probes_and_cluster_dns_pass(self):
+        for phase in check.CONFIG:
+            d, p, e = captures(phase)
+            for spec in (d['spec']['template']['spec'], p['items'][0]['spec']):
+                spec['dnsPolicy'] = 'ClusterFirst'
+                for k, probe in spec['containers'][0].items():
+                    if k.endswith('Probe'):
+                        probe['httpGet']['scheme'] = 'HTTP'
+                        probe['successThreshold'] = 1
+                        probe.setdefault('failureThreshold', 3)
+            self.assertEqual(check.current_endpoint(phase, d, p, e)['result'], 'PASS')
+
+    def test_unchanged_pod_identity_does_not_hide_unreviewed_probes_or_hooks(self):
+        for location in ('template', 'pod'):
+            for mutation in ('http-host', 'readiness-exec', 'startup-timing', 'liveness', 'lifecycle'):
+                with self.subTest(location=location, mutation=mutation):
+                    d, p, e = captures('rust')
+                    spec = d['spec']['template']['spec'] if location == 'template' else p['items'][0]['spec']
+                    app, = spec['containers']
+                    probe = {'exec': {'command': ['fixture-command']}}
+                    if mutation == 'http-host': app['readinessProbe']['httpGet']['host'] = '192.0.2.99'
+                    elif mutation == 'readiness-exec': app['readinessProbe'] = probe
+                    elif mutation == 'startup-timing': app['startupProbe']['failureThreshold'] = 3
+                    elif mutation == 'liveness': app['livenessProbe'] = probe
+                    else: app['lifecycle'] = {'postStart': probe}
+                    with self.assertRaisesRegex(ValueError, 'probes or lifecycle differ'):
+                        check.current_endpoint('rust', d, p, e)
 
     def test_rejects_replaced_digest_and_stale_generation(self):
         d, p, e = captures('dotnet')

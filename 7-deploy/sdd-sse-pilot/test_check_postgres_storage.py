@@ -252,8 +252,23 @@ class TestStorageHandoff(unittest.TestCase):
             receipt('rust', (c, v, p))
         c, v, p = capture()
         p['items'][0]['spec']['containers'][0]['readinessProbe']['exec']['command'] = ['true']
-        with self.assertRaisesRegex(ValueError, 'no longer checks both isolated database roles'):
+        with self.assertRaisesRegex(ValueError, 'PostgreSQL probes or lifecycle differ'):
             receipt('rust', (c, v, p))
+
+    def test_postgres_checks_probe_defaults_and_rejects_lifecycle_and_dns_override(self):
+        docs = capture()
+        spec = docs[2]['items'][0]['spec']
+        app, = spec['containers']
+        spec['dnsPolicy'] = 'ClusterFirst'
+        app['readinessProbe'].update(successThreshold=1, initialDelaySeconds=0)
+        self.assertEqual(ready_receipt(docs)['result'], 'PASS')
+        app['lifecycle'] = {'preStop': {'exec': {'command': ['fixture-command']}}}
+        with self.assertRaisesRegex(ValueError, 'PostgreSQL probes or lifecycle differ'):
+            ready_receipt(docs)
+        del app['lifecycle']
+        spec['dnsPolicy'] = 'Default'
+        with self.assertRaisesRegex(ValueError, 'pod isolation differs'):
+            ready_receipt(docs)
 
     def test_rejects_wrong_pilot_namespace(self):
         c, v, p = capture()

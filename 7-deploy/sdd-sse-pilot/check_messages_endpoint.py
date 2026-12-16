@@ -35,7 +35,25 @@ def reviewed_environment(container, expected):
     # Reject aliases (including those read ahead of Services__AccessControl in
     # Rust), command overrides and injected values, not just wrong hostnames.
     return (container.get('env') == expected['env'] and not container.get('envFrom')
-            and not container.get('command') and not container.get('args'))
+             and not container.get('command') and not container.get('args'))
+
+
+def canonical_probe(probe):
+    if probe is None:
+        return None
+    result = {'initialDelaySeconds': 0, 'timeoutSeconds': 1, 'periodSeconds': 10,
+              'successThreshold': 1, 'failureThreshold': 3, **probe}
+    if 'httpGet' in result:
+        result['httpGet'] = {'scheme': 'HTTP', **result['httpGet']}
+    return result
+
+
+def reviewed_probes(container, expected):
+    # Ignore only Kubernetes' API defaults. A different handler, host override,
+    # timing or extra action is a different pod, even with the pinned image.
+    return (container.get('lifecycle') is None
+            and all(canonical_probe(container.get(k)) == canonical_probe(expected.get(k))
+                    for k in ('readinessProbe', 'startupProbe', 'livenessProbe')))
 
 
 def reviewed_isolation(pod_spec, *, postgres=False):
@@ -46,7 +64,11 @@ def reviewed_isolation(pod_spec, *, postgres=False):
     mounts = container.get('volumeMounts', [])
     expected_volumes = {'data', 'init'} if postgres else set()
     return (all(pod_spec.get(field, False) is False for field in
-                ('hostNetwork', 'hostPID', 'hostIPC', 'shareProcessNamespace'))
+                 ('hostNetwork', 'hostPID', 'hostIPC', 'shareProcessNamespace'))
+            and pod_spec.get('nodeSelector') == {'kubernetes.io/hostname': NODE}
+            and pod_spec.get('dnsPolicy', 'ClusterFirst') == 'ClusterFirst'
+            and pod_spec.get('dnsConfig') is None and not pod_spec.get('hostAliases')
+            and not pod_spec.get('runtimeClassName')
             and all(pod_spec.get(field) is False for field in ('automountServiceAccountToken', 'enableServiceLinks'))
             and not pod_spec.get('initContainers') and not pod_spec.get('ephemeralContainers')
             and (pod_spec.get('securityContext') or {}).get('seccompProfile') == seccomp
@@ -143,6 +165,7 @@ def current_endpoint(implementation, deployment, pods, slices, *, observed_at=No
             'wrong deployment image pin')
     require(required_auth(template[0]), 'deployment does not specify only the reviewed required JWT configuration')
     require(reviewed_environment(template[0], reviewed), 'deployment environment or start command changed')
+    require(reviewed_probes(template[0], reviewed), 'deployment probes or lifecycle differ from the reviewed scope')
     require(reviewed_isolation(template_spec), 'deployment pod isolation differs from the reviewed scope')
 
     require(len(pods['items']) == 1, f'old, missing or extra {service_name} pod')
@@ -159,6 +182,7 @@ def current_endpoint(implementation, deployment, pods, slices, *, observed_at=No
             and live['ready'] is True and 'running' in live['state'], 'container or pod pin mismatch')
     require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
     require(reviewed_environment(container, reviewed), 'live pod environment or start command changed')
+    require(reviewed_probes(container, reviewed), 'live pod probes or lifecycle differ from the reviewed scope')
     require(reviewed_isolation(pod['spec']), 'live pod isolation differs from the reviewed scope')
     image_id = live['imageID']
     require(matches_image_id(implementation, image_id), 'runtime image ID does not match the pin')
