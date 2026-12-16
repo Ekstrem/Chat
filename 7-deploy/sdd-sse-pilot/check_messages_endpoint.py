@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from render import IMAGES, NODE, NS, labels
+from render import IMAGES, NODE, NS, labels, messages
 
 CONFIG = {
     'rust': 'sha256:0f47eaec00664ebb10c0ae886d1cfdbb8ce5857deb71109b30f4a15094d913b9',
@@ -26,6 +26,14 @@ def required_auth(container):
             and env.get('AuthMode') == {'name': 'AuthMode', 'value': 'required'}
             and key == {'name': 'sdd-auth', 'key': 'signing-key'}
             and not {'BypassAuth', 'CHAT_ALLOW_ANONYMOUS', 'CHAT_JWT_SIGNING_KEY'} & env.keys())
+
+
+def reviewed_environment(container, expected):
+    # Keep env order too: the DSN expands an earlier PG_PASSWORD entry.
+    # Reject aliases (including those read ahead of Services__AccessControl in
+    # Rust), command overrides and injected values, not just wrong hostnames.
+    return (container.get('env') == expected['env'] and not container.get('envFrom')
+            and not container.get('command') and not container.get('args'))
 
 
 def pilot_endpoints(slices):
@@ -86,6 +94,8 @@ def current_endpoint(implementation, deployment, pods, slices):
     require(len(template) == 1 and template[0]['name'] == 'messages' and template[0]['image'] == expected,
             'wrong deployment image pin')
     require(required_auth(template[0]), 'deployment does not specify only the reviewed required JWT configuration')
+    reviewed = messages(implementation)['spec']['template']['spec']['containers'][0]
+    require(reviewed_environment(template[0], reviewed), 'deployment environment or start command changed')
 
     require(len(pods['items']) == 1, 'old, missing or extra Messages pod')
     pod = pods['items'][0]
@@ -100,6 +110,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     require(live['name'] == container['name'] == 'messages' and container['image'] == expected
             and live['ready'] is True and 'running' in live['state'], 'container or pod pin mismatch')
     require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
+    require(reviewed_environment(container, reviewed), 'live pod environment or start command changed')
     image_id = live['imageID']
     actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
     require(actual in (expected, manifest, CONFIG[implementation]), 'runtime image ID does not match the pin')

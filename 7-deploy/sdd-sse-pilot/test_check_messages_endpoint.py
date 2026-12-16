@@ -84,6 +84,29 @@ class TestEndpointHandoff(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'live pod does not specify'):
                 check.current_endpoint('dotnet', d, p, e)
 
+    def test_rejects_drift_of_read_db_or_access_endpoint(self):
+        for phase, key in (('rust', 'CHAT_READ_POSTGRES_URL'), ('dotnet', 'ConnectionStrings__ReadDb'),
+                           ('rust', 'Services__AccessControl'), ('dotnet', 'Services__AccessControlToken')):
+            d, p, e = captures(phase)
+            live = p['items'][0]['spec']['containers'][0]
+            idx, = [i for i, item in enumerate(live['env']) if item['name'] == key]
+            live['env'][idx] = {'name': key, 'value': 'fixture-not-the-reviewed-value'}
+            with self.assertRaisesRegex(ValueError, 'live pod environment'):
+                check.current_endpoint(phase, d, p, e)
+
+    def test_rejects_rust_override_command_and_wrong_password_order(self):
+        for mutation in ('precedence-alias', 'command', 'password-order'):
+            d, p, e = captures('rust')
+            tpl = d['spec']['template']['spec']['containers'][0]
+            if mutation == 'precedence-alias':
+                tpl['env'].append({'name': 'CHAT_ACCESS_CONTROL_URL', 'value': 'http://fixture-unreviewed/'})
+            elif mutation == 'command':
+                tpl['command'] = ['fixture-command']
+            else:
+                tpl['env'].append(tpl['env'].pop(0))
+            with self.assertRaisesRegex(ValueError, 'deployment environment or start command changed'):
+                check.current_endpoint('rust', d, p, e)
+
 
 def stopped_captures():
     d, p, e = captures('rust')
