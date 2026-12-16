@@ -33,8 +33,11 @@ def validate(doc):
             or type(a['sequence']) is not int or type(b['sequence']) is not int
             or not 0 < a['sequence'] < b['sequence']):
         raise ValueError('invalid B identity or journal order')
+    if not all(isinstance(e.get('payloadSha256'), str) and re.fullmatch(r'[0-9a-f]{64}', e['payloadSha256'])
+               for e in (a, b)):
+        raise ValueError('missing or malformed journal payload hash')
     scope = tuple(doc[k] for k in (*keys, 'database', 'systemId', 'sequenceOid', 'product', 'recipient'))
-    events = tuple((e['eventId'], e['messageId'], e['sequence']) for e in (a, b))
+    events = tuple((e['eventId'], e['messageId'], e['sequence'], e['payloadSha256']) for e in (a, b))
     return scope, events, ts
 
 

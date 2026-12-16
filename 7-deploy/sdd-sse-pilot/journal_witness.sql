@@ -3,6 +3,7 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '5s';
 SET LOCAL TIME ZONE 'UTC';
+SET LOCAL search_path = pg_catalog;
 
 WITH requested AS MATERIALIZED (
     SELECT :'run_id'::uuid AS run_id, :'system_id'::numeric AS expected_system,
@@ -27,7 +28,9 @@ WITH requested AS MATERIALIZED (
     -- COALESCE filter here could conceal a second, conflicting scoped row.
     SELECT trace.slot,
            jsonb_build_object('slot', trace.slot, 'messageId', trace.msg,
-                              'eventId', e."Id", 'sequence', e."Sequence") AS witness,
+                              'eventId', e."Id", 'sequence', e."Sequence",
+                              'payloadSha256', pg_catalog.encode(pg_catalog.sha256(
+                                  pg_catalog.convert_to(e."Payload"::text, 'UTF8')), 'hex')) AS witness,
            coalesce(e."Payload"->>'eventId', e."Payload"->>'EventId') IS DISTINCT FROM e."Id"::text
            OR EXISTS (
                SELECT 1 FROM (VALUES

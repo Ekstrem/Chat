@@ -17,8 +17,8 @@ def sample(second):
         'sequenceOid': 12345,
         'utc': f'2026-01-01T00:00:{second:02d}+00:00',
         'events': [
-            {'slot': 'A', 'eventId': ident(4), 'messageId': ident(2), 'sequence': 11},
-            {'slot': 'B', 'eventId': ident(5), 'messageId': ident(3), 'sequence': 16},
+            {'slot': 'A', 'eventId': ident(4), 'messageId': ident(2), 'sequence': 11, 'payloadSha256': 'a' * 64},
+            {'slot': 'B', 'eventId': ident(5), 'messageId': ident(3), 'sequence': 16, 'payloadSha256': 'b' * 64},
         ],
     }
 
@@ -41,6 +41,18 @@ class TestJournalWitness(unittest.TestCase):
             after['events'][1][key] = value
             with self.assertRaises(ValueError):
                 compare(sample(1), after)
+
+    def test_require_payload_hashes_and_reject_same_id_payload_rewrite(self):
+        for index in (0, 1):
+            for value in (None, '', 'b' * 63, 'Z' * 64, 313):
+                before = sample(1)
+                before['events'][index]['payloadSha256'] = value
+                with self.assertRaisesRegex(ValueError, 'missing or malformed journal payload hash'):
+                    validate(before)
+            before, after = sample(1), sample(2)
+            after['events'][index]['payloadSha256'] = 'f' * 64
+            with self.assertRaisesRegex(ValueError, 'journal rows or observation order differ'):
+                compare(before, after)
 
     def test_stop_on_wrong_pg_or_subscription(self):
         for key, value in (('systemId', '7770000000000000002'), ('database', 'chat_messages'),

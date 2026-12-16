@@ -54,6 +54,13 @@ class TestHandoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different pilot'):
             handoff(*data)
 
+    def test_same_ready_endpoints_cannot_hide_a_changed_payload(self):
+        data = captures()
+        data[1]['events'][1]['payloadSha256'] = 'f' * 64
+        self.assertEqual(compare_storage(*data[2:4])['result'], 'PASS')
+        with self.assertRaisesRegex(ValueError, 'journal rows or observation order differ'):
+            handoff(*data)
+
     def test_late_before_capture_does_not_pass_combined_check(self):
         data = captures()
         data[4]['journalWindows']['rust']['finishedAt'] = '2026-01-01T00:00:03Z'

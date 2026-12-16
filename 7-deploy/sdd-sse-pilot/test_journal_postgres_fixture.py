@@ -96,6 +96,23 @@ def exercise(query):
     original_B()
 
     before = witness()
+    query(f'''UPDATE "ReadModel"."integration_events"
+              SET "Payload" = "Payload" || '{{"fixtureOnly":"synthetic-change"}}'::jsonb WHERE "Id" = '{b_event}';''')
+    changed = witness()
+    assert changed['events'][0] == before['events'][0]
+    remaining = lambda e: {k: v for k, v in e.items() if k != 'payloadSha256'}
+    assert remaining(changed['events'][1]) == remaining(before['events'][1])
+    assert changed['events'][1]['payloadSha256'] != before['events'][1]['payloadSha256']
+    assert 'synthetic-change' not in json.dumps(changed)
+    try:
+        compare(before, changed)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('accepted a rewritten payload with original IDs and sequence')
+    query(f'''UPDATE "ReadModel"."integration_events"
+              SET "Payload" = "Payload" - 'fixtureOnly' WHERE "Id" = '{b_event}';''')
+    assert compare(before, witness())['result'] == 'PASS'
     query('ALTER SEQUENCE "ReadModel"."integration_events_Sequence_seq" CACHE 2;')
     assert witness() is None, 'accepted a sequence with cache larger than one'
     query('ALTER SEQUENCE "ReadModel"."integration_events_Sequence_seq" CACHE 1;')
