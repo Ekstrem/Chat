@@ -103,6 +103,17 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py do168-operator-revi
 
 [Сборщик](../build_do168_review_archive.py) запускает только совпадающий с фиксированным базовым рендер, проверяет 0 реплик и четыре ссылки из OCI-lock. ZIP без сжатия, с упорядоченными записями и фиксированным временем: две локальные сборки побайтово совпали. Проверены отказы при существующем файле и сокращённом SHA. Git-объекты должны быть в локальной копии; готовность к импорту, запуск пилота и одобрение планов этим не подтверждаются.
 
+**Независимая сборка для ревьюера:** в новом пустом каталоге достаточно загрузить точные Git-объекты проекта и извлечь только [сборщик `e7cf442`](https://github.com/Ekstrem/Chat/blob/e7cf442e2b53eaa8476924a77b99e0b0fbc2c4dc/7-deploy/board-pilot/build_do168_review_archive.py). Полный checkout, архивы образов и предыдущий ZIP не нужны. Команды для новой локальной копии с обычным доступом к репозиторию:
+
+```text
+git init
+git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git e7cf442e2b53eaa8476924a77b99e0b0fbc2c4dc 85f569c36db09869ad89151de22ec764ad352f3e 2aed5120aa9f49029e600231679434461e59f856 227e34849e8ed040e985a3c40072ce21d995d106 1451a9d4bbdf4f84c4ab43693ac753907b0378b6 b75935499fc4d43ca744c97ba0f88fda898ba729 5e6f3cc5c3b235cf533a5745c0db5e4cbd18aeef
+git restore --source=e7cf442e2b53eaa8476924a77b99e0b0fbc2c4dc --worktree -- 7-deploy/board-pilot/build_do168_review_archive.py
+python -B 7-deploy/board-pilot/build_do168_review_archive.py do168-operator-review-2aed512-85f569c.zip
+```
+
+В отдельном shallow-репозитории, без ссылок на локальное хранилище объектов и без checkout приложений, сборка дала исходный SHA-256 `a9ad4e447b962447a0a95683a5342a55681b9cb8952dbf7662d089ab594bcb19`; совпали 41 SHA-256 записей. Это подтверждает доступность входов из Git, но не чтение или принятие планов @TE/@AR.
+
 [Порядок `ff516e7`](https://github.com/Ekstrem/Chat/blob/ff516e7064649ec7cb6f13622bdbdff141aed89e/7-deploy/sdd-sse-pilot/operator-sequence.md) не допускает `create -f base.json`. `Namespace` создаётся одним запросом, UID берётся из его успешного ответа, затем применяются namespaced объекты `bootstrap` с проверкой UID. На заглушке `AlreadyExists`, пустой и несовпадающий UID не допускают `create` ресурсов; живых API-вызовов не было. Это исключает продолжение после коллизии в пакетном `create`, но не делает проверку UID и следующий запрос атомарными.
 
 **Дополнительная офлайн-сверка слоёв:** ссылки из актуального рендера совпали с четырьмя ссылками OCI-lock. Для сохранённых архивов повторно совпали внешний SHA-256, index, manifest, config и SHA-256 байтов каждого blob. Кроме того, в порядке слоёв каждого manifest сверены **30/30** несжатых SHA-256 с `rootfs.diff_ids` из его config: Rust — 3, .NET — 7, AccessControl — 7, PostgreSQL — 13. Из них 16 gzip-слоёв проверены потоковой декомпрессией, 14 tar-слоёв прочитаны как есть. Файлы слоёв не извлекались на диск. Это проверка содержимого архивов, не проверка импорта/CRI, запуска, миграций либо происхождения входов сборки.
