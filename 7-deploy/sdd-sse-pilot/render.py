@@ -166,8 +166,11 @@ def messages(implementation):
               *env(AuthMode="required", Services__AccessControl="http://access:8092/")]
     if implementation == "dotnet":
         dsn = "Host=postgres;Database=messages_sdd;Username=messages_sdd;Password=$(PG_PASSWORD)"
-        common += env(ASPNETCORE_URLS="http://0.0.0.0:8080", ConnectionStrings__CommandDb=dsn,
-                      ConnectionStrings__ReadDb=dsn)
+        # Pinned e211 reads "Urls" from its own appsettings (8090). Only the
+        # unprefixed URLS variable overrides it on this image; ASPNETCORE_URLS
+        # alone leaves the legacy port and the 8080 probes fail.
+        common += env(ASPNETCORE_URLS="http://0.0.0.0:8080", URLS="http://0.0.0.0:8080",
+                      ConnectionStrings__CommandDb=dsn, ConnectionStrings__ReadDb=dsn)
     elif implementation == "rust":
         dsn = "postgresql://messages_sdd:$(PG_PASSWORD)@postgres:5432/messages_sdd?sslmode=disable"
         common += env(DEPLOYMENT_PROFILE="BudgetCqrs", CHAT_LISTEN_ADDR="0.0.0.0:8080",
