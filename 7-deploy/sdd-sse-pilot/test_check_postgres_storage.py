@@ -14,7 +14,8 @@ def capture():
     claim['status'] = {'phase': 'Bound'}
     claim['spec']['volumeName'] = 'pv-exact'
     volume = {'kind': 'PersistentVolume', 'metadata': dict(name='pv-exact', uid='volume-uid'),
-              'spec': dict(storageClassName='local-path', claimRef=dict(namespace=render.NS, name='postgres', uid='claim-uid')),
+               'spec': dict(storageClassName='local-path', claimRef=dict(namespace=render.NS, name='postgres', uid='claim-uid'),
+                            persistentVolumeReclaimPolicy='Delete', capacity={'storage': '2Gi'}, accessModes=['ReadWriteOnce']),
               'status': dict(phase='Bound')}
     d = next(x for x in base if x['kind'] == 'Deployment' and x['metadata']['name'] == 'postgres')
     podspec = deepcopy(d['spec']['template']['spec']); podspec['nodeName'] = render.NODE
@@ -88,8 +89,40 @@ class TestStorageHandoff(unittest.TestCase):
         self.assertEqual(result['postgresPodName'], 'postgres-656fff8759-vrbpw')
         self.assertEqual(result['postgresPodUid'], 'postgres-pod')
         self.assertEqual(result['claimUid'], 'claim-uid')
+        self.assertEqual(result['storageProfile'], 'local-path/2Gi/ReadWriteOnce/Filesystem/Delete')
         self.assertNotIn('messagesPodUid', result)
         self.assertNotIn('env', result)
+
+    def test_bound_pvc_drift_rejected_with_original_uid(self):
+        mutations = {'dataSource': {'kind': 'VolumeSnapshot', 'name': 'old'}, 'dataSourceRef': {},
+                     'selector': {}, 'accessModes': ['ReadWriteMany'], 'volumeMode': 'Block',
+                     'resources': {'requests': {'storage': '3Gi'}}, 'volumeAttributesClassName': 'another'}
+        for field, value in mutations.items():
+            docs = capture()
+            docs[0]['spec'][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'bound PVC differs'):
+                ready_receipt(docs)
+
+    def test_bound_pv_drift_rejected_with_original_uid_in_both_phases(self):
+        mutations = {'persistentVolumeReclaimPolicy': 'Retain', 'capacity': {'storage': '1Gi'},
+                     'accessModes': ['ReadWriteMany'], 'volumeMode': 'Block', 'volumeAttributesClassName': 'another'}
+        for field, value in mutations.items():
+            docs = capture()
+            docs[1]['spec'][field] = value
+            for phase in ('rust', 'dotnet'):
+                with self.subTest(field=field, phase=phase), self.assertRaisesRegex(ValueError, 'bound PV differs'):
+                    receipt(phase, docs)
+
+    def test_compare_refuses_old_or_consistently_substituted_profile(self):
+        for alternate in (None, 'local-path/2Gi/ReadWriteOnce/Filesystem/Retain'):
+            before, after = receipt('rust'), receipt('dotnet')
+            for doc in (before, after):
+                if alternate is None:
+                    del doc['storageProfile']
+                else:
+                    doc['storageProfile'] = alternate
+            with self.assertRaisesRegex(ValueError, 'outside expected pilot scope'):
+                storage.compare(before, after)
 
     def test_pre_access_ready_rejects_host_network_and_extra_mount(self):
         c, v, p = capture()

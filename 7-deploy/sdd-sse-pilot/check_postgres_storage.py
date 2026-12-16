@@ -13,6 +13,9 @@ from pilot_time import observed_utc
 from render import DB_INIT, IMAGES, NODE, NS, base, labels
 
 CLAIM = 'postgres'
+STORAGE_CLASS = 'local-path'
+SIZE = '2Gi'
+STORAGE_PROFILE = 'local-path/2Gi/ReadWriteOnce/Filesystem/Delete'
 CONFIG = 'sha256:15316c337be9290eff799ec243b007491d7602901ffc16c0428ad018f8059935'
 MOUNT = '/var/lib/postgresql/data'
 INIT_MOUNT = '/docker-entrypoint-initdb.d'
@@ -20,7 +23,8 @@ BOOT_SCOPE = 'DO-P2/bootstrap-inputs-only'
 READY_SCOPE = 'DO-P2/postgres-pod-and-storage-only'
 SCRIPT_SHA256 = hashlib.sha256(DB_INIT.encode('utf-8')).hexdigest()
 FIELDS = ('namespace', 'node', 'claimName', 'claimUid', 'volumeName', 'volumeUid',
-           'postgresPodName', 'postgresPodUid', 'postgresPodIp', 'postgresContainerId', 'imageRef', 'configMapUid', 'scriptSha256')
+           'postgresPodName', 'postgresPodUid', 'postgresPodIp', 'postgresContainerId', 'imageRef', 'configMapUid',
+           'scriptSha256', 'storageProfile')
 
 
 def require(condition, reason):
@@ -37,15 +41,20 @@ def reviewed_init_uid(configmap):
     return cm['uid']
 
 
+def reviewed_claim_spec(spec):
+    return (spec['storageClassName'] == STORAGE_CLASS and spec['accessModes'] == ['ReadWriteOnce']
+            and spec.get('volumeMode', 'Filesystem') == 'Filesystem'
+            and spec['resources']['requests'] == {'storage': SIZE} and not spec['resources'].get('limits')
+            and not spec.get('volumeAttributesClassName')
+            and all(spec.get(k) is None for k in ('dataSource', 'dataSourceRef', 'selector')))
+
+
 def bootstrap(configmap, claim):
     init_uid = reviewed_init_uid(configmap)
     pm, spec = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and pm['name'] == CLAIM and pm['namespace'] == NS
             and not pm.get('deletionTimestamp') and pm.get('uid')
-            and claim['status']['phase'] == 'Pending' and spec['storageClassName'] == 'local-path'
-            and spec['accessModes'] == ['ReadWriteOnce'] and spec.get('volumeMode', 'Filesystem') == 'Filesystem'
-            and spec['resources']['requests']['storage'] == '2Gi'
-            and not any(spec.get(k) for k in ('volumeName', 'dataSource', 'dataSourceRef', 'selector')),
+            and claim['status']['phase'] == 'Pending' and reviewed_claim_spec(spec) and not spec.get('volumeName'),
             'PVC is not the reviewed pending claim without a data source')
     return {'result': 'PASS', 'scope': BOOT_SCOPE, 'namespace': NS,
             'configMapUid': init_uid, 'scriptSha256': SCRIPT_SHA256,
@@ -55,15 +64,18 @@ def bootstrap(configmap, claim):
 def postgres_binding(claim, volume, pods, configmap, initial):
     cm, cs = claim['metadata'], claim['spec']
     require(claim['kind'] == 'PersistentVolumeClaim' and cm['namespace'] == NS and cm['name'] == CLAIM
-            and not cm.get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
-            and cs['storageClassName'] == 'local-path', 'wrong or unbound pilot PVC')
+             and not cm.get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
+             and reviewed_claim_spec(cs), 'bound PVC differs from the reviewed profile')
     vm, vs = volume['metadata'], volume['spec']
     bound = vs['claimRef']
     require(volume['kind'] == 'PersistentVolume' and not vm.get('namespace') and not vm.get('deletionTimestamp')
             and vm['name'] == cs['volumeName'] and volume['status']['phase'] == 'Bound'
-            and vs['storageClassName'] == 'local-path'
+            and vs['storageClassName'] == STORAGE_CLASS
             and (bound['namespace'], bound['name'], bound['uid']) == (NS, CLAIM, cm['uid']),
-            'PV is not bound to the exact pilot PVC UID')
+             'PV is not bound to the exact pilot PVC UID')
+    require(vs.get('volumeMode', 'Filesystem') == 'Filesystem' and vs['capacity'] == {'storage': SIZE}
+            and vs['accessModes'] == ['ReadWriteOnce'] and vs['persistentVolumeReclaimPolicy'] == 'Delete'
+            and not vs.get('volumeAttributesClassName'), 'bound PV differs from the reviewed profile')
     init_uid = reviewed_init_uid(configmap)
     require((initial['result'], initial['scope'], initial['namespace'], initial['configMapUid'],
              initial['claimUid'], initial['scriptSha256'])
@@ -111,7 +123,7 @@ def postgres_binding(claim, volume, pods, configmap, initial):
     result = dict(namespace=NS, node=NODE, claimName=CLAIM, claimUid=cm['uid'],
                   volumeName=vm['name'], volumeUid=vm['uid'], postgresPodName=pm['name'], postgresPodUid=pm['uid'],
                   postgresPodIp=state['podIP'], postgresContainerId=live['containerID'], imageRef=expected,
-                  configMapUid=init_uid, scriptSha256=SCRIPT_SHA256)
+                  configMapUid=init_uid, scriptSha256=SCRIPT_SHA256, storageProfile=STORAGE_PROFILE)
     require(all(isinstance(result[k], str) and result[k] for k in FIELDS), 'missing storage identity')
     return result
 
@@ -144,7 +156,8 @@ def snapshot(claim, volume, pods, endpoint, configmap, initial, postgres_ready, 
 def compare(before, after):
     require(before['result'] == after['result'] == 'PASS', 'an input is not a PASS receipt')
     require(before['namespace'] == NS and before['node'] == NODE and before['claimName'] == CLAIM
-             and before['imageRef'] == IMAGES['postgres'] and before['scriptSha256'] == SCRIPT_SHA256,
+             and before['imageRef'] == IMAGES['postgres'] and before['scriptSha256'] == SCRIPT_SHA256
+             and before.get('storageProfile') == after.get('storageProfile') == STORAGE_PROFILE,
              'receipt outside expected pilot scope')
     require(before['phase'] == 'rust' and after['phase'] == 'dotnet'
             and str(UUID(before['runId'])) == before['runId'] == after['runId']
