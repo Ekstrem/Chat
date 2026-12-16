@@ -9,6 +9,14 @@ from uuid import UUID
 
 from pilot_time import observed_utc
 
+REPLAY_PRODUCT = 'Chat'
+
+
+def require_replay_product(*docs):
+    if any(doc.get('product') != REPLAY_PRODUCT for doc in docs):
+        raise ValueError('A/B journal must be for the synthetic Chat experiment, not SSE admission')
+
+
 def canonical_uuid(value):
     return isinstance(value, str) and str(UUID(value)) == value
 
@@ -73,12 +81,15 @@ def main():
         before = json.loads(args.before.read_text(encoding='utf-8-sig'))
         roles = json.loads(args.database_roles.read_text(encoding='utf-8-sig'))
         match_initial_database(before, roles)
+        require_replay_product(before)
         if args.after is None:
             _, events, _ = validate(before)
             result = {'result': 'PASS', 'scope': 'before-only',
                       'eventIdB': events[1][0], 'sequenceB': events[1][2]}
         else:
-            result = compare(before, json.loads(args.after.read_text(encoding='utf-8-sig')))
+            after = json.loads(args.after.read_text(encoding='utf-8-sig'))
+            require_replay_product(after)
+            result = compare(before, after)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"invalid, absent or mismatched journal witnesses"}')
         return 1

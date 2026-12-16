@@ -16,6 +16,8 @@ from test_check_sse_ready import fixture
 
 def captures():
     journal_rust, journal_dotnet = sample(1), sample(5)
+    for journal in (journal_rust, journal_dotnet):
+        journal.update(product='Chat', recipient='@SyntheticRecipient@Chat')
     storage_rust = receipt('rust', observed_at='2026-01-01T00:00:02Z')
     storage_dotnet = receipt('dotnet', observed_at='2026-01-01T00:00:06Z')
     timeline = dict(runId=storage_rust['runId'], namespaceUid=UID, messagesDeploymentUid=storage_rust['messagesDeploymentUid'],
@@ -61,6 +63,7 @@ class TestHandoff(unittest.TestCase):
         report = handoff(*data)
         self.assertEqual(report['result'], 'PASS')
         self.assertEqual(report['scope'], 'DO-P3/P4-inputs-only')
+        self.assertEqual(report['replayProduct'], 'Chat')
         self.assertEqual(report['eventIdB'], data[0]['events'][1]['eventId'])
         self.assertEqual(report['messagesStoppedGeneration'], data[5]['generation'])
         self.assertEqual(report['dotnetReadyAt'], data[6]['observedAt'])
@@ -74,6 +77,14 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['networkDotnetObservedAt'], data[9]['observedAt'])
         self.assertEqual(report['dotnetAdmissionFinishedAt'], data[11]['finishedAt'])
         self.assertEqual(report['dotnetEndpointRecheckedAt'], data[11]['endpointRecheckedAt'])
+
+    def test_matching_admission_product_journals_do_not_pass_as_chat_replay(self):
+        data = captures()
+        for doc in data[:2]:
+            doc.update(product=PRODUCT, recipient=f'@SyntheticRecipient@{PRODUCT}')
+        self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
+        with self.assertRaisesRegex(ValueError, 'synthetic Chat experiment'):
+            handoff(*data)
 
     def test_rejects_complete_admission_from_another_pod_run_or_generation(self):
         for field, value in (('podUid', 'unrelated'), ('runId', OTHER_UID), ('generation', 9),

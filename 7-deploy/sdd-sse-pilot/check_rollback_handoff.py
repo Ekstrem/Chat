@@ -10,7 +10,7 @@ from check_network_objects import compare_phases as compare_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
 from check_sse_ready import check_admission, network_binding
-from compare_journal import compare as compare_journal, match_initial_database
+from compare_journal import compare as compare_journal, match_initial_database, require_replay_product
 from pilot_time import observed_utc
 from render import IMAGES, NS
 
@@ -25,6 +25,7 @@ def journal_window(order, phase, receipt):
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
             network_rust, network_dotnet, admission_rust, admission_dotnet):
+    require_replay_product(journal_rust, journal_dotnet)
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
     match_initial_database(journal_rust, database_roles)
@@ -82,7 +83,8 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'network receipt differs from the one used before SSE admission')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
-            'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
+             'replayProduct': journal_rust['product'],
+             'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
             'networkDotnetObservedAt': network_dotnet['observedAt'],
              'rustAdmissionFinishedAt': admission_rust['finishedAt'],
              'dotnetAdmissionFinishedAt': admission_dotnet['finishedAt'],

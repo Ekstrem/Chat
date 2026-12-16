@@ -2,7 +2,7 @@ from copy import deepcopy
 import unittest
 from uuid import UUID
 
-from compare_journal import compare, validate
+from compare_journal import compare, require_replay_product, validate
 
 
 def ident(n):
@@ -24,6 +24,13 @@ def sample(second):
 
 
 class TestJournalWitness(unittest.TestCase):
+    def test_replay_gate_accepts_exact_chat_only(self):
+        chat = dict(sample(1), product='Chat')
+        require_replay_product(chat)
+        for product in ('chat', 'Chat ', 'SddReplayPilot', 'SddReplayControl', None):
+            with self.subTest(product=product), self.assertRaisesRegex(ValueError, 'synthetic Chat experiment'):
+                require_replay_product(chat, dict(sample(2), product=product))
+
     def test_exact_identity_across_versions(self):
         self.assertEqual(compare(sample(1), sample(2)),
                          {'result': 'PASS', 'eventIdB': ident(5), 'sequenceB': 16})
