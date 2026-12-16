@@ -38,6 +38,20 @@ Pascal_control_event_id_matches=True retained_control_only=True
 
 Одноразовый экземпляр остановлен и удалён. Проверен слой EF/replay в прежней DLL, а не приложение целиком: `Messages.Api` не запускался, не выполнялись миграции приложений, интеграция сетевых политик, стартовый sync/backfill, авторизованный SSE или wake. Условия пилота и пара образов не менялись.
 
+## Контроль обработчика SSE в памяти: 200 не доказывает выдачу B
+
+Отдельная проба с одноразовой PostgreSQL 17.12 и точным `Messages.Storage.dll` вызвала `StreamAsync` через `HttpContext` **в памяти**, без HTTP listener. Из [исходного файла .NET `ddc4fd9`](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Api/Notifications/NotificationStreamEndpoint.cs) локально скомпилирован именно обработчик, SHA-256 исходника `aa25da2761dfd1267a0f12c34a34f0ad1b5b6b77e309c1d2872e3ac333c9e07b` совпал с [документом PDB `e211…`](do-168-dotnet-return-source.json#L63-L66). Middleware взято из точной `Chat.Shared.dll` (`f7d753f8…`), `Bypass=false`, `Optional=false`. Подавались синтетические `ClaimsPrincipal`, не bearer-токены; при первом flush проба отменяла подписку, чтобы не ждать heartbeat.
+
+| Условие | Наблюдение в `HttpContext` |
+| --- | --- |
+| Principal отсутствует / principal другого продукта | `401` от middleware / `403` от обработчика |
+| Тот же продукт, неизвестный `Last-Event-ID` | `400` |
+| Тот же продукт, известный A, durable B в camelCase | `200` и `text/event-stream; charset=utf-8`, на первом flush нет data-кадра |
+| Та же проба с отдельным контролем PascalCase | В буфере появился `id/event/data` контроля с его исходным ID; кадра B нет |
+| Без позиции | `200`, начального replay нет |
+
+Это проверка различия между статусом и содержимым ответа **в памяти**, не запуск ARM64 `Messages.Api`, не проверка JWT, сети, кадров через транспорт или полного окна. Старое приложение, Kubernetes и рабочий DSH не запускались; одноразовая БД остановлена. Проба отдельно от опубликованного ниже рецепта вызова двух методов из DLL.
+
 ## Почему штатный backfill не доказательство восстановления B
 
 Для одной синтетической пары сравнили `DeterministicId.For` из DLL прежнего `e211…` с вычислением по [правилу Rust, MD5 + UUID little-endian](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-internal-contracts/src/lib.rs#L9-L13). На вход поданы тип `chat.message-addressed.v1`, `messageId=00000000-0000-0000-0000-000000000002` в формате `N`, продукт `SddReplayPilot` и роль `@SDDRecipient`. Обе стороны дали `0133d9b7-fb60-8395-a3ad-876875223673`. На .NET вызван метод из точной DLL; для Rust проверено правило исходника, Rust сервис не запускался. Состав входа совпадает в [формировании pointer Rust](https://github.com/Ekstrem/Chat.Rust/blob/1ee47b20f441026c1f5c347f9db60377a3b269d5/crates/chat-storage/src/integration_log.rs#L275-L287) и [фабрике .NET](https://github.com/Ekstrem/Chat/blob/ddc4fd96cf363fabf574dfa49287597e6698b17a/src/Messages.Storage/AddressedIntegrationEventFactory.cs#L59-L67) при одинаково материализованном адресате.
