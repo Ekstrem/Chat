@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from pilot_time import observed_utc
 from render import IMAGES, NODE, NS, base, labels, messages
 
 CONFIG = {
@@ -53,7 +54,14 @@ def pilot_endpoints(slices, component='messages', port=8080):
     return endpoints
 
 
-def stopped_endpoint(implementation, deployment, pods, slices, previous):
+def with_observed_at(receipt, value):
+    if value is not None:
+        observed_utc(value)
+        receipt['observedAt'] = value
+    return receipt
+
+
+def stopped_endpoint(implementation, deployment, pods, slices, previous, *, observed_at=None):
     require(implementation in ('rust', 'dotnet'), 'stop evidence is only for a Messages phase')
     meta = deployment['metadata']
     spec, status = deployment['spec'], deployment['status']
@@ -75,10 +83,10 @@ def stopped_endpoint(implementation, deployment, pods, slices, previous):
             'zero-replica scale has not reconciled')
     require(pods['items'] == [], 'old or extra Messages pod still present')
     require(not pilot_endpoints(slices), 'old or extra Messages endpoint still present')
-    return {'result': 'PASS', 'phase': 'stopped', 'previousImplementation': implementation,
-            'namespace': NS, 'deploymentUid': meta['uid'], 'generation': meta['generation'],
-            'previousPodUid': previous['podUid'], 'previousGeneration': previous['generation'],
-            'imageRef': expected}
+    return with_observed_at({'result': 'PASS', 'phase': 'stopped', 'previousImplementation': implementation,
+                             'namespace': NS, 'deploymentUid': meta['uid'], 'generation': meta['generation'],
+                             'previousPodUid': previous['podUid'], 'previousGeneration': previous['generation'],
+                             'imageRef': expected}, observed_at)
 
 
 def reviewed_deployment(implementation):
@@ -88,9 +96,14 @@ def reviewed_deployment(implementation):
     return messages(implementation)
 
 
-def current_endpoint(implementation, deployment, pods, slices):
+def matches_image_id(implementation, image_id):
     expected = IMAGES[implementation]
-    manifest = expected.rsplit('@', 1)[1]
+    actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
+    return actual in (expected, expected.rsplit('@', 1)[1], CONFIG[implementation])
+
+
+def current_endpoint(implementation, deployment, pods, slices, *, observed_at=None):
+    expected = IMAGES[implementation]
     reviewed = reviewed_deployment(implementation)['spec']['template']['spec']['containers'][0]
     component, port = reviewed['name'], reviewed['ports'][0]['containerPort']
     service_name = 'Messages' if component == 'messages' else 'AccessControl'
@@ -124,8 +137,7 @@ def current_endpoint(implementation, deployment, pods, slices):
     require(required_auth(container), 'live pod does not specify the reviewed required JWT configuration')
     require(reviewed_environment(container, reviewed), 'live pod environment or start command changed')
     image_id = live['imageID']
-    actual = image_id.removeprefix('containerd://').removeprefix('docker-pullable://')
-    require(actual in (expected, manifest, CONFIG[implementation]), 'runtime image ID does not match the pin')
+    require(matches_image_id(implementation, image_id), 'runtime image ID does not match the pin')
 
     endpoints = pilot_endpoints(slices, component, port)
     require(len(endpoints) == 1, 'old, missing or extra Service endpoint')
@@ -136,9 +148,9 @@ def current_endpoint(implementation, deployment, pods, slices):
             'Pod', NS, pm['uid'], pm['name']) and conditions.get('ready') is True
             and conditions.get('terminating') is not True and e['addresses'] == [ps['podIP']],
              f'Service endpoint is not the current ready {service_name} pod')
-    return {'result': 'PASS', 'phase': implementation, 'namespace': NS, 'deploymentUid': meta['uid'],
-            'generation': meta['generation'], 'podUid': pm['uid'], 'pod': pm['name'],
-             'imageRef': expected, 'imageID': image_id, 'port': port}
+    return with_observed_at({'result': 'PASS', 'phase': implementation, 'namespace': NS, 'deploymentUid': meta['uid'],
+                             'generation': meta['generation'], 'podUid': pm['uid'], 'pod': pm['name'],
+                             'imageRef': expected, 'imageID': image_id, 'port': port}, observed_at)
 
 
 def main():
@@ -148,12 +160,14 @@ def main():
         p.add_argument(name, type=Path)
     p.add_argument('--stopped-after', type=Path, metavar='READY_JSON',
                    help='require reconciled zero replicas after this previous ready receipt')
+    p.add_argument('--observed-at', help='operator UTC at completion of this snapshot; required for rollback handoff')
     args = p.parse_args()
     try:
         docs = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
             args.deployment, args.pods, args.endpoint_slices)]
-        result = (stopped_endpoint(args.phase, *docs, json.loads(args.stopped_after.read_text(encoding='utf-8-sig')))
-                  if args.stopped_after else current_endpoint(args.phase, *docs))
+        result = (stopped_endpoint(args.phase, *docs, json.loads(args.stopped_after.read_text(encoding='utf-8-sig')),
+                                   observed_at=args.observed_at)
+                  if args.stopped_after else current_endpoint(args.phase, *docs, observed_at=args.observed_at))
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent pilot endpoint evidence"}')
         return 1

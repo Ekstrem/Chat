@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from check_messages_endpoint import matches_image_id
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
 from compare_journal import compare as compare_journal
@@ -20,7 +21,7 @@ def journal_window(order, phase, receipt):
     return start, end
 
 
-def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped):
+def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready):
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
     run_id = journal_rust['runId']
@@ -38,6 +39,12 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             and prior_generation == storage_rust['messagesGeneration']
             and prior_generation < stopped_generation < storage_dotnet['messagesGeneration'],
             'stop generation is unrelated to the two ready generations')
+    require((ready['result'], ready['phase'], ready['namespace'], ready['imageRef'], ready['deploymentUid'],
+             ready['podUid'], ready['generation'])
+            == ('PASS', 'dotnet', NS, IMAGES['dotnet'], order['messagesDeploymentUid'], order['dotnetPodUid'],
+                storage_dotnet['messagesGeneration'])
+            and type(ready['generation']) is int and ready['port'] == 8080
+            and matches_image_id('dotnet', ready['imageID']), 'ready receipt refers to another .NET endpoint')
 
     # Database timestamps only order the two SQL witnesses within PostgreSQL.
     # Cross-system ordering uses witnessed query intervals on the operator clock.
@@ -45,8 +52,10 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
     a_after, _ = journal_window(order, 'dotnet', journal_dotnet)
     s_before = observed_utc(storage['beforeAt'])
     s_after = observed_utc(storage['afterAt'])
-    old_absent = observed_utc(order['rustAbsentAt'])
-    dotnet_ready = observed_utc(order['dotnetReadyAt'])
+    old_absent = observed_utc(stopped['observedAt'])
+    dotnet_ready = observed_utc(ready['observedAt'])
+    require(old_absent == observed_utc(order['rustAbsentAt']) and dotnet_ready == observed_utc(order['dotnetReadyAt']),
+            'timeline does not match the two endpoint observations')
     require(max(a_before, s_before) < old_absent < dotnet_ready <= min(a_after, s_after),
             'journal and storage captures do not bracket the recorded rollback')
 
@@ -60,17 +69,18 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             'messagesStoppedGeneration': stopped_generation,
             'journalRustQueryFinishedAt': order['journalWindows']['rust']['finishedAt'],
             'journalDotnetQueryStartedAt': order['journalWindows']['dotnet']['startedAt'],
-            'rustAbsentAt': order['rustAbsentAt'], 'dotnetReadyAt': order['dotnetReadyAt']}
+             'rustAbsentAt': stopped['observedAt'], 'dotnetReadyAt': ready['observedAt']}
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped'):
+    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready'):
         p.add_argument(name, type=Path)
     args = p.parse_args()
     try:
         payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
-            args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped)]
+            args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
+            args.ready)]
         result = handoff(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')

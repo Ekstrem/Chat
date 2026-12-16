@@ -143,6 +143,14 @@ class TestStoppedEndpoint(unittest.TestCase):
         self.assertEqual(receipt['phase'], 'stopped')
         self.assertEqual(receipt['previousPodUid'], 'pod-current')
 
+    def test_can_attach_operator_utc_to_ready_and_stopped_receipts(self):
+        timestamp = '2026-01-01T00:00:03.125Z'
+        for capture in (lambda when: check.stopped_endpoint('rust', *stopped_captures(), observed_at=when),
+                        lambda when: check.current_endpoint('dotnet', *captures('dotnet'), observed_at=when)):
+            self.assertEqual(capture(timestamp)['observedAt'], timestamp)
+            with self.assertRaisesRegex(ValueError, 'explicitly be UTC'):
+                capture('2026-01-01T00:00:03')
+
     def test_rejects_stale_controller_or_pending_termination(self):
         d, p, e, ready = stopped_captures()
         d['status']['observedGeneration'] -= 1
