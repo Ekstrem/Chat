@@ -160,6 +160,15 @@ git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git d5af795f97e4af
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e4aff3f9468ff865e7bd4a326f288b do168-operator-review-2aed512-d5af795.zip
 ```
 
+### Приложение к архиву: фикстура .NET
+
+Опциональный `do168-operator-review-2aed512-d5af795-replay00d6770.zip`, 423 271 байт, SHA-256 `23cdf33630a93315efd4bf015fbbc321fc244cd1c04a5c20c6d55f2e998dcc38`. Без опции старый ZIP собрался побайтово тем же. В варианте с приложением исходный индекс `1451a9d`, карточка и остальные 45 перечисленных файлов сохранены; новый inventory добавляет SHA `00d6770` и семь записей в `REVIEW-ADDENDUM/`. В них только [квитанция и исходники фикстуры](do-168-legacy-json-case-20261215.md#воспроизведение-для-ревью) с документацией; ни DLL, ни OCI, ни данные не вложены. Проверены все 52 контрольные суммы и равенство двух сборок. Запуск из извлечённого приложения на одноразовой PostgreSQL подтвердил оба наблюдения .NET; приложение не является планом @TE или запуском пилота.
+
+```text
+git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 00d6770f77b3bb9746ee261ae9884e87f4deb3c3
+python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e4aff3f9468ff865e7bd4a326f288b --include-replay-fixture do168-operator-review-2aed512-d5af795-replay00d6770.zip
+```
+
 [Порядок `ff516e7`](https://github.com/Ekstrem/Chat/blob/ff516e7064649ec7cb6f13622bdbdff141aed89e/7-deploy/sdd-sse-pilot/operator-sequence.md) не допускает `create -f base.json`. `Namespace` создаётся одним запросом, UID берётся из его успешного ответа, затем применяются namespaced объекты `bootstrap` с проверкой UID. На заглушке `AlreadyExists`, пустой и несовпадающий UID не допускают `create` ресурсов; живых API-вызовов не было. Это исключает продолжение после коллизии в пакетном `create`, но не делает проверку UID и следующий запрос атомарными.
 
 **Дополнительная офлайн-сверка слоёв:** ссылки из актуального рендера совпали с четырьмя ссылками OCI-lock. Для сохранённых архивов повторно совпали внешний SHA-256, index, manifest, config и SHA-256 байтов каждого blob. Кроме того, в порядке слоёв каждого manifest сверены **30/30** несжатых SHA-256 с `rootfs.diff_ids` из его config: Rust — 3, .NET — 7, AccessControl — 7, PostgreSQL — 13. Из них 16 gzip-слоёв проверены потоковой декомпрессией, 14 tar-слоёв прочитаны как есть. Файлы слоёв не извлекались на диск. Это проверка содержимого архивов, не проверка импорта/CRI, запуска, миграций либо происхождения входов сборки.
