@@ -164,17 +164,26 @@ python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e
 
 Опциональный `do168-operator-review-2aed512-d5af795-replay00d6770.zip`, 423 271 байт, SHA-256 `23cdf33630a93315efd4bf015fbbc321fc244cd1c04a5c20c6d55f2e998dcc38`. Без опции старый ZIP собрался побайтово тем же. В варианте с приложением исходный индекс `1451a9d`, карточка и остальные 45 перечисленных файлов сохранены; новый inventory добавляет SHA `00d6770` и семь записей в `REVIEW-ADDENDUM/`. В них только [квитанция и исходники фикстуры](do-168-legacy-json-case-20261215.md#воспроизведение-для-ревью) с документацией; ни DLL, ни OCI, ни данные не вложены. Проверены все 52 контрольные суммы и равенство двух сборок. Запуск из извлечённого приложения на одноразовой PostgreSQL подтвердил оба наблюдения .NET; приложение не является планом @TE или запуском пилота.
 
+Флаг `--include-replay-fixture` есть в [сборщике `d502a97`](https://github.com/Ekstrem/Chat/blob/d502a979395b5f5f7f706eef2b65cc0ea6992c5c/7-deploy/board-pilot/build_do168_review_archive.py), **не** в `e7cf442` из базового рецепта. В локальной копии, подготовленной по базовому рецепту выше, извлечь именно новый закреплённый сборщик:
+
 ```text
-git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 00d6770f77b3bb9746ee261ae9884e87f4deb3c3
+git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git d502a979395b5f5f7f706eef2b65cc0ea6992c5c 00d6770f77b3bb9746ee261ae9884e87f4deb3c3 d5af795f97e4aff3f9468ff865e7bd4a326f288b
+git restore --source=d502a979395b5f5f7f706eef2b65cc0ea6992c5c --worktree -- 7-deploy/board-pilot/build_do168_review_archive.py
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft d5af795f97e4aff3f9468ff865e7bd4a326f288b --include-replay-fixture do168-operator-review-2aed512-d5af795-replay00d6770.zip
 ```
 
 **Актуальный review-only снимок `7b1c873` с приложением `00d6770`:** `do168-operator-review-2aed512-7b1c873-replay00d6770.zip`, 433 147 байт, SHA-256 `114b52856dbf8d32f97cfa24c13f880010631685b2874c39b51a8886e4ee62d9`. Повторная сборка побайтово совпала. В сравнении с предыдущим вариантом с приложением изменились только инструкция staging и два файла его проверки. На целевом Linux/Python 3.10 **89/89 PASS**, совпали 54 контрольные суммы и четыре рендера. План, OCI-lock и .NET-фикстура прежние. Синтетические проверки объёма не доказывают свободное место перед импортом; замер узла показал `STOP` на `/tmp` (tmpfs) и `NOT VERIFIED` для containerd.
 
+Самостоятельный рецепт текущего пакета с приложением **из нового пустого каталога**; предыдущие команды, ZIP и образы не нужны:
+
 ```text
-git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git 7b1c873f8859b9d5feef650db6fadf25154749b1
+git init
+git fetch --depth=1 --no-tags https://github.com/Ekstrem/Chat.git d502a979395b5f5f7f706eef2b65cc0ea6992c5c 00d6770f77b3bb9746ee261ae9884e87f4deb3c3 7b1c873f8859b9d5feef650db6fadf25154749b1 2aed5120aa9f49029e600231679434461e59f856 227e34849e8ed040e985a3c40072ce21d995d106 1451a9d4bbdf4f84c4ab43693ac753907b0378b6 b75935499fc4d43ca744c97ba0f88fda898ba729 5e6f3cc5c3b235cf533a5745c0db5e4cbd18aeef
+git restore --source=d502a979395b5f5f7f706eef2b65cc0ea6992c5c --worktree -- 7-deploy/board-pilot/build_do168_review_archive.py
 python -B 7-deploy/board-pilot/build_do168_review_archive.py --draft 7b1c873f8859b9d5feef650db6fadf25154749b1 --include-replay-fixture do168-operator-review-2aed512-7b1c873-replay00d6770.zip
 ```
+
+Оба рецепта с приложением проверены из отдельных пустых каталогов с shallow fetch с GitHub и без локальных alternates. В первом также заново собрался базовый ZIP `85f569c`; контрольные суммы всех трёх ZIP совпали с приведёнными выше. Ни один опубликованный архив при проверке не заменяли.
 
 [Порядок `ff516e7`](https://github.com/Ekstrem/Chat/blob/ff516e7064649ec7cb6f13622bdbdff141aed89e/7-deploy/sdd-sse-pilot/operator-sequence.md) не допускает `create -f base.json`. `Namespace` создаётся одним запросом, UID берётся из его успешного ответа, затем применяются namespaced объекты `bootstrap` с проверкой UID. На заглушке `AlreadyExists`, пустой и несовпадающий UID не допускают `create` ресурсов; живых API-вызовов не было. Это исключает продолжение после коллизии в пакетном `create`, но не делает проверку UID и следующий запрос атомарными.
 
