@@ -4,14 +4,17 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 from check_access_ready import require_chat_canwrite
 from check_messages_endpoint import matches_image_id
 from check_network_objects import compare_phases as compare_network
+from check_network_objects import validate_receipt as validate_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import require
-from check_sse_ready import check_admission, network_binding
+from check_sse_ready import check_admission, endpoint_identity, network_binding
 from compare_journal import compare as compare_journal, match_initial_database, require_replay_product
+from compare_journal import validate as validate_journal
 from pilot_time import observed_utc
 from render import IMAGES, NS
 
@@ -32,6 +35,30 @@ def rust_input_order(order, journal, admitted_at, first_sql_start):
     require(admitted_at <= disconnected < sent <= ack <= first_sql_start,
             'B send must follow the Rust SSE disconnect and finish before the first A/B read')
     return witness
+
+
+def before_stop(journal, order, database_roles, network, admission, chat_canwrite, ready):
+    require_replay_product(journal)
+    _, events, _ = validate_journal(journal)
+    match_initial_database(journal, database_roles)
+    run_id, ns_uid = order['runId'], order['namespaceUid']
+    require(run_id == journal['runId'], 'different pilot run IDs')
+    require_chat_canwrite(chat_canwrite, run_id=run_id, sender=order['chatSenderRole'], recipient=journal['recipient'])
+    identity = endpoint_identity(ready, 'rust')
+    require((identity['deploymentUid'], identity['podUid']) == (order['messagesDeploymentUid'], order['rustPodUid']),
+            'ready Rust endpoint belongs to another run instance')
+    start_admission, rechecked = check_admission(admission, phase='rust', run_id=run_id, namespace_uid=ns_uid,
+                                                  deployment_uid=identity['deploymentUid'], generation=identity['generation'],
+                                                  pod_uid=identity['podUid'])
+    require(all(admission.get(key) == value for key, value in identity.items()), 'Rust endpoint changed after admission')
+    network_at = validate_network(network, phase='rust', run_id=run_id, namespace_uid=ns_uid)
+    require(observed_utc(admission['endpointObservedAt']) <= network_at <= start_admission
+            and admission['networkWitness'] == network_binding(network), 'wrong Rust network snapshot for admission')
+    start_sql, finish_sql = journal_window(order, 'rust', journal)
+    rust_input_order(order, journal, rechecked, start_sql)
+    require(finish_sql <= observed_utc(ready['observedAt']), 'Rust endpoint snapshot must follow the first A/B read')
+    return {'result': 'PASS', 'scope': 'DO-P3/before-stop-inputs-only', 'runId': run_id, 'rustPodUid': identity['podUid'],
+            'rustObservedAt': ready['observedAt'], 'eventIdB': events[1][0], 'sequenceB': events[1][2]}
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
@@ -121,19 +148,24 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
              'rustAbsentAt': stopped['observedAt'], 'dotnetReadyAt': ready['observedAt']}
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    for name in ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
-                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet',
-                 'chat_canwrite'):
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    pre_stop = args[:1] == ['before-stop']
+    if pre_stop:
+        p = argparse.ArgumentParser(prog='check_rollback_handoff.py before-stop',
+                                    description='Validate DO-P3 inputs before stopping Rust (no cluster access).')
+        names = ('journal_rust', 'timeline', 'database_roles', 'network_rust', 'admission_rust', 'chat_canwrite', 'rust_ready')
+        args = args[1:]
+    else:
+        p = argparse.ArgumentParser(description=__doc__, epilog='Use before-stop --help to check the earlier DO-P3 gate.')
+        names = ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
+                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet', 'chat_canwrite')
+    for name in names:
         p.add_argument(name, type=Path)
-    args = p.parse_args()
+    values = p.parse_args(args)
     try:
-        payload = [json.loads(path.read_text(encoding='utf-8-sig')) for path in (
-            args.journal_rust, args.journal_dotnet, args.storage_rust, args.storage_dotnet, args.timeline, args.stopped,
-             args.ready, args.database_roles, args.network_rust, args.network_dotnet, args.admission_rust,
-             args.admission_dotnet, args.chat_canwrite)]
-        result = handoff(*payload)
+        payload = [json.loads(getattr(values, name).read_text(encoding='utf-8-sig')) for name in names]
+        result = (before_stop if pre_stop else handoff)(*payload)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')
         return 1

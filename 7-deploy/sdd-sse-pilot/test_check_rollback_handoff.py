@@ -3,11 +3,11 @@ import unittest
 from check_access_ready import preflight as canwrite_preflight
 from check_messages_endpoint import CONFIG, current_endpoint, stopped_endpoint
 from check_network_objects import check as check_network
-from check_rollback_handoff import handoff
+from check_rollback_handoff import before_stop, handoff
 from compare_journal import compare as compare_journal
 from check_postgres_storage import compare as compare_storage
 from check_sse_ready import CONTROL_PRODUCT, OBSERVED_SCOPE, PRODUCT, admission, confirm_admission
-from render import IMAGES
+from render import IMAGES, NS
 from test_compare_journal import sample
 from test_check_postgres_storage import receipt
 from test_check_messages_endpoint import captures as endpoint_captures, stopped_captures
@@ -70,7 +70,42 @@ def captures():
             *net, *admissions, chat_canwrite]
 
 
+def before_stop_captures():
+    data = captures()
+    ready = {**data[10], 'namespace': NS, 'observedAt': data[4]['journalWindows']['rust']['finishedAt']}
+    return [data[0], data[4], data[7], data[8], data[10], data[12], ready]
+
+
 class TestHandoff(unittest.TestCase):
+    def test_before_stop_works_without_dotnet_observations(self):
+        docs = before_stop_captures()
+        for field in ('dotnetReadyAt', 'dotnetPodUid', 'rustAbsentAt'):
+            del docs[1][field]
+        del docs[1]['journalWindows']['dotnet']
+        out = before_stop(*docs)
+        self.assertEqual((out['result'], out['scope'], out['eventIdB']),
+                         ('PASS', 'DO-P3/before-stop-inputs-only', docs[0]['events'][1]['eventId']))
+
+    def test_before_stop_rejects_ready_older_than_sql_and_changed_rust_identity(self):
+        for field, value, reason in (('observedAt', '2026-01-01T00:00:01.999999Z', 'must follow the first A/B read'),
+                                     ('podUid', OTHER_UID, 'another run instance'),
+                                     ('podIp', '192.0.2.77', 'endpoint changed after admission')):
+            docs = before_stop_captures()
+            docs[6][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
+                before_stop(*docs)
+
+    def test_before_stop_does_not_accept_a_pre_disconnect_send_or_wrong_network(self):
+        docs = before_stop_captures()
+        order = docs[1]['rustBeforeRollback']
+        order['messageBSendStartedAt'] = order['sseDisconnectedAt']
+        with self.assertRaisesRegex(ValueError, 'B send must follow'):
+            before_stop(*docs)
+        docs = before_stop_captures()
+        docs[3]['serviceClusterIPs']['messages'] = ['192.0.2.77']
+        with self.assertRaisesRegex(ValueError, 'wrong Rust network snapshot'):
+            before_stop(*docs)
+
     def test_scoped_receipt_does_not_claim_replay(self):
         data = captures()
         report = handoff(*data)
