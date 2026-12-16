@@ -113,6 +113,13 @@ class TestHandoff(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'network objects were replaced'):
                 handoff(*data)
 
+    def test_same_network_object_uids_do_not_hide_changed_cluster_ip(self):
+        data = captures()
+        data[9]['serviceClusterIPs']['messages'] = ['192.0.2.14']
+        self.assertEqual(data[8]['objectUids'], data[9]['objectUids'])
+        with self.assertRaisesRegex(ValueError, 'Service ClusterIPs changed'):
+            handoff(*data)
+
     def test_rejects_network_receipts_not_from_this_run_namespace_or_phase(self):
         for field, value in (('runId', OTHER_UID), ('namespaceUid', OTHER_UID), ('phase', 'bootstrap'),
                              ('scope', 'other'), ('result', 'STOP')):

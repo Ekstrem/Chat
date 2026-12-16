@@ -8,7 +8,7 @@ from pathlib import Path
 
 from check_dns_reply import MAX_OUTPUT, require, verify
 from check_messages_endpoint import matches_image_id
-from check_network_objects import canonical_uid
+from check_network_objects import canonical_uid, validate_receipt
 from check_network_pairs import pilot_ip
 from pilot_time import observed_utc
 from render import IMAGES, NS
@@ -19,7 +19,7 @@ PROTOCOLS = ('UDP', 'TCP')
 MAX_RECEIPT_BYTES = 192 * 1024
 
 
-def matrix(doc, rust, access, *, run_id, namespace_uid, service_name, service_ip, resolvers, max_span_seconds):
+def matrix(doc, rust, access, network, *, run_id, namespace_uid, service_name, service_ip, resolvers, max_span_seconds):
     require(canonical_uid(run_id) and canonical_uid(namespace_uid)
             and (doc['runId'], doc['namespace'], doc['namespaceUid']) == (run_id, NS, namespace_uid),
             'wrong pilot namespace or run')
@@ -28,6 +28,10 @@ def matrix(doc, rust, access, *, run_id, namespace_uid, service_name, service_ip
             'expected one UDP and one TCP probe from each pilot source')
     require(resolvers.keys() == SOURCES.keys(), 'expected resolver IP for each pilot source')
     service_ip = str(pilot_ip(service_ip))
+    service = service_name.split('.', 1)[0]
+    network_time = validate_receipt(network, phase='rust', run_id=run_id, namespace_uid=namespace_uid)
+    require(service in network['serviceClusterIPs'] and service_ip in network['serviceClusterIPs'][service],
+            'expected answer is not an address of the checked pilot Service')
     resolvers = {role: str(pilot_ip(ip)) for role, ip in resolvers.items()}
     endpoints = {'messages': rust, 'access': access}
     pod_uids, times, transcripts = {}, [], set()
@@ -45,6 +49,7 @@ def matrix(doc, rust, access, *, run_id, namespace_uid, service_name, service_ip
         require(type(row['exitCode']) is int and row['exitCode'] == 0, 'dig command failed')
         timestamp = observed_utc(row['observedAt'])
         require(timestamp >= observed_utc(endpoints[source]['observedAt']), 'probe predates checked pod')
+        require(timestamp >= network_time, 'probe predates checked pilot Services')
         text = row['stdout']
         require(isinstance(text, str) and text.isascii() and len(text) <= MAX_OUTPUT, 'invalid dig transcript size')
         digest = hashlib.sha256(text.encode('ascii')).hexdigest()
@@ -54,7 +59,8 @@ def matrix(doc, rust, access, *, run_id, namespace_uid, service_name, service_ip
         times.append(timestamp)
     require((max(times)-min(times)).total_seconds() <= max_span_seconds, 'probes exceed the agreed capture span')
     return {'result': 'PASS', 'scope': SCOPE, 'runId': run_id, 'namespaceUid': namespace_uid,
-            'serviceName': service_name, 'serviceIp': service_ip, 'podUids': pod_uids,
+             'serviceName': service_name, 'serviceIp': service_ip, 'podUids': pod_uids,
+             'serviceUid': network['objectUids']['Service'][service], 'servicesObservedAt': network['observedAt'],
             'checks': {role: list(PROTOCOLS) for role in SOURCES}, 'dnsLiveVerified': False}
 
 
@@ -75,12 +81,13 @@ def main():
     parser.add_argument('receipt', type=Path)
     parser.add_argument('--rust-ready', type=Path, required=True)
     parser.add_argument('--access-ready', type=Path, required=True)
+    parser.add_argument('--network-rust', type=Path, required=True)
     for name in ('run-id', 'namespace-uid', 'service-name', 'service-ip', 'messages-dns-ip', 'access-dns-ip'):
         parser.add_argument('--'+name, required=True)
     parser.add_argument('--max-span-seconds', type=int, required=True)
     args = parser.parse_args()
     try:
-        docs = [read_document(p) for p in (args.receipt, args.rust_ready, args.access_ready)]
+        docs = [read_document(p) for p in (args.receipt, args.rust_ready, args.access_ready, args.network_rust)]
         result = matrix(*docs, run_id=args.run_id, namespace_uid=args.namespace_uid,
                         service_name=args.service_name, service_ip=args.service_ip,
                         resolvers={'messages': args.messages_dns_ip, 'access': args.access_dns_ip},

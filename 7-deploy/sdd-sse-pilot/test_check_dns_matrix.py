@@ -11,7 +11,8 @@ from check_messages_endpoint import current_endpoint
 from render import NS
 from test_check_dns_reply import DNS, GOOD, NAME, SERVICE
 from test_check_messages_endpoint import captures as endpoint_captures
-from test_check_network_objects import RUN_ID, UID, OTHER_UID
+from test_check_network_objects import (RUN_ID, UID, OTHER_UID, captures as network_captures,
+                                        check_network)
 
 
 CONTROL = '192.0.2.54'
@@ -28,7 +29,12 @@ def captures():
             stdout = GOOD.replace(DNS, resolver).replace('(UDP)', f'({transport})').replace('id: 937', f'id: {937+i}')
             probes.append(dict(source=role, podUid=ready['podUid'], protocol=transport, exitCode=0, stdout=stdout,
                                observedAt=f'2026-01-01T00:00:0{i+2}Z'))
-    return [dict(runId=RUN_ID, namespace=NS, namespaceUid=UID, checks=probes), rust, access]
+    namespace, policies, services = network_captures()
+    svc, = [obj for obj in services['items'] if obj['metadata']['name'] == 'messages']
+    svc['spec'].update(clusterIP=SERVICE, clusterIPs=[SERVICE])
+    network = check_network(namespace, UID, policies, services, run_id=RUN_ID, phase='rust',
+                            observed_at='2026-01-01T00:00:01Z')
+    return [dict(runId=RUN_ID, namespace=NS, namespaceUid=UID, checks=probes), rust, access, network]
 
 
 def check(*docs):
@@ -43,6 +49,7 @@ class TestDnsMatrix(unittest.TestCase):
         result = check(*docs)
         self.assertEqual(result['checks'], {'messages': ['UDP', 'TCP'], 'access': ['UDP', 'TCP']})
         self.assertEqual(result['scope'], 'DO-P2/dns-matrix-consistency-only')
+        self.assertEqual(result['serviceUid'], docs[3]['objectUids']['Service']['messages'])
         self.assertIs(result['dnsLiveVerified'], False)
 
     def test_wrong_pod_or_run_cannot_use_plausible_transcripts(self):
@@ -94,11 +101,28 @@ class TestDnsMatrix(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'capture span'):
             check(*docs)
 
+    def test_matching_transcripts_do_not_override_the_service_receipt(self):
+        docs = captures()
+        another_ip = docs[3]['serviceClusterIPs']['postgres'][0]
+        for row in docs[0]['checks']:
+            row['stdout'] = row['stdout'].replace(SERVICE, another_ip)
+        with self.assertRaisesRegex(ValueError, 'is not an address of the checked pilot Service'):
+            matrix(*docs, run_id=RUN_ID, namespace_uid=UID, service_name=NAME, service_ip=another_ip,
+                   resolvers={'messages': DNS, 'access': CONTROL}, max_span_seconds=3)
+
+    def test_network_snapshot_must_be_same_run_and_precede_probes(self):
+        for field, value, reason in (('observedAt', '2026-01-01T00:00:03Z', 'predates checked pilot Services'),
+                                     ('runId', OTHER_UID, 'another run'), ('phase', 'dotnet', 'another run')):
+            docs = captures()
+            docs[3][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
+                check(*docs)
+
     def test_cli_stops_without_recording_transcripts(self):
         with tempfile.TemporaryDirectory() as tmp:
-            paths = [Path(tmp)/f'{i}.json' for i in range(3)]
+            paths = [Path(tmp)/f'{i}.json' for i in range(4)]
             cmd = [sys.executable, '-B', str(Path(__file__).with_name('check_dns_matrix.py').resolve()), str(paths[0]),
-                   '--rust-ready', str(paths[1]), '--access-ready', str(paths[2]), '--run-id', RUN_ID,
+                   '--rust-ready', str(paths[1]), '--access-ready', str(paths[2]), '--network-rust', str(paths[3]), '--run-id', RUN_ID,
                    '--namespace-uid', UID, '--service-name', NAME, '--service-ip', SERVICE,
                    '--messages-dns-ip', DNS, '--access-dns-ip', CONTROL, '--max-span-seconds', '3']
             docs = captures()

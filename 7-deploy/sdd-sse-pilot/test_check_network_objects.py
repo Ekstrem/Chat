@@ -46,7 +46,9 @@ class TestNetworkObjects(unittest.TestCase):
         object_uids = {kind: {obj['metadata']['name']: obj['metadata']['uid'] for obj in inventory['items']}
                        for kind, inventory in (('NetworkPolicy', p), ('Service', s))}
         self.assertEqual(result, dict(result='PASS', scope=SCOPE, namespaceUid=UID, runId=RUN_ID,
-                                      phase='bootstrap', observedAt=OBSERVED, objectUids=object_uids))
+                                       phase='bootstrap', observedAt=OBSERVED, objectUids=object_uids,
+                                       serviceClusterIPs={obj['metadata']['name']: obj['spec']['clusterIPs']
+                                                          for obj in s['items']}))
 
     def test_uid_is_required_and_cannot_repeat_across_kinds(self):
         for uid in (None, '', UID, str(UUID(int=100))):

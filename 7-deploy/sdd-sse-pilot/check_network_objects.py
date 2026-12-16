@@ -60,12 +60,9 @@ def check_service(actual, reviewed):
     primary = spec.pop('clusterIP')
     require(isinstance(primary, str), 'invalid ClusterIP')
     addresses = spec.pop('clusterIPs', [primary])
-    require(isinstance(addresses, list) and 1 <= len(addresses) <= 2 and addresses[0] == primary
-            and all(isinstance(a, str) for a in addresses), 'invalid ClusterIP inventory')
-    ips = tuple(ip_address(a) for a in addresses)
+    ips = checked_cluster_ips(addresses)
+    require(addresses[0] == primary, 'primary ClusterIP differs from inventory')
     families = [f'IPv{ip.version}' for ip in ips]
-    require(len(set(families)) == len(families) and all(not (ip.is_unspecified or ip.is_loopback or ip.is_multicast
-                                                          or ip.is_link_local) for ip in ips), 'invalid ClusterIPs')
     require(spec.pop('ipFamilies', families) == families, 'ClusterIP families differ')
     family_policy = spec.pop('ipFamilyPolicy', 'SingleStack')
     require(family_policy in ('SingleStack', 'PreferDualStack', 'RequireDualStack')
@@ -77,6 +74,16 @@ def check_service(actual, reviewed):
         require(port.pop('protocol', 'TCP') == 'TCP', 'unexpected Service transport')
     require(spec == reviewed and not (actual.get('status') or {}).get('loadBalancer', {}).get('ingress'),
             'Service spec differs from reviewed ClusterIP scope')
+    return ips
+
+
+def checked_cluster_ips(addresses):
+    require(isinstance(addresses, list) and 1 <= len(addresses) <= 2 and all(isinstance(a, str) for a in addresses),
+            'invalid ClusterIP inventory')
+    ips = tuple(ip_address(a) for a in addresses)
+    require(len({ip.version for ip in ips}) == len(ips)
+            and all(not (ip.is_unspecified or ip.is_loopback or ip.is_multicast or ip.is_link_local
+                         or getattr(ip, 'scope_id', None)) for ip in ips), 'invalid ClusterIPs')
     return ips
 
 
@@ -92,16 +99,14 @@ def check(namespace, expected_uid, policies, services, *, run_id, phase, observe
     checked_services = capture_objects(services, 'Service', expected['Service'])
     for name, obj in checked_policies.items():
         check_policy(obj, expected['NetworkPolicy'][name]['spec'])
-    all_ips = set()
-    for name, obj in checked_services.items():
-        ips = check_service(obj, expected['Service'][name]['spec'])
-        require(not all_ips.intersection(ips), 'repeated ClusterIP across Services')
-        all_ips.update(ips)
+    service_ips = {name: [str(ip) for ip in check_service(obj, expected['Service'][name]['spec'])]
+                   for name, obj in checked_services.items()}
+    validate_service_ips(service_ips)
     uids = {kind: {name: obj['metadata']['uid'] for name, obj in entries.items()}
             for kind, entries in (('NetworkPolicy', checked_policies), ('Service', checked_services))}
     validate_uids(uids, expected_uid)
     return {'result': 'PASS', 'scope': SCOPE, 'namespaceUid': expected_uid,
-            'runId': run_id, 'phase': phase, 'observedAt': observed_at, 'objectUids': uids}
+             'runId': run_id, 'phase': phase, 'observedAt': observed_at, 'objectUids': uids, 'serviceClusterIPs': service_ips}
 
 
 def validate_uids(uids, namespace_uid):
@@ -115,14 +120,32 @@ def validate_uids(uids, namespace_uid):
             seen.add(uid)
 
 
+def validate_service_ips(service_ips):
+    require(isinstance(service_ips, dict) and service_ips.keys() == reviewed_objects()['Service'].keys(),
+            'missing or unexpected Service addresses')
+    all_ips = set()
+    for addresses in service_ips.values():
+        ips = checked_cluster_ips(addresses)
+        require([str(ip) for ip in ips] == addresses and not all_ips.intersection(ips),
+                'noncanonical or repeated ClusterIP across Services')
+        all_ips.update(ips)
+
+
+def validate_receipt(receipt, *, phase, run_id, namespace_uid):
+    require(canonical_uid(namespace_uid) and canonical_uid(run_id), 'invalid pilot namespace or run UID')
+    require((receipt['result'], receipt['scope'], receipt['runId'], receipt['namespaceUid'], receipt['phase'])
+            == ('PASS', SCOPE, run_id, namespace_uid, phase), 'network receipt is for another run, namespace or phase')
+    validate_uids(receipt['objectUids'], namespace_uid)
+    validate_service_ips(receipt.get('serviceClusterIPs'))
+    return observed_utc(receipt['observedAt'])
+
+
 def compare_phases(rust, dotnet, *, run_id, namespace_uid, rust_absent, dotnet_ready):
-    require(canonical_uid(namespace_uid), 'invalid pilot namespace UID')
-    for receipt, phase in ((rust, 'rust'), (dotnet, 'dotnet')):
-        require((receipt['result'], receipt['scope'], receipt['runId'], receipt['namespaceUid'], receipt['phase'])
-                == ('PASS', SCOPE, run_id, namespace_uid, phase), 'network receipt is for another run, namespace or phase')
-        validate_uids(receipt['objectUids'], namespace_uid)
+    before, after = [validate_receipt(doc, phase=phase, run_id=run_id, namespace_uid=namespace_uid)
+                     for doc, phase in ((rust, 'rust'), (dotnet, 'dotnet'))]
     require(rust['objectUids'] == dotnet['objectUids'], 'network objects were replaced')
-    require(observed_utc(rust['observedAt']) < rust_absent < dotnet_ready <= observed_utc(dotnet['observedAt']),
+    require(rust['serviceClusterIPs'] == dotnet['serviceClusterIPs'], 'Service ClusterIPs changed')
+    require(before < rust_absent < dotnet_ready <= after,
             'network captures do not bracket the recorded rollback')
 
 
