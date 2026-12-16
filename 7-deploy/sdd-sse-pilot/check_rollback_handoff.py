@@ -11,7 +11,7 @@ from check_messages_endpoint import matches_image_id
 from check_network_objects import compare_phases as compare_network
 from check_network_objects import validate_receipt as validate_network
 from check_postgres_storage import compare as compare_storage
-from check_postgres_storage import require
+from check_postgres_storage import match_ready_storage, require
 from check_sse_ready import check_admission, endpoint_identity, network_binding
 from compare_journal import compare as compare_journal, match_initial_database, require_replay_product
 from compare_journal import validate as validate_journal
@@ -37,7 +37,7 @@ def rust_input_order(order, journal, admitted_at, first_sql_start):
     return witness
 
 
-def before_stop(journal, order, database_roles, network, admission, chat_canwrite, ready):
+def before_stop(journal, order, database_roles, network, admission, chat_canwrite, ready, storage, postgres_ready):
     require_replay_product(journal)
     _, events, _ = validate_journal(journal)
     match_initial_database(journal, database_roles)
@@ -56,9 +56,18 @@ def before_stop(journal, order, database_roles, network, admission, chat_canwrit
             and admission['networkWitness'] == network_binding(network), 'wrong Rust network snapshot for admission')
     start_sql, finish_sql = journal_window(order, 'rust', journal)
     rust_input_order(order, journal, rechecked, start_sql)
-    require(finish_sql <= observed_utc(ready['observedAt']), 'Rust endpoint snapshot must follow the first A/B read')
+    rust_at = observed_utc(ready['observedAt'])
+    require(finish_sql <= rust_at, 'Rust endpoint snapshot must follow the first A/B read')
+    require((storage['result'], storage['phase'], storage['runId'], storage['messagesDeploymentUid'],
+             storage['messagesPodUid'], storage['messagesGeneration'])
+            == ('PASS', 'rust', run_id, identity['deploymentUid'], identity['podUid'], identity['generation'])
+            and type(storage['messagesGeneration']) is int, 'storage receipt is for another Rust instance')
+    storage_at = observed_utc(storage['observedAt'])
+    require(rust_at <= storage_at, 'storage receipt predates the Rust endpoint snapshot')
+    match_ready_storage(storage, postgres_ready, run_id=run_id, capture_at=storage_at)
     return {'result': 'PASS', 'scope': 'DO-P3/before-stop-inputs-only', 'runId': run_id, 'rustPodUid': identity['podUid'],
-            'rustObservedAt': ready['observedAt'], 'eventIdB': events[1][0], 'sequenceB': events[1][2]}
+            'rustObservedAt': ready['observedAt'], 'eventIdB': events[1][0], 'sequenceB': events[1][2],
+            'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'], 'storageObservedAt': storage['observedAt']}
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
@@ -154,7 +163,8 @@ def main(argv=None):
     if pre_stop:
         p = argparse.ArgumentParser(prog='check_rollback_handoff.py before-stop',
                                     description='Validate DO-P3 inputs before stopping Rust (no cluster access).')
-        names = ('journal_rust', 'timeline', 'database_roles', 'network_rust', 'admission_rust', 'chat_canwrite', 'rust_ready')
+        names = ('journal_rust', 'timeline', 'database_roles', 'network_rust', 'admission_rust', 'chat_canwrite',
+                 'rust_ready', 'storage_rust', 'postgres_ready')
         args = args[1:]
     else:
         p = argparse.ArgumentParser(description=__doc__, epilog='Use before-stop --help to check the earlier DO-P3 gate.')

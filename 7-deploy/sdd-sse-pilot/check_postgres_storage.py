@@ -167,13 +167,28 @@ def snapshot(claim, volume, pods, endpoint, configmap, initial, postgres_ready, 
             and type(endpoint['generation']) is int and endpoint['generation'] > 0,
             'expected a checked Messages endpoint for this phase')
     result = postgres_binding(claim, volume, pods, configmap, initial)
-    require((postgres_ready['result'], postgres_ready['scope'], postgres_ready['runId']) == ('PASS', READY_SCOPE, run_id)
-            and observed_utc(postgres_ready['observedAt']) <= capture_at
-            and all(postgres_ready[k] == result[k] for k in FIELDS),
-            'storage or PostgreSQL container differs from the original ready receipt')
+    match_ready_storage(result, postgres_ready, run_id=run_id, capture_at=capture_at)
     return {'result': 'PASS', 'phase': phase, 'runId': run_id, 'observedAt': observed_at,
             'messagesDeploymentUid': endpoint['deploymentUid'], 'messagesPodUid': endpoint['podUid'],
             'messagesGeneration': endpoint['generation'], **result}
+
+
+def match_ready_storage(binding, postgres_ready, *, run_id, capture_at):
+    require((postgres_ready['result'], postgres_ready['scope'], postgres_ready['runId']) == ('PASS', READY_SCOPE, run_id)
+            and observed_utc(postgres_ready['observedAt']) <= capture_at
+            and all(isinstance(binding.get(k), str) and binding[k] and postgres_ready[k] == binding[k] for k in FIELDS),
+            'storage or PostgreSQL container differs from the original ready receipt')
+    require((binding['namespace'], binding['node'], binding['claimName'], binding['imageRef'],
+             binding['scriptSha256'], binding['storageProfile'])
+            == (NS, NODE, CLAIM, IMAGES['postgres'], SCRIPT_SHA256, STORAGE_PROFILE),
+            'storage receipt outside expected pilot scope')
+    require_reviewed_path(binding)
+
+
+def require_reviewed_path(binding):
+    expected_path = reviewed_volume_path(binding['volumeName'])
+    require(binding['volumeSource'] in ('local', 'hostPath') and binding['volumePathSha256']
+            == hashlib.sha256(expected_path.encode('utf-8')).hexdigest(), 'receipt does not bind the reviewed PV path')
 
 
 def compare(before, after):
@@ -193,9 +208,7 @@ def compare(before, after):
     for k in FIELDS:
         require(isinstance(before.get(k), str) and before[k] and before[k] == after.get(k),
                  'storage binding or PostgreSQL container identity changed')
-    expected_path = reviewed_volume_path(before['volumeName'])
-    require(before['volumeSource'] in ('local', 'hostPath') and before['volumePathSha256']
-            == hashlib.sha256(expected_path.encode('utf-8')).hexdigest(), 'receipt does not bind the reviewed PV path')
+    require_reviewed_path(before)
     return {'result': 'PASS', 'runId': before['runId'], 'beforeAt': before['observedAt'],
             'afterAt': after['observedAt'], **{k: before[k] for k in FIELDS}}
 

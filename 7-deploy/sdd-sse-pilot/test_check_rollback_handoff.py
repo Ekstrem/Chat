@@ -9,7 +9,7 @@ from check_postgres_storage import compare as compare_storage
 from check_sse_ready import CONTROL_PRODUCT, OBSERVED_SCOPE, PRODUCT, admission, confirm_admission
 from render import IMAGES, NS
 from test_compare_journal import sample
-from test_check_postgres_storage import receipt
+from test_check_postgres_storage import ready_receipt, receipt
 from test_check_messages_endpoint import captures as endpoint_captures, stopped_captures
 from test_check_network_objects import captures as network_captures, UID, OTHER_UID
 from test_check_sse_ready import fixture
@@ -73,7 +73,7 @@ def captures():
 def before_stop_captures():
     data = captures()
     ready = {**data[10], 'namespace': NS, 'observedAt': data[4]['journalWindows']['rust']['finishedAt']}
-    return [data[0], data[4], data[7], data[8], data[10], data[12], ready]
+    return [data[0], data[4], data[7], data[8], data[10], data[12], ready, data[2], ready_receipt()]
 
 
 class TestHandoff(unittest.TestCase):
@@ -85,6 +85,7 @@ class TestHandoff(unittest.TestCase):
         out = before_stop(*docs)
         self.assertEqual((out['result'], out['scope'], out['eventIdB']),
                          ('PASS', 'DO-P3/before-stop-inputs-only', docs[0]['events'][1]['eventId']))
+        self.assertEqual(out['pvUid'], docs[8]['volumeUid'])
 
     def test_before_stop_rejects_ready_older_than_sql_and_changed_rust_identity(self):
         for field, value, reason in (('observedAt', '2026-01-01T00:00:01.999999Z', 'must follow the first A/B read'),
@@ -104,6 +105,25 @@ class TestHandoff(unittest.TestCase):
         docs = before_stop_captures()
         docs[3]['serviceClusterIPs']['messages'] = ['192.0.2.77']
         with self.assertRaisesRegex(ValueError, 'wrong Rust network snapshot'):
+            before_stop(*docs)
+
+    def test_before_stop_requires_original_postgres_mount_and_rust_snapshot(self):
+        for field in ('claimUid', 'volumeUid', 'postgresPodUid', 'postgresContainerId', 'configMapUid'):
+            docs = before_stop_captures()
+            docs[7][field] = 'recreated'
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'original ready receipt'):
+                before_stop(*docs)
+        for index, field, value, reason in (
+                (7, 'messagesGeneration', 8, 'another Rust instance'),
+                (7, 'observedAt', '2026-01-01T00:00:01.999999Z', 'predates the Rust endpoint snapshot'),
+                (8, 'observedAt', '2026-01-01T00:00:02.000001Z', 'original ready receipt')):
+            docs = before_stop_captures()
+            docs[index][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
+                before_stop(*docs)
+        docs = before_stop_captures()
+        docs[7]['volumePathSha256'] = docs[8]['volumePathSha256'] = 'f' * 64
+        with self.assertRaisesRegex(ValueError, 'does not bind the reviewed PV path'):
             before_stop(*docs)
 
     def test_scoped_receipt_does_not_claim_replay(self):
