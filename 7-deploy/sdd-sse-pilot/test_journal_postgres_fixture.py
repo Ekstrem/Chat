@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in regression of journal_witness.sql on a new local loopback database."""
+"""Opt-in SQL witness regressions on a new local loopback database."""
 
 import argparse
 import json
@@ -16,6 +16,7 @@ from compare_journal import compare, validate
 
 
 PROBE = Path(__file__).with_name('journal_witness.sql').resolve()
+COMMAND_PROBE = PROBE.with_name('command_schema_witness.sql')
 PREFIX = 'do168-synthetic-postgres-'
 
 
@@ -108,10 +109,53 @@ def exercise(query):
     else:
         raise AssertionError('accepted a recreated sequence')
 
+    exercise_command_index(query, system_id)
+
+
+def exercise_command_index(query, system_id):
+    query('CREATE ROLE messages_sdd NOSUPERUSER; GRANT CREATE ON DATABASE messages_sdd TO messages_sdd;')
+    query('''SET ROLE messages_sdd; CREATE SCHEMA "Commands";
+         CREATE TABLE "Commands"."DomainEvents" ("CorrelationToken" uuid NOT NULL, "Version" bigint NOT NULL);''')
+    name = '"IX_DomainEvents_CorrelationToken"'
+    table = '"Commands"."DomainEvents"'
+
+    def receipt(expected_system=system_id, *, database='messages_sdd'):
+        return json.loads(query(args=['-v', f'system_id={expected_system}', '-f', str(COMMAND_PROBE)],
+                                database=database))
+
+    assert receipt()['result'] == 'STOP', 'accepted missing index'
+    for sql in (f'CREATE INDEX {name} ON {table} ("CorrelationToken")',
+                f'CREATE UNIQUE INDEX {name} ON {table} ("CorrelationToken") WHERE "Version" > 0',
+                f'CREATE UNIQUE INDEX {name} ON {table} ("CorrelationToken", "Version")',
+                f'CREATE UNIQUE INDEX {name} ON {table} ("CorrelationToken") INCLUDE ("Version")',
+                f'CREATE UNIQUE INDEX {name} ON {table} (("CorrelationToken"::text))'):
+        query(sql + ';')
+        assert receipt()['result'] == 'STOP', f'accepted wrong fixture index: {sql}'
+        query(f'DROP INDEX "Commands".{name};')
+
+    query(f"INSERT INTO {table} VALUES ('{uid(20)}', 0), ('{uid(20)}', 1);")
+    try:
+        query(f'CREATE UNIQUE INDEX CONCURRENTLY {name} ON {table} ("CorrelationToken");')
+    except subprocess.CalledProcessError:
+        assert query(f'''SELECT indisvalid FROM pg_catalog.pg_index
+                         WHERE indexrelid = '\"Commands\".{name}'::regclass;''') == 'f'
+    else:
+        raise AssertionError('duplicate fixture rows should leave an invalid index')
+    assert receipt()['result'] == 'STOP', 'accepted an invalid unique index'
+    query(f'DROP INDEX "Commands".{name}; DELETE FROM {table};')
+
+    query(f'CREATE UNIQUE INDEX {name} ON {table} ("CorrelationToken");')
+    checked = receipt()
+    assert checked['result'] == 'PASS' and checked['scope'] == 'DO-P2/command-index-only'
+    assert checked['systemId'] == system_id and checked['database'] == 'messages_sdd' and checked['indexOid'] > 0
+    assert receipt(str(int(system_id) + 1))['result'] == 'STOP'
+    assert receipt(database='postgres')['result'] == 'STOP'
+
 
 def run_fixture(bin_dir):
-    if not PROBE.is_file():
-        raise FileNotFoundError(PROBE)
+    for probe in (PROBE, COMMAND_PROBE):
+        if not probe.is_file():
+            raise FileNotFoundError(probe)
     suffix = '.exe' if os.name == 'nt' else ''
     executables = {name: (bin_dir / (name + suffix)).resolve(strict=True)
                    for name in ('initdb', 'pg_ctl', 'psql', 'postgres')}
@@ -170,7 +214,7 @@ def main():
     if not __debug__:
         p.error('run the fixture with assertions enabled')
     run_fixture(args.pg_bin)
-    print('PASS: isolated SQL witness cases, database stopped; no pilot or Kubernetes access')
+    print('PASS: isolated command-index and journal witnesses, database stopped; no pilot or Kubernetes access')
 
 
 if __name__ == '__main__':
