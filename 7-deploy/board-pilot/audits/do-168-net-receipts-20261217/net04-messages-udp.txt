@@ -1,0 +1,21 @@
+;; Got answer:
+;; WARNING: .local is reserved for Multicast DNS
+;; You are currently testing what happens when an mDNS query is leaked to DNS
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 39292
+;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+;; WARNING: recursion requested but not available
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: 2178a2b9d5ab59d4 (echoed)
+;; QUESTION SECTION:
+;messages.chat-sdd-pilot.svc.cluster.local. IN A
+
+;; ANSWER SECTION:
+messages.chat-sdd-pilot.svc.cluster.local. 5 IN	A 10.43.9.116
+
+;; Query time: 3 msec
+;; SERVER: 10.43.0.10#53(10.43.0.10) (UDP)
+;; WHEN: Thu Dec 17 02:55:27 MSK 2026
+;; MSG SIZE  rcvd: 139
+

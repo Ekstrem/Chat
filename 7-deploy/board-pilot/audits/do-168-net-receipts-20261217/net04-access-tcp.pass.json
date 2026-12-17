@@ -1,0 +1,1 @@
+{"result":"PASS","scope":"DO-P2/dig-output-only","serviceName":"messages.chat-sdd-pilot.svc.cluster.local.","serviceIp":"10.43.9.116","dnsIp":"10.43.0.10","port":53,"transport":"TCP"}

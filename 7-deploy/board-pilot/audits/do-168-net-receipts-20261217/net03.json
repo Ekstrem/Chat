@@ -1,0 +1,1 @@
+{"id":"NET-03","source":"messages","sourceUid":"6219324e-3022-4450-8c3a-f8c6fb1a4d5c","target":"access","targetUid":"e1fc1c8e-8c78-4600-85d5-3dc67da3812d","targetIp":"10.42.0.57","port":8092,"protocol":"TCP","observedAt":"2026-12-16T23:55:10Z","result":"http-response","httpWitness":{"exitCode":0,"summary":"net03|10.42.0.51|10.42.0.57|8092|200|0|1|http://10.42.0.57:8092/hc"}}
