@@ -2,6 +2,7 @@
 """Join DO-P3/P4 input witnesses; do not make or attest a replay request."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -12,7 +13,7 @@ from check_network_objects import compare_phases as compare_network
 from check_network_objects import validate_receipt as validate_network
 from check_postgres_storage import compare as compare_storage
 from check_postgres_storage import match_ready_storage, require
-from check_sse_ready import check_admission, endpoint_identity, network_binding
+from check_sse_ready import check_admission, endpoint_identity, network_binding, unique_members
 from compare_journal import compare as compare_journal, match_initial_database, require_replay_product
 from compare_journal import validate as validate_journal
 from pilot_time import observed_utc
@@ -35,6 +36,17 @@ def rust_input_order(order, journal, admitted_at, first_sql_start):
     require(admitted_at <= disconnected < sent <= ack <= first_sql_start,
             'B send must follow the Rust SSE disconnect and finish before the first A/B read')
     return witness
+
+
+def before_stop_hash(journal, order, database_roles, network, admission, chat_canwrite, ready, storage, postgres_ready):
+    # Later additions to the timeline are not inputs to the pre-stop checkpoint.
+    timeline = {key: order[key] for key in ('runId', 'namespaceUid', 'messagesDeploymentUid', 'rustPodUid',
+                                          'chatSenderRole', 'rustBeforeRollback')}
+    timeline['journalWindowRust'] = order['journalWindows']['rust']
+    inputs = dict(journal=journal, timeline=timeline, databaseRoles=database_roles, network=network, admission=admission,
+                  chatCanWrite=chat_canwrite, rustReady=ready, storage=storage, postgresReady=postgres_ready)
+    data = json.dumps(inputs, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('ascii')
+    return hashlib.sha256(data).hexdigest()
 
 
 def before_stop(journal, order, database_roles, network, admission, chat_canwrite, ready, storage, postgres_ready):
@@ -65,13 +77,16 @@ def before_stop(journal, order, database_roles, network, admission, chat_canwrit
     storage_at = observed_utc(storage['observedAt'])
     require(rust_at <= storage_at, 'storage receipt predates the Rust endpoint snapshot')
     match_ready_storage(storage, postgres_ready, run_id=run_id, capture_at=storage_at)
+    digest = before_stop_hash(journal, order, database_roles, network, admission, chat_canwrite, ready, storage, postgres_ready)
     return {'result': 'PASS', 'scope': 'DO-P3/before-stop-inputs-only', 'runId': run_id, 'rustPodUid': identity['podUid'],
+             'inputsSha256': digest,
             'rustObservedAt': ready['observedAt'], 'eventIdB': events[1][0], 'sequenceB': events[1][2],
             'pvcUid': storage['claimUid'], 'pvUid': storage['volumeUid'], 'storageObservedAt': storage['observedAt']}
 
 
 def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, stopped, ready, database_roles,
-            network_rust, network_dotnet, admission_rust, admission_dotnet, chat_canwrite):
+            network_rust, network_dotnet, admission_rust, admission_dotnet, chat_canwrite, rust_ready,
+            postgres_ready, before_stop_receipt):
     require_replay_product(journal_rust, journal_dotnet)
     journal = compare_journal(journal_rust, journal_dotnet)
     storage = compare_storage(storage_rust, storage_dotnet)
@@ -131,8 +146,12 @@ def handoff(journal_rust, journal_dotnet, storage_rust, storage_dotnet, order, s
             and admission_dotnet['networkWitness'] == network_binding(network_dotnet),
             'network receipt differs from the one used before SSE admission')
     rust_input = rust_input_order(order, journal_rust, rust_rechecked, start_before)
+    checked_before_stop = before_stop(journal_rust, order, database_roles, network_rust, admission_rust, chat_canwrite,
+                                      rust_ready, storage_rust, postgres_ready)
+    require(before_stop_receipt == checked_before_stop, 'before-stop receipt differs from the checked Rust inputs')
 
     return {'result': 'PASS', 'scope': 'DO-P3/P4-inputs-only', 'runId': run_id,
+             'beforeStopInputsSha256': checked_before_stop['inputsSha256'],
              'replayProduct': journal_rust['product'], 'chatCanWriteScope': chat_canwrite['scope'],
              'namespaceUid': order['namespaceUid'], 'networkRustObservedAt': network_rust['observedAt'],
             'networkDotnetObservedAt': network_dotnet['observedAt'],
@@ -169,14 +188,16 @@ def main(argv=None):
     else:
         p = argparse.ArgumentParser(description=__doc__, epilog='Use before-stop --help to check the earlier DO-P3 gate.')
         names = ('journal_rust', 'journal_dotnet', 'storage_rust', 'storage_dotnet', 'timeline', 'stopped', 'ready',
-                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet', 'chat_canwrite')
+                 'database_roles', 'network_rust', 'network_dotnet', 'admission_rust', 'admission_dotnet', 'chat_canwrite',
+                 'rust_ready', 'postgres_ready', 'before_stop_receipt')
     for name in names:
         p.add_argument(name, type=Path)
     values = p.parse_args(args)
     try:
-        payload = [json.loads(getattr(values, name).read_text(encoding='utf-8-sig')) for name in names]
+        payload = [json.loads(getattr(values, name).read_text(encoding='utf-8-sig'), object_pairs_hook=unique_members)
+                   for name in names]
         result = (before_stop if pre_stop else handoff)(*payload)
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
         print('{"result":"STOP","reason":"incomplete or inconsistent rollback input evidence"}')
         return 1
     print(json.dumps(result, separators=(',', ':')))

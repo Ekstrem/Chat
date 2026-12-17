@@ -66,19 +66,23 @@ def captures():
                                        fixture(CONTROL_PRODUCT), now=1000, read=lambda *_: next(access_replies),
                                        run_id=timeline['runId'], chat_sender=timeline['chatSenderRole'],
                                        chat_recipient='@SDDSyntheticRecipient')
-    return [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles,
-            *net, *admissions, chat_canwrite]
+    rust_snapshot = {**admissions[0], 'namespace': NS, 'observedAt': timeline['journalWindows']['rust']['finishedAt']}
+    docs = [journal_rust, journal_dotnet, storage_rust, storage_dotnet, timeline, stop, ready, roles,
+            *net, *admissions, chat_canwrite, rust_snapshot, ready_receipt()]
+    docs.append(before_stop(*before_stop_captures(docs)))
+    return docs
 
 
-def before_stop_captures():
-    data = captures()
-    ready = {**data[10], 'namespace': NS, 'observedAt': data[4]['journalWindows']['rust']['finishedAt']}
-    return [data[0], data[4], data[7], data[8], data[10], data[12], ready, data[2], ready_receipt()]
+def before_stop_captures(data=None):
+    if data is None:
+        data = captures()
+    return [data[0], data[4], data[7], data[8], data[10], data[12], data[13], data[2], data[14]]
 
 
 class TestHandoff(unittest.TestCase):
     def test_before_stop_works_without_dotnet_observations(self):
-        docs = before_stop_captures()
+        data = captures()
+        docs = before_stop_captures(data)
         for field in ('dotnetReadyAt', 'dotnetPodUid', 'rustAbsentAt'):
             del docs[1][field]
         del docs[1]['journalWindows']['dotnet']
@@ -86,6 +90,7 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual((out['result'], out['scope'], out['eventIdB']),
                          ('PASS', 'DO-P3/before-stop-inputs-only', docs[0]['events'][1]['eventId']))
         self.assertEqual(out['pvUid'], docs[8]['volumeUid'])
+        self.assertEqual(out, data[-1])
 
     def test_before_stop_rejects_ready_older_than_sql_and_changed_rust_identity(self):
         for field, value, reason in (('observedAt', '2026-01-01T00:00:01.999999Z', 'must follow the first A/B read'),
@@ -133,6 +138,7 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['scope'], 'DO-P3/P4-inputs-only')
         self.assertEqual(report['replayProduct'], 'Chat')
         self.assertEqual(report['chatCanWriteScope'], 'DO-P2/access-chat-pair-canwrite-only')
+        self.assertEqual(report['beforeStopInputsSha256'], data[-1]['inputsSha256'])
         self.assertEqual(report['messageBAckAt'], data[4]['rustBeforeRollback']['messageBAckAt'])
         self.assertEqual(report['eventIdB'], data[0]['events'][1]['eventId'])
         self.assertEqual(report['messagesStoppedGeneration'], data[5]['generation'])
@@ -147,6 +153,22 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(report['networkDotnetObservedAt'], data[9]['observedAt'])
         self.assertEqual(report['dotnetAdmissionFinishedAt'], data[11]['finishedAt'])
         self.assertEqual(report['dotnetEndpointRecheckedAt'], data[11]['endpointRecheckedAt'])
+
+    def test_handoff_requires_original_before_stop_inputs_even_if_both_journals_match(self):
+        data = captures()
+        for doc in data[:2]:
+            doc['events'][1]['payloadSha256'] = 'f' * 64
+        self.assertEqual(compare_journal(*data[:2])['result'], 'PASS')
+        self.assertNotEqual(before_stop(*before_stop_captures(data))['inputsSha256'], data[-1]['inputsSha256'])
+        with self.assertRaisesRegex(ValueError, 'before-stop receipt differs'):
+            handoff(*data)
+        data = captures()
+        data[13] = dict(reversed(list(data[13].items())))
+        data[4]['operatorNoteAfterRollback'] = 'appended after stop'
+        self.assertEqual(handoff(*data)['result'], 'PASS')
+        data[-1] = {'result': 'PASS', 'scope': 'DO-P3/before-stop-inputs-only'}
+        with self.assertRaisesRegex(ValueError, 'before-stop receipt differs'):
+            handoff(*data)
 
     def test_matching_admission_product_journals_do_not_pass_as_chat_replay(self):
         data = captures()
@@ -317,6 +339,7 @@ class TestHandoff(unittest.TestCase):
                 handoff(*data)
         data = captures()
         data[4]['rustBeforeRollback']['messageBAckAt'] = data[4]['journalWindows']['rust']['startedAt']
+        data[-1] = before_stop(*before_stop_captures(data))
         self.assertEqual(handoff(*data)['result'], 'PASS')
 
     def test_b_send_ack_must_refer_to_row_b_and_is_not_inferred(self):
@@ -336,6 +359,7 @@ class TestHandoff(unittest.TestCase):
             windows = data[4]['journalWindows']
             data[0]['utc'] = windows['rust']['dbReceiptUtc'] = before
             data[1]['utc'] = windows['dotnet']['dbReceiptUtc'] = after
+            data[-1] = before_stop(*before_stop_captures(data))
             self.assertEqual(handoff(*data)['result'], 'PASS')
 
     def test_after_query_must_start_after_ready_on_operator_clock(self):
