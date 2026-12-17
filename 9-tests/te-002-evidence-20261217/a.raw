@@ -1,0 +1,4 @@
+id: f07196f5-c45d-70cc-b6af-9852df7ef7dd
+event: chat.message-addressed.v1
+data: {"eventId":"f07196f5-c45d-70cc-b6af-9852df7ef7dd","eventType":"chat.message-addressed.v1","occurredAt":1797529821560,"version":1797529821560,"product":"Chat","messageId":"1ab95445-4006-423b-849a-c256490095e4","from":"@SDDSseSender","to":"@SDDSseReceiver@Chat","correlationId":"2c721f83-4b18-4c34-b8fc-d81c394df016"}
+

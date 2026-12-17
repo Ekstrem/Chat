@@ -1,0 +1,5 @@
+{"at": "2026-12-17T17:50:21.523720+00:00", "monoNs": 410408365552866, "stage": "sse-headers", "httpStatus": 200, "eventStream": true}
+{"at": "2026-12-17T17:50:21.524035+00:00", "monoNs": 410408365843070, "stage": "send-start", "label": "A", "runId": "a711372f-0f45-4499-b67c-1e57826ec345", "correlationToken": "2c721f83-4b18-4c34-b8fc-d81c394df016"}
+{"at": "2026-12-17T17:50:21.591527+00:00", "monoNs": 410408433348633, "stage": "send-ack", "label": "A", "httpStatus": 200, "messageId": "1ab95445-4006-423b-849a-c256490095e4"}
+{"at": "2026-12-17T17:50:21.785751+00:00", "monoNs": 410408627572192, "stage": "a-processed", "messageId": "1ab95445-4006-423b-849a-c256490095e4", "eventId": "f07196f5-c45d-70cc-b6af-9852df7ef7dd", "effect": 1}
+{"at": "2026-12-17T17:50:21.785897+00:00", "monoNs": 410408627704315, "stage": "sse-closed", "reason": "a-observed"}

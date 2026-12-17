@@ -1,0 +1,2 @@
+{"at": "2026-12-17T18:03:35.258976+00:00", "monoNs": 411202100808583, "stage": "sse-headers", "httpStatus": 400, "eventStream": false}
+{"at": "2026-12-17T18:03:35.259165+00:00", "monoNs": 411202100976289, "stage": "sse-closed", "reason": "http-refusal"}

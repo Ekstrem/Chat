@@ -1,0 +1,4 @@
+# Preserve exact wire blank lines and every byte covered by sha256.txt.
+*.raw binary
+*.jsonl -text
+sha256.txt text eol=lf
