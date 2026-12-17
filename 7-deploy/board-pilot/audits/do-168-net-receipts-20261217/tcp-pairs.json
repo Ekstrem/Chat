@@ -1,1 +1,1 @@
-{"result":"STOP","reason":"incomplete or inconsistent TCP control evidence"}
+{"result":"PASS","scope":"DO-P2/tcp-pair-consistency-only","runId":"a711372f-0f45-4499-b67c-1e57826ec345","namespaceUid":"4d74b936-7ff4-4b22-b46a-cb7fb1502713","pairs":{"NET-05":"NET-01","NET-06":"NET-03"},"dns":"NOT VERIFIED","maxGapSeconds":600,"syntheticPodUid":"f44d155e-1035-456a-bd1e-38c1bf5e172b","syntheticPodObservedAt":"2026-12-16T23:59:38.871685Z","syntheticPodDeadlineAt":"2026-12-17T00:00:58+00:00"}

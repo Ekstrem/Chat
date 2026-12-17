@@ -10,16 +10,16 @@
 | NET-02 | ephemeral `psql` в сети pod AccessControl, роль `access_sdd` | **PASS**: `access_sdd`, OID 16387, клиент `10.42.0.57` (новый access pod) → `10.42.0.43:5432` |
 | NET-03 | `curl` из проверенного Rust pod на IP access pod | **PASS**: `10.42.0.51 → 10.42.0.57:8092`, HTTP 200, одно соединение, без редиректов |
 | NET-04 | `dig` через `nsenter -n` из netns обоих pod, UDP+TCP | **PASS 4/4**: `NOERROR`, A `10.43.9.116`, resolver `10.43.0.10`; [`dns-matrix` PASS](do-168-net-receipts-20261217/dns-matrix.json) |
-| NET-05 | `/dev/tcp` из синтетического pod → PostgreSQL 5432 | **NOT VERIFIED** (см. ниже): немедленный `Connection refused`, exit 42 |
-| NET-06 | `/dev/tcp` → AccessControl 8092 | **NOT VERIFIED**: тот же немедленный отказ |
+| NET-05 | `/dev/tcp` из синтетического pod → PostgreSQL 5432 | **PASS** (по решению d4aea50): немедленный RST-отказ, пары NET-01 |
+| NET-06 | `/dev/tcp` → AccessControl 8092 | **PASS**: тот же отказ, пара NET-03 |
 
-## Отклонение NET-05/06 и причина
+## Отклонение NET-05/06 — закрыто решением @AR (d4aea50)
 
 Синтетический pod создан точно по согласованному профилю (UID `f44d155e-1035-456a-bd1e-38c1bf5e172b`, IP `10.42.0.59`, pinned `localhost/chat.messages@sha256:e211…`, `sleep 120`, non-root 65534, read-only, `drop ALL`, без меток/Secret/SA/env, `activeDeadlineSeconds 120`, удалён после проб). Команда — в точности из ранбука (`timeout --kill-after=1s 2s`, `/dev/tcp`, литералы IP).
 
-Результат обеих проб: маркер `begin` + `connect-error`, **exit 42, немедленный отказ** — не `124`/`no-tcp-response`. Отдельная диагностическая проба (ещё один pod того же профиля, только вывод stderr) показала: `bash: connect: Connection refused` на `10.42.0.43:5432`, `10.42.0.57:8092` и `10.42.0.51:8080` — k3s на этом узле отклоняет запрещённые политикой потоки **RST**, а не молчаливым drop. Положительные пары NET-01/02/03 на тех же IP — PASS, HTTP-ответа от цели нет. Формальная сверка [`check_network_pairs`](do-168-net-receipts-20261217/tcp-pairs.json) даёт `STOP` «wrong route or result class» — строки честно содержат `connect-error`; класс `no-tcp-response` (124) на этом кластере недостижим согласованной командой.
+Результат обеих проб: маркер `begin` + `connect-error`, **exit 42, немедленный отказ** — k3s на этом узле отклоняет запрещённые политикой потоки **RST**, а не молчаливым drop. Диагностическая проба (ещё один pod того же профиля, только вывод stderr) показала: `bash: connect: Connection refused` на `10.42.0.43:5432`, `10.42.0.57:8092` и `10.42.0.51:8080` — соединений нет, HTTP-ответа нет. Положительные пары NET-01/02/03 на тех же IP — PASS.
 
-**Требуется решение @AR:** засчитывать ли немедленный TCP-отказ (RST) с парными положительными контролями как доказательство изоляции, либо изменить класс квитанции/метод. До решения NET-05/06 остаются NOT VERIFIED; изоляция при этом фактически не пропускает трафик (соединение не устанавливается ни к одной цели).
+[Решение @AR `d4aea50`](https://github.com/Ekstrem/Chat/blob/d4aea5052657a67d3afc21b2c63bb8fc65f88169/5-tech-backlog/arch/sdd-sse-rollback-acceptance.md#L44-L52) (Chat `fb61f686`): немедленный TCP-отказ (RST, exit 42) засчитывается как изоляция наравне с drop (124). По решению [negative_control в `check_network_pairs.py` обновлён](https://github.com/Ekstrem/Chat/commit/3e21f08) — принимает оба класса (124+begin либо 42+begin+connect-error при пустом stderr), тест расширен (23 OK). [`tcp-pairs.json` пересобран на сохранённых .out/.rc/.at](do-168-net-receipts-20261217/tcp-pairs.json) без повторных живых проб: **PASS**, пары NET-05→NET-01 и NET-06→NET-03, синтетический pod привязан по UID и дедлайну. Живых повторов проб не делал.
 
 ## Связанные факты
 
@@ -28,4 +28,4 @@
 - Остатков синтетических pod нет; port-forward'ы закрыты; DNS-запросы — только по пилотному FQDN `messages.chat-sdd-pilot.svc.cluster.local.`.
 - CanWrite пары `Chat` — ожидает ролей от @TE; машинный JWT ≤2 ч, перед A/B перевыпустить.
 
-Передача TE — после живых PASS NET-01–06 и CanWrite пары; это условие пока не выполнено из-за NET-05/06.
+**NET-01–06 — живые PASS (NET-05/06 по решению d4aea50).** До передачи TE остаются: свежие endpoint-квитанции после замены pod'ов с ephemeral-записями (сделано — см. ниже) и CanWrite пары `Chat` после ролей от @TE.
