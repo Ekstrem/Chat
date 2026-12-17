@@ -203,7 +203,27 @@ class TestPairs(unittest.TestCase):
                              ('summary', 'NET-06|192.0.2.2|8092|begin\nconnect-error\n')):
             doc = sample()
             doc['checks'][-1]['tcpWitness'][field] = value
-            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'bounded connect timeout'):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'negative control'):
+                check(doc, 2)
+
+    def test_immediate_tcp_refusal_counts_as_isolation(self):
+        # AR decision (Chat fb61f686, Git d4aea50): an RST refusal with the
+        # begin+connect-error markers and empty stderr is isolation evidence
+        # equal to the silent 2s drop.
+        for row, index in (('NET-05', -2), ('NET-06', -1)):
+            doc = sample()
+            negative = doc['checks'][index]
+            negative['tcpWitness'] = dict(
+                exitCode=42, summary=f"{row}|{negative['targetIp']}|{negative['port']}|begin\nconnect-error",
+                stderrEmpty=True)
+            self.assertEqual(check(doc, 2)['result'], 'PASS')
+        for row, index, mutation in (('NET-05', -2, {'exitCode': 124}),
+                                     ('NET-06', -1, {'summary': 'extra'})):
+            doc = sample()
+            witness = doc['checks'][index]['tcpWitness']
+            witness.update(exitCode=42, summary=witness['summary'].rstrip('\n') + '\nconnect-error\n')
+            witness.update(mutation)
+            with self.subTest(row=row, mutation=mutation), self.assertRaisesRegex(ValueError, 'bounded drop nor a TCP refusal'):
                 check(doc, 2)
 
     def test_sql_read_with_role_from_another_pilot_database_is_rejected(self):

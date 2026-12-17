@@ -62,9 +62,17 @@ def http_control(row, source_ip, target_ip):
 def negative_control(row):
     witness = row['tcpWitness']
     started = f"{row['id']}|{pilot_ip(row['targetIp'])}|{row['port']}|begin"
-    require(type(witness['exitCode']) is int and witness['exitCode'] == 124
-            and witness['summary'] in (started, started + '\n') and witness['stderrEmpty'] is True,
-            'negative control lacks a clean bounded connect timeout')
+    refused = started + '\nconnect-error'
+    summary = witness['summary']
+    require(type(witness['exitCode']) is int and witness['stderrEmpty'] is True,
+            'negative control lacks a clean bounded connect refusal')
+    # AR decision (Chat fb61f686, Git d4aea50): a policy deny is observed
+    # either as a silent drop (timeout 124, begin marker only) or as an
+    # immediate TCP refusal (exit 42, connect-error marker). Both prove no
+    # TCP connection was established; anything else stays NOT VERIFIED.
+    require((witness['exitCode'] == 124 and summary in (started, started + '\n'))
+            or (witness['exitCode'] == 42 and summary in (refused, refused + '\n')),
+            'negative control is neither a bounded drop nor a TCP refusal')
 
 
 def reviewed_dotnet_idle(spec, app):
